@@ -8,8 +8,10 @@ CSS = (ROOT / "ds" / "antd-lite.css").read_text(encoding="utf-8")
 SPRITE = (ROOT / "ds" / "sprite.svg").read_text(encoding="utf-8")
 
 
-def test_keeps_default_antd_blue_and_avoids_animation_libraries():
-    assert "--ant-primary: #1677ff" in CSS
+def test_uses_boardui_blue_and_avoids_animation_libraries():
+    assert "--color-blue-400: #3392ff" in CSS
+    assert "--color-accent-400: var(--color-blue-400)" in CSS
+    assert "--ant-primary: var(--color-accent-600)" in CSS
     for banned in ("anime.js", "lottie", "framer-motion", "gsap", "unpkg.com/antd", "cdn.jsdelivr.net/npm/antd"):
         assert banned not in HTML
         assert banned not in CSS

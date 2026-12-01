@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="/ds/brand/icon-16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/ds/brand/icon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/ds/brand/icon-180.png">
-  <meta name="theme-color" content="#1677ff">
+  <meta name="theme-color" content="#ffffff">
   <style>{{ ds_css()|safe }}</style>
   <style>
     /* ---- NSS 站点专属微调（通用样式在 design-system/antd-lite.css） ---- */
@@ -21,21 +21,24 @@
     .ant-spin-nested-loading .ant-spin:not(.ant-spin-spinning) { display: none; }
     /* ---- 双文件导入（ant-upload-drag 风格，蓝/白） ---- */
     .dual-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .dual-slot { border: 1px dashed var(--ant-primary); border-radius: 8px; background: #fff;
+    .dual-slot { border: 1px dashed var(--color-border-button-hover); border-radius: var(--radius-2xl); background: var(--color-background-secondary-default);
       padding: 18px 12px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s; }
-    .dual-slot:hover, .dual-slot:focus-visible, .dual-slot.dragover { background: var(--ant-primary-bg); }
+    @media (hover: hover) {
+      .dual-slot:hover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-accent-400); }
+    }
+    .dual-slot:focus-visible, .dual-slot.dragover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-border-focus-ring); }
     .dual-slot.dragover { border-style: solid; }
-    .dual-slot .t { font-size: 14px; font-weight: 600; margin-top: 6px; color: var(--ant-color-text, rgba(0,0,0,.88)); }
-    .dual-slot .s { font-size: 12px; margin-top: 4px; color: rgba(0,0,0,.45); }
+    .dual-slot .t { font: var(--type-body-medium); margin-top: 6px; color: var(--color-text-primary); }
+    .dual-slot .s { font: var(--type-caption-1); margin-top: 4px; color: var(--color-text-secondary); }
     .dual-slot-icon { width: 26px; height: 26px; font-size: 26px; color: var(--ant-primary); }
     .dual-slot-file { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; color: var(--ant-primary); }
     .dual-slot-file[hidden], .dual-zone [hidden] { display: none !important; }
-    .dual-slot-file .name { color: var(--ant-color-text, rgba(0,0,0,.88)); max-width: 75%;
+    .dual-slot-file .name { color: var(--color-text-primary); max-width: 75%;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dual-slot-rm { border: 0; background: transparent; padding: 2px; line-height: 0; cursor: pointer; color: rgba(0,0,0,.45); }
-    .dual-slot-rm:hover { color: rgba(0,0,0,.88); }
-    .dual-sum-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; }
-    .dual-sum-label { color: rgba(0,0,0,.65); }
+    .dual-slot-rm { border: 0; background: transparent; padding: 2px; line-height: 0; cursor: pointer; color: var(--color-foreground-icon-secondary); }
+    .dual-slot-rm:hover { color: var(--color-text-primary); }
+    .dual-sum-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 6px; font: var(--type-body-2); }
+    .dual-sum-label { color: var(--color-text-secondary); }
     .dual-sum-row .ant-tag { max-width: 100%; overflow-wrap: anywhere; }
     @media (max-width: 768px) { .dual-slots { grid-template-columns: 1fr; } }
   </style>
