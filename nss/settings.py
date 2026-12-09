@@ -10,6 +10,23 @@ from typing import Any
 from nss.jsonutil import load_json, save_json
 from nss.paths import SETTINGS_EXAMPLE_PATH, SETTINGS_PATH
 
+# 已下线的旧数据源 id → 当前 NPS调研-90天 数据源。
+# 线上 config/settings.json 可能仍残留旧 id，加载时自动迁移，避免 TableIdNotFound。
+LEGACY_SOURCE_ID_MAP = {
+    "tblc8vCaxiWyi64Y": "tbl21UrApvymjWv9",
+    "vewRnrIcmG": "vewlkVO06W",
+}
+
+
+def _migrate_legacy_source_ids(source: dict[str, Any]) -> dict[str, Any]:
+    """把已知失效的 table_id / view_id 映射到当前数据源，未知 id 原样保留。"""
+    for key in ("table_id", "view_id"):
+        value = str(source.get(key) or "").strip()
+        if value in LEGACY_SOURCE_ID_MAP:
+            source[key] = LEGACY_SOURCE_ID_MAP[value]
+    return source
+
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "offset_days": 89,
     "remind_hour": 9,
@@ -107,6 +124,7 @@ def normalize_weekly_report_settings(raw: Any) -> dict[str, Any]:
         cfg["source"][key] = str(value or "").strip()
         if key != "view_id" and not cfg["source"][key]:
             raise ValueError(f"weekly_report.source.{key} 不能为空")
+    _migrate_legacy_source_ids(cfg["source"])
     for key, value in cfg["filters"].items():
         if key == "combined_fields":
             if not isinstance(value, list) or any(not isinstance(v, str) or not v.strip() for v in value):
@@ -150,7 +168,7 @@ def _normalize_source(
         source[key] = str(source[key] or "").strip()
         if key != "view_id" and not source[key]:
             raise ValueError(f"{label}.{key} 不能为空")
-    return source
+    return _migrate_legacy_source_ids(source)
 
 
 def normalize_survey_participation_settings(
