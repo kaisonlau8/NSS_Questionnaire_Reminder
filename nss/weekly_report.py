@@ -267,31 +267,60 @@ def _style_sheet(sheet, widths: list[int]) -> None:
         sheet.column_dimensions[get_column_letter(index)].width = width
 
 
-def write_weekly_excel(report: dict[str, Any], path: Path | str) -> Path:
+def write_weekly_excel(
+    report: dict[str, Any],
+    path: Path | str,
+    *,
+    participation: dict[str, Any] | None = None,
+) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook = Workbook()
     detail = workbook.active
     detail.title = "提醒明细"
-    _append_row(detail, ["VIN", "门店", "大区", "提醒时间", "接收人", "是否填写", "任务生成时间", "问卷提交时间", "NPS 分(第1题)"])
+    detail_headers = [
+        "VIN", "门店", "大区", "提醒时间", "接收人", "是否填写", "任务生成时间", "问卷提交时间", "NPS 分(第1题)",
+    ]
+    unreminded_headers = ["VIN", "门店", "大区", "任务生成时间", "问卷提交时间", "NPS 分(第1题)", "记录ID"]
+    lookup: set[str] | None = None
+    if participation is not None:
+        from nss.survey_participation import participation_index, participation_label
+
+        lookup = participation_index(participation)
+        detail_headers.append("用户是否参与调研")
+        unreminded_headers.append("用户是否参与调研")
+
+    _append_row(detail, detail_headers)
     for item in report["reminders"]:
         people = "、".join(
             f"{p.get('name') or p.get('open_id') or ''}（{p.get('role') or '接收人'}）"
             for p in item["recipients"]
         )
-        _append_row(detail, [
+        values = [
             item["vin"], item["store"], item["region"], item["sent_at"], people,
             "是" if item["filled"] else "否", item["task_generated_at"], item["submitted_at"], item["nps_score"],
-        ])
-    _style_sheet(detail, [23, 34, 15, 29, 42, 12, 23, 23, 18])
+        ]
+        if participation is not None:
+            values.append(participation_label(item["vin"], participation, index=lookup))
+        _append_row(detail, values)
+    detail_widths = [23, 34, 15, 29, 42, 12, 23, 23, 18]
+    if participation is not None:
+        detail_widths.append(18)
+    _style_sheet(detail, detail_widths)
 
     unreminded = workbook.create_sheet("未提醒但已填写")
-    _append_row(unreminded, ["VIN", "门店", "大区", "任务生成时间", "问卷提交时间", "NPS 分(第1题)", "记录ID"])
+    _append_row(unreminded, unreminded_headers)
     for item in report["unreminded"]:
-        _append_row(unreminded, [item[key] for key in (
+        values = [item[key] for key in (
             "vin", "store", "region", "task_generated_at", "submitted_at", "nps_score", "record_id",
-        )])
-    _style_sheet(unreminded, [23, 34, 15, 23, 23, 18, 24])
+        )]
+        if participation is not None:
+            values.append(participation_label(item["vin"], participation, index=lookup))
+        _append_row(unreminded, values)
+    unreminded_widths = [23, 34, 15, 23, 23, 18, 24]
+    if participation is not None:
+        unreminded_widths.append(18)
+    _style_sheet(unreminded, unreminded_widths)
 
     summary = workbook.create_sheet("汇总")
     _append_row(summary, ["维度", "日期 / 大区 / 门店", "大区", "提醒数", "填写数", "填写率"])
@@ -320,6 +349,8 @@ def write_weekly_excel(report: dict[str, Any], path: Path | str) -> Path:
         ("归属口径", "提醒门店按现有 DMS 店代码匹配，大区只认 DMS reportdb；未提醒明细门店/大区为问卷源数据"),
     ):
         _append_row(summary, [label, value])
+    if participation is not None:
+        _append_row(summary, ["参与调研口径", "按当前「NPS调研-90天」同步缓存判定；与本周「是否填写」不同"])
     temporary = path.with_suffix(path.suffix + ".tmp")
     try:
         workbook.save(temporary)
@@ -375,7 +406,10 @@ def _generate_report_files(
     report = build_weekly_report(monday, sent_log, rows, filters=cfg["filters"], nps_field=cfg["nps_field"])
     directory = Path(out_dir) if out_dir is not None else WEEKLY_REPORT_DIR
     filename = f"{monday.isoformat()}_weekly.xlsx"
-    excel_path = write_weekly_excel(report, directory / filename)
+    from nss.survey_participation import load_survey_participation  # 避免模块循环导入
+
+    participation = load_survey_participation()
+    excel_path = write_weekly_excel(report, directory / filename, participation=participation)
     base = (cfg["link_base"] or settings.get("public_base_url") or "").rstrip("/")
     download_url = f"{base}/weekly-reports/{quote(filename)}"
     brief = render_brief(report, download_url)

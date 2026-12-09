@@ -10,6 +10,7 @@ from typing import Any, Callable
 from nss.bitable import sync_all
 from nss.reminder import run_reminders
 from nss.settings import load_settings, save_settings, validate_weekly_report_schedule
+from nss.survey_participation import sync_survey_participation
 from nss.time_utils import beijing_now, beijing_strftime, ensure_beijing_tz
 from nss.weekly_report import previous_week_start, run_weekly_report
 
@@ -20,6 +21,7 @@ _state: dict[str, Any] = {
     "stop": False,
     "thread": None,
     "last_sync": "",
+    "last_survey_participation": "",
     "last_send": "",
     "last_weekly_report": "",
     "last_error": "",
@@ -31,12 +33,30 @@ def scheduler_status() -> dict[str, Any]:
     return {
         "running": bool(_state["running"]),
         "last_sync": _state.get("last_sync") or "",
+        "last_survey_participation": _state.get("last_survey_participation") or "",
         "last_send": _state.get("last_send") or "",
         "last_weekly_report": _state.get("last_weekly_report") or "",
         "last_error": _state.get("last_error") or "",
         "enabled": bool(settings.get("scheduler_enabled")),
         "weekly_report_enabled": settings["weekly_report"]["enabled"],
     }
+
+
+def _run_daily_sync() -> None:
+    """00:00 同一分钟内先同步门店，再同步参与调研；任一失败都记录并继续另一项。"""
+    errors: list[str] = []
+    for label, fn, state_key in (
+        ("门店同步", sync_all, "last_sync"),
+        ("参与调研同步", sync_survey_participation, "last_survey_participation"),
+    ):
+        try:
+            fn()
+            _state[state_key] = beijing_strftime("%Y-%m-%d %H:%M:%S")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{label}: {exc}")
+            print(f"[nss-scheduler] {label} 失败: {exc}")
+    if errors:
+        raise RuntimeError("；".join(errors))
 
 
 def _safe_call(label: str, fn: Callable[[], Any]) -> bool:
@@ -71,7 +91,7 @@ def _run_weekly_if_due(now: datetime, settings: dict[str, Any], fired: dict[str,
 
 def _loop() -> None:
     fired = {"00:00": False, "remind": False}
-    print("[nss-scheduler] 已启动：00:00 同步 · 09:00 提醒 · 周报按配置（默认关闭）")
+    print("[nss-scheduler] 已启动：00:00 同步门店与参与调研 · 09:00 提醒 · 周报按配置（默认关闭）")
     while not _state["stop"]:
         now = beijing_now()
         hm = now.strftime("%H:%M")
@@ -84,8 +104,7 @@ def _loop() -> None:
         remind_hm = f"{int(settings['remind_hour']):02d}:{int(settings['remind_minute']):02d}"
         if hm == "00:00" and not fired["00:00"]:
             fired["00:00"] = True
-            _safe_call("sync", sync_all)
-            _state["last_sync"] = beijing_strftime("%Y-%m-%d %H:%M:%S")
+            _safe_call("sync", _run_daily_sync)
         elif hm != "00:00":
             fired["00:00"] = False
         if hm == remind_hm and not fired["remind"]:

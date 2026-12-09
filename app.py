@@ -25,6 +25,13 @@ from nss.paths import UPLOAD_DIR, WEEKLY_REPORT_DIR, ensure_dirs  # noqa: E402
 from nss.reminder import recent_logs, recipients_for, run_reminders, sent_today_count  # noqa: E402
 from nss.scheduler import scheduler_status, start_scheduler, stop_scheduler  # noqa: E402
 from nss.settings import load_settings, save_settings  # noqa: E402
+from nss.survey_participation import (  # noqa: E402
+    apply_participation,
+    load_survey_participation,
+    participation_index,
+    participation_summary,
+    sync_survey_participation,
+)
 from nss.time_utils import beijing_strftime, beijing_today, ensure_beijing_tz  # noqa: E402
 from nss.vehicles import (  # noqa: E402
     find_seed_excel,
@@ -95,8 +102,10 @@ def _directory_rows() -> list[dict]:
 
 def _status_payload() -> dict:
     settings = load_settings()
+    vehicles = load_vehicles()
     meta = vehicles_meta()
-    due = enrich_vehicles([v for v in load_vehicles() if v.get("due_date") == beijing_today().isoformat()])
+    participation = load_survey_participation()
+    due = enrich_vehicles([v for v in vehicles if v.get("due_date") == beijing_today().isoformat()])
     return {
         "now": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "vehicles": meta,
@@ -104,6 +113,7 @@ def _status_payload() -> dict:
         "supervisor_count": len(load_supervisors()),
         "stores": _directory_rows(),
         "sync": load_sync_state(),
+        "survey_participation": participation_summary(participation, vehicles),
         "due_today": len(due),
         "due_unmatched": sum(1 for v in due if v.get("unmatched")),
         "due_excluded": sum(1 for v in due if ineligible_reason(v, settings)),
@@ -155,14 +165,17 @@ def api_due():
     except ValueError:
         return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
     settings = load_settings()
+    participation = load_survey_participation()
+    participation_lookup = participation_index(participation)
     due_vehicles = [vehicle for vehicle in load_vehicles() if vehicle.get("due_date") == day.isoformat()]
     items = []
     for enriched in enrich_vehicles(due_vehicles):
+        decorated = apply_participation(enriched, participation, index=participation_lookup)
         items.append(
             {
-                **enriched,
-                "recipients": recipients_for(enriched),
-                "excluded_reason": ineligible_reason(enriched, settings),
+                **decorated,
+                "recipients": recipients_for(decorated),
+                "excluded_reason": ineligible_reason(decorated, settings),
             }
         )
     return jsonify({"ok": True, "date": day.isoformat(), "count": len(items), "items": items})
@@ -277,7 +290,25 @@ def api_sync():
         result = sync_all()
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify(result)
+    try:
+        participation = sync_survey_participation()
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(
+            {
+                **result,
+                "ok": False,
+                "error": f"门店同步完成，参与调研同步失败：{exc}",
+                "survey_participation": participation_summary(
+                    load_survey_participation(), load_vehicles()
+                ),
+            }
+        ), 400
+    return jsonify(
+        {
+            **result,
+            "survey_participation": participation_summary(participation, load_vehicles()),
+        }
+    )
 
 
 @app.post("/api/settings")

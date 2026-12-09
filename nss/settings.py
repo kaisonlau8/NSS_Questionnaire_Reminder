@@ -10,6 +10,23 @@ from typing import Any
 from nss.jsonutil import load_json, save_json
 from nss.paths import SETTINGS_EXAMPLE_PATH, SETTINGS_PATH
 
+# 已下线的旧数据源 id → 当前 NPS调研-90天 数据源。
+# 线上 config/settings.json 可能仍残留旧 id，加载时自动迁移，避免 TableIdNotFound。
+LEGACY_SOURCE_ID_MAP = {
+    "tblc8vCaxiWyi64Y": "tbl21UrApvymjWv9",
+    "vewRnrIcmG": "vewlkVO06W",
+}
+
+
+def _migrate_legacy_source_ids(source: dict[str, Any]) -> dict[str, Any]:
+    """把已知失效的 table_id / view_id 映射到当前数据源，未知 id 原样保留。"""
+    for key in ("table_id", "view_id"):
+        value = str(source.get(key) or "").strip()
+        if value in LEGACY_SOURCE_ID_MAP:
+            source[key] = LEGACY_SOURCE_ID_MAP[value]
+    return source
+
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "offset_days": 89,
     "remind_hour": 9,
@@ -32,8 +49,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "sending_timeout_seconds": 21600,
         "source": {
             "app_token": "J0BBb0z2ua4bzEs7gumc0YQXn80",
-            "table_id": "tblc8vCaxiWyi64Y",
-            "view_id": "vewRnrIcmG",
+            "table_id": "tbl21UrApvymjWv9",
+            "view_id": "vewlkVO06W",
         },
         "filters": {
             "type_field": "问卷类型",
@@ -44,6 +61,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "combined_fields": ["问卷类型", "调研时间", "问卷名称"],
         },
         "nps_field": "",
+    },
+    "survey_participation": {
+        # 默认与 weekly_report.source 相同：NPS调研-90天
+        "source": {
+            "app_token": "J0BBb0z2ua4bzEs7gumc0YQXn80",
+            "table_id": "tbl21UrApvymjWv9",
+            "view_id": "vewlkVO06W",
+        },
     },
 }
 
@@ -99,6 +124,7 @@ def normalize_weekly_report_settings(raw: Any) -> dict[str, Any]:
         cfg["source"][key] = str(value or "").strip()
         if key != "view_id" and not cfg["source"][key]:
             raise ValueError(f"weekly_report.source.{key} 不能为空")
+    _migrate_legacy_source_ids(cfg["source"])
     for key, value in cfg["filters"].items():
         if key == "combined_fields":
             if not isinstance(value, list) or any(not isinstance(v, str) or not v.strip() for v in value):
@@ -122,6 +148,54 @@ def _weekly_env_overrides(config: dict[str, Any]) -> dict[str, Any]:
         if value is not None:
             cfg[key] = value.strip()
     return normalize_weekly_report_settings(cfg)
+
+
+def _normalize_source(
+    raw: Any,
+    fallback: dict[str, Any],
+    label: str,
+) -> dict[str, str]:
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{label} 必须是配置对象")
+    source = {
+        key: fallback.get(key) or ""
+        for key in ("app_token", "table_id", "view_id")
+    }
+    source.update({key: value for key, value in raw.items() if key in source})
+    for key in source:
+        source[key] = str(source[key] or "").strip()
+        if key != "view_id" and not source[key]:
+            raise ValueError(f"{label}.{key} 不能为空")
+    return _migrate_legacy_source_ids(source)
+
+
+def normalize_survey_participation_settings(
+    raw: Any,
+    weekly_source: dict[str, Any],
+) -> dict[str, Any]:
+    """参与调研数据源；未单独配置时跟随周报 source（含 NSS_WEEKLY_* 覆盖）。"""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("survey_participation 必须是配置对象")
+    return {
+        "source": _normalize_source(
+            raw.get("source"),
+            weekly_source,
+            "survey_participation.source",
+        )
+    }
+
+
+def _survey_env_overrides(config: dict[str, Any]) -> dict[str, Any]:
+    cfg = copy.deepcopy(config)
+    for key in ("app_token", "table_id", "view_id"):
+        value = os.getenv(f"NSS_SURVEY_BITABLE_{key.upper()}")
+        if value is not None and value.strip():
+            cfg["source"][key] = value.strip()
+    return normalize_survey_participation_settings(cfg, cfg["source"])
 
 
 def _normalize_eligibility(raw: Any) -> dict[str, Any]:
@@ -163,6 +237,12 @@ def load_settings() -> dict[str, Any]:
     data["eligibility"] = _normalize_eligibility(raw.get("eligibility") or data["eligibility"])
     data["public_base_url"] = str(os.getenv("NSS_PUBLIC_BASE_URL", data["public_base_url"]) or "").strip()
     data["weekly_report"] = _weekly_env_overrides(normalize_weekly_report_settings(data["weekly_report"]))
+    data["survey_participation"] = _survey_env_overrides(
+        normalize_survey_participation_settings(
+            raw.get("survey_participation"),
+            data["weekly_report"]["source"],
+        )
+    )
     return data
 
 
@@ -188,5 +268,18 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
             else:
                 weekly[key] = value
         merged["weekly_report"] = normalize_weekly_report_settings(weekly)
+    if "survey_participation" in data:
+        raw = data["survey_participation"]
+        if not isinstance(raw, dict):
+            raise ValueError("survey_participation 必须是配置对象")
+        participation = copy.deepcopy(merged["survey_participation"])
+        for key, value in raw.items():
+            if key == "source" and isinstance(value, dict):
+                participation["source"].update(value)
+            else:
+                participation[key] = value
+        merged["survey_participation"] = normalize_survey_participation_settings(
+            participation, merged["weekly_report"]["source"]
+        )
     save_json(SETTINGS_PATH, merged)
     return load_settings()
