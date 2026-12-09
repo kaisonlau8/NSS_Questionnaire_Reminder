@@ -28,6 +28,7 @@ from nss.settings import load_settings, save_settings  # noqa: E402
 from nss.survey_participation import (  # noqa: E402
     apply_participation,
     load_survey_participation,
+    nps_score_index,
     participation_index,
     participation_summary,
     sync_survey_participation,
@@ -167,10 +168,16 @@ def api_due():
     settings = load_settings()
     participation = load_survey_participation()
     participation_lookup = participation_index(participation)
+    nps_scores = nps_score_index(participation)
     due_vehicles = [vehicle for vehicle in load_vehicles() if vehicle.get("due_date") == day.isoformat()]
     items = []
     for enriched in enrich_vehicles(due_vehicles):
-        decorated = apply_participation(enriched, participation, index=participation_lookup)
+        decorated = apply_participation(
+            enriched,
+            participation,
+            index=participation_lookup,
+            scores=nps_scores,
+        )
         items.append(
             {
                 **decorated,

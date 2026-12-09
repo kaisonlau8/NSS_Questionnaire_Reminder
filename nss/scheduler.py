@@ -43,11 +43,11 @@ def scheduler_status() -> dict[str, Any]:
 
 
 def _run_daily_sync() -> None:
-    """00:00 同一分钟内先同步门店，再同步参与调研；任一失败都记录并继续另一项。"""
+    """00:00 同一分钟内先同步门店，再同步参与调研/售后 NPS；任一失败都记录并继续另一项。"""
     errors: list[str] = []
     for label, fn, state_key in (
         ("门店同步", sync_all, "last_sync"),
-        ("参与调研同步", sync_survey_participation, "last_survey_participation"),
+        ("参与调研/售后 NPS 同步", sync_survey_participation, "last_survey_participation"),
     ):
         try:
             fn()

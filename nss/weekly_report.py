@@ -282,13 +282,26 @@ def write_weekly_excel(
         "VIN", "门店", "大区", "提醒时间", "接收人", "是否填写", "任务生成时间", "问卷提交时间", "NPS 分(第1题)",
     ]
     unreminded_headers = ["VIN", "门店", "大区", "任务生成时间", "问卷提交时间", "NPS 分(第1题)", "记录ID"]
-    lookup: set[str] | None = None
-    if participation is not None:
-        from nss.survey_participation import participation_index, participation_label
+    from nss.survey_participation import (
+        AFTERSALES_NPS_FIELD,
+        AFTERSALES_NPS_LABEL,
+        aftersales_nps_score,
+        nps_score_index,
+        participation_index,
+        participation_label,
+    )
 
-        lookup = participation_index(participation)
+    lookup = participation_index(participation)
+    score_lookup = nps_score_index(participation)
+    if participation is not None:
         detail_headers.append("用户是否参与调研")
         unreminded_headers.append("用户是否参与调研")
+    detail_headers.append(AFTERSALES_NPS_LABEL)
+    unreminded_headers.append(AFTERSALES_NPS_LABEL)
+
+    def nps_cell(vin: Any) -> int | str:
+        score = aftersales_nps_score(vin, participation, scores=score_lookup)
+        return "" if score is None else score
 
     _append_row(detail, detail_headers)
     for item in report["reminders"]:
@@ -302,10 +315,12 @@ def write_weekly_excel(
         ]
         if participation is not None:
             values.append(participation_label(item["vin"], participation, index=lookup))
+        values.append(nps_cell(item["vin"]))
         _append_row(detail, values)
     detail_widths = [23, 34, 15, 29, 42, 12, 23, 23, 18]
     if participation is not None:
         detail_widths.append(18)
+    detail_widths.append(20)
     _style_sheet(detail, detail_widths)
 
     unreminded = workbook.create_sheet("未提醒但已填写")
@@ -316,10 +331,12 @@ def write_weekly_excel(
         )]
         if participation is not None:
             values.append(participation_label(item["vin"], participation, index=lookup))
+        values.append(nps_cell(item["vin"]))
         _append_row(unreminded, values)
     unreminded_widths = [23, 34, 15, 23, 23, 18, 24]
     if participation is not None:
         unreminded_widths.append(18)
+    unreminded_widths.append(20)
     _style_sheet(unreminded, unreminded_widths)
 
     summary = workbook.create_sheet("汇总")
@@ -351,6 +368,11 @@ def write_weekly_excel(
         _append_row(summary, [label, value])
     if participation is not None:
         _append_row(summary, ["参与调研口径", "按当前「NPS调研-90天」同步缓存判定；与本周「是否填写」不同"])
+    _append_row(summary, [
+        "售后 NPS 口径",
+        f"取「{AFTERSALES_NPS_FIELD}」解析 0~10 整数；未参加或无有效第12题留空；"
+        "同 VIN 有分记录优先，再按问卷提交时间、任务生成时间最新，最后取首次出现",
+    ])
     temporary = path.with_suffix(path.suffix + ".tmp")
     try:
         workbook.save(temporary)
