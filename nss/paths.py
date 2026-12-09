@@ -17,6 +17,7 @@ VEHICLES_PATH = DATA_DIR / "vehicles.json"
 STORES_PATH = DATA_DIR / "stores.json"
 SUPERVISORS_PATH = DATA_DIR / "supervisors.json"
 SENT_PATH = DATA_DIR / "sent_log.json"
+SURVEY_PARTICIPATION_PATH = DATA_DIR / "survey_participation.json"
 SYNC_STATE_PATH = RUNTIME_DIR / "bitable-sync-state.json"
 JOB_LOG_PATH = RUNTIME_DIR / "jobs.jsonl"
 

@@ -65,6 +65,19 @@ python scripts/import_vehicles.py 车辆档案.xlsx --dry-run  # 只解析统计
 
 HeroClaw 必须被加为该 Base 的**文档应用**（飞书 → 右上角「…」→ 添加文档应用 → HeroClaw），否则同步会 91403。
 
+## 用户是否参与调研
+
+数据源为同一 Base 的「NPS调研-90天」表：table `tbl21UrApvymjWv9`、view `vewlkVO06W`（与周报共用，可用独立的 `survey_participation.source` 覆盖）。**只读** GET records，不写飞书、不发群消息。
+
+- 匹配键为 **VIN**（飞书字段 `VIN`，本地车辆字段 `vin`），归一化与周报一致：去掉全部空白并转大写。
+- 该表上存在对应 VIN 的记录即视为「参加」；没有记录为「未参加」。不要求问卷提交时间，也不按问卷类型/调研时间二次过滤。VIN 为空的行只计入诊断，不参与匹配。
+- 每天北京时间 **00:00** 在门店/督导同步之后更新，`/api/sync` 手动同步也会触发。缓存写入 `data/survey_participation.json`（含 `synced_at`、参加 VIN、表行数、空 VIN 数、唯一 VIN 数等诊断）。
+- 同步失败会保留上一次成功缓存并记录 `last_error`；从未成功同步时界面显示「未同步」，不会把全员误判为「未参加」。
+- 控制台到期车辆表格新增「用户是否参与调研」列；`/api/due` 每条车辆返回 `survey_participated`（bool；未同步为 null）、`survey_participation_label` 和中文 `用户是否参与调研`（`参加` / `未参加` / `未同步`）。`/api/status` 返回相对当前车辆档案的参加/未参加统计。
+- 周报 Excel 的「提醒明细」「未提醒但已填写」新增「用户是否参与调研」列（按当前缓存判定）；既有「是否填写」仍是本周提醒窗口口径，两者不混用。
+
+专用环境变量（可选）：`NSS_SURVEY_BITABLE_APP_TOKEN` / `NSS_SURVEY_BITABLE_TABLE_ID` / `NSS_SURVEY_BITABLE_VIEW_ID`；留空时跟随 `NSS_WEEKLY_BITABLE_*` / `weekly_report.source`。
+
 ## NSS 周报（开发环境 / dry-run）
 
 默认 `weekly_report.enabled=false`、`weekly_report.dry_run=true`。周报任务接入现有调度器，计划时间为北京时间**周一 09:30**，统计上一完整自然周。调度器本身也需启动才会运行；本功能当前仅做开发验证。
@@ -79,7 +92,7 @@ HeroClaw 必须被加为该 Base 的**文档应用**（飞书 → 右上角「�
 
 ### 数据源与配置
 
-问卷数据为「NPS问卷源数据」：wiki 节点 `GxQdwX094itMQ7kQyLxc0SWDnRe` 已解析到 Base `J0BBb0z2ua4bzEs7gumc0YQXn80`、table `tblc8vCaxiWyi64Y`、view `vewRnrIcmG`。使用 `.env` 中 HeroClaw 的 `APP_ID` / `APP_SECRET` 获取 tenant token，数据请求仅 **GET records**、`page_size=500` 全量分页，不写回多维表。分页令牌异常会报错，避免生成不完整周报。
+问卷数据为「NPS调研-90天」：wiki 节点 `GxQdwX094itMQ7kQyLxc0SWDnRe` 已解析到 Base `J0BBb0z2ua4bzEs7gumc0YQXn80`、table `tbl21UrApvymjWv9`、view `vewlkVO06W`。使用 `.env` 中 HeroClaw 的 `APP_ID` / `APP_SECRET` 获取 tenant token，数据请求仅 **GET records**、`page_size=500` 全量分页，不写回多维表。分页令牌异常会报错，避免生成不完整周报。
 
 `config/settings.json`（完整默认值见 `config/settings.example.json`）：
 
@@ -108,7 +121,8 @@ HeroClaw 必须被加为该 Base 的**文档应用**（飞书 → 右上角「�
 
 | 环境变量 | 用途 |
 |----------|------|
-| `NSS_WEEKLY_BITABLE_APP_TOKEN` / `NSS_WEEKLY_BITABLE_TABLE_ID` / `NSS_WEEKLY_BITABLE_VIEW_ID` | 覆盖问卷源 Base / table / view，独立于门店表配置 |
+| `NSS_WEEKLY_BITABLE_APP_TOKEN` / `NSS_WEEKLY_BITABLE_TABLE_ID` / `NSS_WEEKLY_BITABLE_VIEW_ID` | 覆盖问卷源 Base / table / view，独立于门店表配置；默认同时用于参与调研 |
+| `NSS_SURVEY_BITABLE_APP_TOKEN` / `NSS_SURVEY_BITABLE_TABLE_ID` / `NSS_SURVEY_BITABLE_VIEW_ID` | 可选：单独覆盖「用户是否参与调研」数据源，留空跟随周报源 |
 | `NSS_WEEKLY_CHAT_ID` | 覆盖群 chat_id |
 | `NSS_WEEKLY_LINK_BASE` / `NSS_PUBLIC_BASE_URL` | 周报 / 全站下载链接基址；优先周报基址，均留空则生成站内相对链接 |
 | `NSS_WEEKLY_DATA_DIR` | 周报输入快照与默认状态目录；不改变输出目录或现有提醒系统数据目录 |

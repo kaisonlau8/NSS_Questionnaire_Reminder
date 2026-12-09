@@ -81,7 +81,7 @@
       <div class="ant-card-body">
       <p class="muted" id="status-line" data-ds-skeleton>加载中…</p>
       <div class="ant-flex ant-mt-2">
-        <button class="ant-btn ant-btn-primary" id="btn-sync" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店联系人</button>
+        <button class="ant-btn ant-btn-primary" id="btn-sync" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
         <button class="ant-btn" id="btn-sched-start" type="button" onclick="schedStart()"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>启动定时</button>
         <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
         <a class="ant-btn" href="{{ url_for('weekly_reports') }}">周报下载</a>
@@ -173,10 +173,10 @@
         </div>
         <div class="ant-spin-container">
       <div class="tw ant-table-wrap"><table><thead>
-          <tr><th data-card-title>VIN</th><th>交付日期</th><th>门店</th><th>服务经理</th><th>收件人</th><th>匹配</th></tr>
+          <tr><th data-card-title>VIN</th><th>交付日期</th><th>门店</th><th>服务经理</th><th>收件人</th><th>匹配</th><th>用户是否参与调研</th></tr>
         </thead>
         <tbody id="due-body" data-ds-skeleton>
-          <tr><td colspan="6" class="muted">加载中…</td></tr>
+          <tr><td colspan="7" class="muted">加载中…</td></tr>
         </tbody>
       </table></div>
         </div>
@@ -364,11 +364,17 @@
       document.getElementById("s-next").textContent = s.next_due_date || "—";
       const sch = s.scheduler || {};
       document.getElementById("status-line").textContent =
-        `现在 ${s.now} · 档案 ${s.vehicles.source || "未导入"} ${s.vehicles.imported_at || ""} · 定时 ${sch.running ? "运行中" : "已停"} · 应用 ${s.app_id || ""}`;
+        `现在 ${s.now} · 档案 ${s.vehicles.source || "未导入"} ${s.vehicles.imported_at || ""} · 定时 ${sch.running ? "运行中" : "已停"} · 应用 ${s.app_id || ""}${sch.last_error ? " · 最近错误 " + sch.last_error : ""}`;
       const sync = s.sync || {};
+      const sp = s.survey_participation || {};
+      const spText = sp.synced_at
+        ? (sp.last_error
+          ? `参与调研同步异常：${sp.last_error} · 沿用 ${sp.synced_at} 数据`
+          : `参与调研 ${sp.synced_at} · 参加 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 未参加 ${sp.not_participated_count ?? 0}`)
+        : `参与调研未同步${sp.last_error && sp.last_error !== "尚未同步" ? "：" + sp.last_error : ""}`;
       document.getElementById("sync-hint").textContent = sync.synced_at
-        ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0}`
-        : "尚未同步多维表。若提示无权限，请把 HeroClaw 加为该 Base 的文档应用。";
+        ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
+        : `尚未同步多维表。若提示无权限，请把 HeroClaw 加为该 Base 的文档应用。 · ${spText}`;
       renderStores(s.stores || []);
     }
     function renderStores(stores) {
@@ -383,10 +389,15 @@
         <td>${s.manager_ok ? (s.manager || "已配置") : '<span class="ant-tag ant-tag-error">无联系人</span>'}</td>
       </tr>`).join("");
     }
+    function participationTag(v) {
+      const label = v["用户是否参与调研"] || v.survey_participation_label || "未同步";
+      const cls = label === "参加" ? " ant-tag-success" : (label === "未参加" ? "" : " ant-tag-warning");
+      return `<span class="ant-tag${cls}">${DS.escapeHtml(label)}</span>`;
+    }
     function fillDue(data) {
       const body = document.getElementById("due-body");
       if (!data.items || !data.items.length) {
-        body.innerHTML = `<tr><td colspan="6" class="muted">${data.date} 无到期车辆</td></tr>`;
+        body.innerHTML = `<tr><td colspan="7" class="muted">${data.date} 无到期车辆</td></tr>`;
         return;
       }
       body.innerHTML = data.items.map(v => {
@@ -402,6 +413,7 @@
           <td>${v.manager_name || "—"}</td>
           <td>${namesOf(v.recipients)}</td>
           <td>${badge}</td>
+          <td>${participationTag(v)}</td>
         </tr>`;
       }).join("");
     }
@@ -634,7 +646,11 @@
         hint.textContent = "同步中…";
         try {
           const data = await api("/api/sync", { method: "POST" });
-          const text = `同步完成 ${data.synced_at} · 门店 ${data.store_count} · 督导 ${data.supervisor_count}`;
+          const sp = data.survey_participation || {};
+          const spText = sp.synced_at
+            ? ` · 参与调研 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0}`
+            : "";
+          const text = `同步完成 ${data.synced_at} · 门店 ${data.store_count} · 督导 ${data.supervisor_count}${spText}`;
           hint.textContent = text;
           showNotification("success", "同步完成", text);
           await refreshAll();
