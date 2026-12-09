@@ -173,10 +173,10 @@
         </div>
         <div class="ant-spin-container">
       <div class="tw ant-table-wrap"><table><thead>
-          <tr><th data-card-title>VIN</th><th>交付日期</th><th>门店</th><th>服务经理</th><th>收件人</th><th>匹配</th><th>用户是否参与调研</th></tr>
+          <tr><th data-card-title>VIN</th><th>交付日期</th><th>门店</th><th>服务经理</th><th>收件人</th><th>匹配</th><th>用户是否参与调研</th><th>用户打分（售后 NPS）</th></tr>
         </thead>
         <tbody id="due-body" data-ds-skeleton>
-          <tr><td colspan="7" class="muted">加载中…</td></tr>
+          <tr><td colspan="8" class="muted">加载中…</td></tr>
         </tbody>
       </table></div>
         </div>
@@ -370,7 +370,7 @@
       const spText = sp.synced_at
         ? (sp.last_error
           ? `参与调研同步异常：${sp.last_error} · 沿用 ${sp.synced_at} 数据`
-          : `参与调研 ${sp.synced_at} · 参加 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 未参加 ${sp.not_participated_count ?? 0}`)
+          : `参与调研 ${sp.synced_at} · 参加 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 未参加 ${sp.not_participated_count ?? 0} · 有售后 NPS 打分 ${sp.aftersales_nps_scored_count ?? 0}`)
         : `参与调研未同步${sp.last_error && sp.last_error !== "尚未同步" ? "：" + sp.last_error : ""}`;
       document.getElementById("sync-hint").textContent = sync.synced_at
         ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
@@ -394,10 +394,15 @@
       const cls = label === "参加" ? " ant-tag-success" : (label === "未参加" ? "" : " ant-tag-warning");
       return `<span class="ant-tag${cls}">${DS.escapeHtml(label)}</span>`;
     }
+    function aftersalesNpsText(v) {
+      const score = v["用户打分（售后 NPS）"];
+      if (score === null || score === undefined || score === "") return "";
+      return String(score);
+    }
     function fillDue(data) {
       const body = document.getElementById("due-body");
       if (!data.items || !data.items.length) {
-        body.innerHTML = `<tr><td colspan="7" class="muted">${data.date} 无到期车辆</td></tr>`;
+        body.innerHTML = `<tr><td colspan="8" class="muted">${data.date} 无到期车辆</td></tr>`;
         return;
       }
       body.innerHTML = data.items.map(v => {
@@ -414,6 +419,7 @@
           <td>${namesOf(v.recipients)}</td>
           <td>${badge}</td>
           <td>${participationTag(v)}</td>
+          <td>${DS.escapeHtml(aftersalesNpsText(v))}</td>
         </tr>`;
       }).join("");
     }
@@ -648,7 +654,7 @@
           const data = await api("/api/sync", { method: "POST" });
           const sp = data.survey_participation || {};
           const spText = sp.synced_at
-            ? ` · 参与调研 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0}`
+            ? ` · 参与调研 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 有售后 NPS 打分 ${sp.aftersales_nps_scored_count ?? 0}`
             : "";
           const text = `同步完成 ${data.synced_at} · 门店 ${data.store_count} · 督导 ${data.supervisor_count}${spText}`;
           hint.textContent = text;

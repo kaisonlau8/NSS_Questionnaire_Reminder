@@ -215,6 +215,10 @@ def test_excel_contains_required_details_raw_records_and_numeric_rates(tmp_path)
         assert detail["B2"].value == "=SUM(1,2)" and detail["B2"].data_type == "s"
         assert detail["E2"].value == "经理A（manager）"
         assert detail["F2"].value == "是" and detail["I2"].value == 0
+        assert detail["J1"].value == "用户打分（售后 NPS）"
+        assert detail["J2"].value in (None, "")
+        assert workbook["未提醒但已填写"]["H1"].value == "用户打分（售后 NPS）"
+        assert workbook["未提醒但已填写"]["H2"].value in (None, "")
         assert workbook["未提醒但已填写"].max_row == 3
         assert workbook["汇总"]["F2"].value == 1
         assert workbook["汇总"]["F2"].number_format == "0.0%"

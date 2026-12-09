@@ -65,16 +65,18 @@ python scripts/import_vehicles.py 车辆档案.xlsx --dry-run  # 只解析统计
 
 HeroClaw 必须被加为该 Base 的**文档应用**（飞书 → 右上角「…」→ 添加文档应用 → HeroClaw），否则同步会 91403。
 
-## 用户是否参与调研
+## 用户是否参与调研与售后 NPS 打分
 
 数据源为同一 Base 的「NPS调研-90天」表：table `tbl21UrApvymjWv9`、view `vewlkVO06W`（与周报共用，可用独立的 `survey_participation.source` 覆盖）。**只读** GET records，不写飞书、不发群消息。
 
 - 匹配键为 **VIN**（飞书字段 `VIN`，本地车辆字段 `vin`），归一化与周报一致：去掉全部空白并转大写。
 - 该表上存在对应 VIN 的记录即视为「参加」；没有记录为「未参加」。不要求问卷提交时间，也不按问卷类型/调研时间二次过滤。VIN 为空的行只计入诊断，不参与匹配。
-- 每天北京时间 **00:00** 在门店/督导同步之后更新，`/api/sync` 手动同步也会触发。缓存写入 `data/survey_participation.json`（含 `synced_at`、参加 VIN、表行数、空 VIN 数、唯一 VIN 数等诊断）。
-- 同步失败会保留上一次成功缓存并记录 `last_error`；若上次成功快照已有至少 50 个唯一 VIN 而本次拉取结果为空，也会视为可疑不完整响应，拒绝用空结果覆盖旧快照。从未成功同步时界面显示「未同步」，不会把全员误判为「未参加」。
-- 控制台到期车辆表格新增「用户是否参与调研」列；`/api/due` 每条车辆返回 `survey_participated`（bool；未同步为 null）、`survey_participation_label` 和中文 `用户是否参与调研`（`参加` / `未参加` / `未同步`）。`/api/status` 返回相对当前车辆档案的参加/未参加统计。
-- 周报 Excel 的「提醒明细」「未提醒但已填写」新增「用户是否参与调研」列（按当前缓存判定）；既有「是否填写」仍是本周提醒窗口口径，两者不混用。
+- 售后 NPS 取第 12 题飞书字段原名 `12.您对售后服务的满意程度如何？0-6 不满意；7-8 还可以；9-10 满意` 的文本；解析为 0~10 整数则存整数，否则视为空。**不要用第 1 题（周报「NPS 分(第1题)」）填充本字段。** 未参加、第 12 题缺失/无法解析时分数必须留空（`null` / `""`），不能用 0 代替；真实回答「0」是有效分数。
+- 同一 VIN 多条记录时，选分规则固定为：① 只在第 12 题能解析出 0~10 整数的记录中选；② 仍多条取 `问卷提交时间` 最新；③ 再并列取 `任务生成时间` 最新；④ 仍并列取 records API 返回顺序中的首条（稳定次序）。
+- 每天北京时间 **00:00** 在门店/督导同步之后更新，`/api/sync` 手动同步也会触发。缓存写入 `data/survey_participation.json`（含 `synced_at`、参加 VIN、`aftersales_nps_scores`（VIN→整数分）、表行数、空 VIN 数、唯一 VIN 数等诊断）。
+- 同步失败会保留上一次成功缓存并记录 `last_error`；若上次成功快照已有至少 50 个唯一 VIN 而本次拉取结果为空，也会视为可疑不完整响应，拒绝用空结果覆盖旧快照。从未成功同步时界面显示「未同步」，不会把全员误判为「未参加」或把无分误判为 0。
+- 控制台到期车辆表格在「用户是否参与调研」旁新增「用户打分（售后 NPS）」列；`/api/due` 每条车辆返回 `survey_participated`（bool；未同步为 null）、`survey_participation_label`、中文 `用户是否参与调研`（`参加` / `未参加` / `未同步`），以及 `aftersales_nps_score`（null 或整数）和中文 `用户打分（售后 NPS）`（无有效分时 `""`）。`/api/status` 返回相对当前车辆档案的参加/未参加/有售后 NPS 打分统计。
+- 周报 Excel 的「提醒明细」「未提醒但已填写」在「用户是否参与调研」旁新增「用户打分（售后 NPS）」列（按当前缓存判定）；既有「是否填写」仍是本周提醒窗口口径，「NPS 分(第1题)」仍是第 1 题口径，两者都不改变。
 
 专用环境变量（可选）：`NSS_SURVEY_BITABLE_APP_TOKEN` / `NSS_SURVEY_BITABLE_TABLE_ID` / `NSS_SURVEY_BITABLE_VIEW_ID`；留空时跟随 `NSS_WEEKLY_BITABLE_*` / `weekly_report.source`。
 
@@ -121,8 +123,8 @@ HeroClaw 必须被加为该 Base 的**文档应用**（飞书 → 右上角「�
 
 | 环境变量 | 用途 |
 |----------|------|
-| `NSS_WEEKLY_BITABLE_APP_TOKEN` / `NSS_WEEKLY_BITABLE_TABLE_ID` / `NSS_WEEKLY_BITABLE_VIEW_ID` | 覆盖问卷源 Base / table / view，独立于门店表配置；默认同时用于参与调研 |
-| `NSS_SURVEY_BITABLE_APP_TOKEN` / `NSS_SURVEY_BITABLE_TABLE_ID` / `NSS_SURVEY_BITABLE_VIEW_ID` | 可选：单独覆盖「用户是否参与调研」数据源，留空跟随周报源 |
+| `NSS_WEEKLY_BITABLE_APP_TOKEN` / `NSS_WEEKLY_BITABLE_TABLE_ID` / `NSS_WEEKLY_BITABLE_VIEW_ID` | 覆盖问卷源 Base / table / view，独立于门店表配置；默认同时用于参与调研与售后 NPS |
+| `NSS_SURVEY_BITABLE_APP_TOKEN` / `NSS_SURVEY_BITABLE_TABLE_ID` / `NSS_SURVEY_BITABLE_VIEW_ID` | 可选：单独覆盖「用户是否参与调研 / 售后 NPS」数据源，留空跟随周报源 |
 | `NSS_WEEKLY_CHAT_ID` | 覆盖群 chat_id |
 | `NSS_WEEKLY_LINK_BASE` / `NSS_PUBLIC_BASE_URL` | 周报 / 全站下载链接基址；优先周报基址，均留空则生成站内相对链接 |
 | `NSS_WEEKLY_DATA_DIR` | 周报输入快照与默认状态目录；不改变输出目录或现有提醒系统数据目录 |
