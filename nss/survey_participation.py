@@ -21,6 +21,8 @@ PARTICIPATED_LABEL = "参加"
 NOT_PARTICIPATED_LABEL = "未参加"
 UNSYNCED_LABEL = "未同步"
 VIN_FIELD = "VIN"
+# 上次成功快照规模达到该阈值后，本次空结果视为可疑的不完整响应。
+EMPTY_RESULT_GUARD_THRESHOLD = 50
 
 _EMPTY_DIAGNOSTICS = {
     "table_row_count": 0,
@@ -80,6 +82,23 @@ def build_participation(records: list[dict[str, Any]]) -> dict[str, Any]:
             "duplicate_vin_count": duplicate_vin_count,
         },
     }
+
+
+def _unique_vin_count(payload: dict[str, Any] | None) -> int:
+    """兼容诊断字段与顶层计数字段，读取快照的唯一 VIN 数。"""
+    if not isinstance(payload, dict):
+        return 0
+    values = [payload.get("participating_vin_count"), payload.get("unique_vin_count")]
+    diagnostics = payload.get("diagnostics")
+    if isinstance(diagnostics, dict):
+        values.append(diagnostics.get("unique_vin_count"))
+    counts = []
+    for value in values:
+        try:
+            counts.append(max(int(value or 0), 0))
+        except (TypeError, ValueError):
+            continue
+    return max(counts, default=0)
 
 
 def _read_cache(path: Path) -> dict[str, Any] | None:
@@ -234,6 +253,16 @@ def sync_survey_participation(
             app_token=resolved["app_token"],
         )
         built = build_participation(records)
+        previous_count = _unique_vin_count(previous)
+        if (
+            is_synced(previous)
+            and previous_count >= EMPTY_RESULT_GUARD_THRESHOLD
+            and _unique_vin_count(built) == 0
+        ):
+            raise RuntimeError(
+                f"拉取结果 unique_vin_count=0，上次成功快照有 {previous_count} 个唯一 VIN；"
+                "疑似不完整响应，已拒绝用空结果覆盖旧快照"
+            )
     except Exception as exc:  # noqa: BLE001
         failed = dict(previous)
         failed.update({

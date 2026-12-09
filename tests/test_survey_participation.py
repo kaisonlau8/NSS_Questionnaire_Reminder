@@ -132,6 +132,54 @@ def test_sync_failure_preserves_last_success_and_records_error(tmp_path, monkeyp
     assert loaded["participating_vins"] == ["ABC"]  # 不清空成「全员未参加」
 
 
+def test_sync_rejects_empty_result_when_previous_snapshot_was_large(tmp_path, monkeypatch):
+    path = tmp_path / "survey_participation.json"
+    old_synced_at = "2026-12-08 00:00:05"
+    old_vins = [f"VIN{i:03d}" for i in range(50)]
+    previous = _fake_sync_payload(vins=old_vins, synced_at=old_synced_at)
+    previous["last_attempt_at"] = old_synced_at
+    survey.save_json(path, previous)
+
+    monkeypatch.setattr(survey, "fetch_records", lambda *a, **k: [{"VIN": ""}, {"VIN": "  "}])
+    monkeypatch.setattr(survey, "beijing_strftime", lambda fmt: "2026-12-10 00:00:01")
+
+    with pytest.raises(RuntimeError, match="拒绝用空结果覆盖旧快照"):
+        survey.sync_survey_participation(
+            source={"app_token": "a", "table_id": "t", "view_id": "v"}, path=path
+        )
+
+    loaded = survey.load_survey_participation(path)
+    assert loaded["ok"] is False
+    assert loaded["synced_at"] == old_synced_at  # 保留上次成功时间
+    assert loaded["last_attempt_at"] == "2026-12-10 00:00:01"
+    assert "unique_vin_count=0" in loaded["last_error"]
+    assert "拒绝用空结果覆盖" in loaded["last_error"]
+    assert loaded["participating_vins"] == old_vins  # 不把空集合写成成功快照
+    assert loaded["participating_vin_count"] == 50
+    assert loaded["diagnostics"]["unique_vin_count"] == 50
+    assert survey.participation_index(loaded) == set(old_vins)
+
+
+def test_sync_allows_empty_result_below_guard_threshold(tmp_path, monkeypatch):
+    path = tmp_path / "survey_participation.json"
+    previous = _fake_sync_payload(
+        vins=[f"VIN{i:03d}" for i in range(49)],
+        synced_at="2026-12-08 00:00:05",
+    )
+    survey.save_json(path, previous)
+
+    monkeypatch.setattr(survey, "fetch_records", lambda *a, **k: [])
+    monkeypatch.setattr(survey, "beijing_strftime", lambda fmt: "2026-12-10 00:00:01")
+
+    payload = survey.sync_survey_participation(
+        source={"app_token": "a", "table_id": "t", "view_id": "v"}, path=path
+    )
+    assert payload["ok"] is True
+    assert payload["synced_at"] == "2026-12-10 00:00:01"
+    assert payload["participating_vins"] == []
+    assert payload["diagnostics"]["unique_vin_count"] == 0
+
+
 def test_first_sync_failure_is_explicitly_unsynced(tmp_path, monkeypatch):
     path = tmp_path / "survey_participation.json"
     monkeypatch.setattr(
