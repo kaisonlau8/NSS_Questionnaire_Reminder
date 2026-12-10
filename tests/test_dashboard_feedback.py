@@ -116,3 +116,12 @@ def test_dashboard_api_urls_compatible_with_nginx_prefix_sub_filter():
     assert '"/api/rules/" + encodeURIComponent(id) + "/toggle"' in HTML
     assert '"/api/rules/" + encodeURIComponent(id)' in HTML
     assert '.ant-menu-item[data-nav="rules"] a' in HTML
+
+
+def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
+    assert "ant-message-custom-content ant-message-" in HTML
+    assert "ant-notification-notice--" in HTML
+    assert "function setBanner(" in HTML
+    assert "modal-icon-badge" in HTML
+    assert "feishu-preview-body" in HTML
+    assert "confirm-kv-grid" in HTML
