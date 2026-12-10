@@ -9,9 +9,10 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from dotenv import load_dotenv
-from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parent
@@ -19,6 +20,23 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
 from nss.bitable import load_stores, load_supervisors, load_sync_state, sync_all  # noqa: E402
+from nss.datasets import (  # noqa: E402
+    DEFAULT_DATASET_ID,
+    create_dataset,
+    delete_dataset,
+    expand_dataset_template_from_last_upload,
+    export_template_xlsx,
+    get_dataset,
+    import_into_dataset,
+    inspect_dataset_upload,
+    latest_relation_meta,
+    list_datasets,
+    load_dataset_headers,
+    load_dataset_vehicles,
+    save_latest_relation,
+    sync_default_dataset_from_vehicles,
+    update_dataset_meta,
+)
 from nss.eligibility import mask_vin  # noqa: E402
 from nss.matching import enrich_vehicles  # noqa: E402
 from nss.paths import UPLOAD_DIR, WEEKLY_REPORT_DIR, ensure_dirs  # noqa: E402
@@ -60,6 +78,7 @@ from nss.vehicles import (  # noqa: E402
     load_delivery_headers,
     load_vehicles,
     next_due_date,
+    parse_relation_file,
     vehicles_meta,
 )
 from nss.weekly_report import REPORT_FILENAME_RE  # noqa: E402
@@ -121,21 +140,46 @@ def _directory_rows() -> list[dict]:
     return rows
 
 
+def _vehicles_for_app(dataset_id: str | None = None) -> list[dict]:
+    ds_id = str(dataset_id or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if ds_id == DEFAULT_DATASET_ID:
+        return load_vehicles()
+    return load_dataset_vehicles(ds_id)
+
+
+def _datasets_with_rule_counts(settings: dict | None = None) -> list[dict]:
+    cfg = settings if settings is not None else load_settings()
+    rules = effective_rules(cfg)
+    by_ds: dict[str, list[str]] = {}
+    for r in rules:
+        ds_id = str(r.get("dataset_id") or DEFAULT_DATASET_ID)
+        by_ds.setdefault(ds_id, []).append(str(r.get("name") or r.get("id") or ""))
+    out: list[dict] = []
+    for ds in list_datasets():
+        rnames = by_ds.get(ds["id"]) or []
+        out.append({**ds, "rule_count": len(rnames), "rule_names": rnames})
+    return out
+
+
 def _rules_with_stats(
     settings: dict,
     vehicles: list[dict],
     participation: dict,
     *,
     day=None,
+    dataset_id: str | None = None,
 ) -> list[dict]:
     rules = effective_rules(settings)
+    if dataset_id:
+        rules = [r for r in rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
     if not rules:
         return []
     target_day = day or beijing_today()
+    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in rules)
     _, _, items = evaluate_due_items(
         day=target_day,
         settings=settings,
-        vehicles=vehicles,
+        vehicles=vehicles if all_default else None,
         rules_override=rules,
         participation=participation,
     )
@@ -145,9 +189,11 @@ def _rules_with_stats(
         if rid in by_rule:
             by_rule[rid].append(item)
 
+    ds_names = {d["id"]: d.get("name") or d["id"] for d in list_datasets()}
     enriched_rules: list[dict] = []
     for rule in rules:
         rid = rule["id"]
+        r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
         bucket = by_rule.get(rid) or []
         require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
         excluded = sum(1 for i in bucket if not i.get("matched"))
@@ -157,6 +203,8 @@ def _rules_with_stats(
         enriched_rules.append(
             {
                 **rule,
+                "dataset_id": r_ds,
+                "dataset_name": ds_names.get(r_ds, r_ds),
                 "conditions_summary": describe_rule_conditions(rule),
                 "today_due": len(bucket),
                 "today_matched": eligible + unmatched,
@@ -177,16 +225,19 @@ def _status_payload() -> dict:
     today = beijing_today()
     rules = effective_rules(settings)
     enabled_rules = [r for r in rules if r.get("enabled", True)]
+    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in enabled_rules)
     _, _, due = evaluate_due_items(
         day=today,
         settings=settings,
-        vehicles=vehicles,
+        vehicles=vehicles if all_default else None,
         participation=participation,
     )
     due_excluded = sum(1 for v in due if not v.get("matched"))
     due_unmatched = sum(1 for v in due if v.get("matched") and v.get("unmatched"))
     due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
     times = sorted({str((r.get("trigger") or {}).get("time") or "09:00") for r in enabled_rules})
+    datasets = _datasets_with_rule_counts(settings)
+    ds_names = {d["id"]: d.get("name") or d["id"] for d in datasets}
     return {
         "now": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "vehicles": meta,
@@ -201,8 +252,21 @@ def _status_payload() -> dict:
         "due_unmatched": due_unmatched,
         "due_excluded": due_excluded,
         "sent_today": sent_today_count(),
-        "next_due_date": next_due_date(settings=settings, vehicles=vehicles),
+        "next_due_date": next_due_date(settings=settings, vehicles=vehicles if all_default else None),
         "settings": settings,
+        "datasets": [
+            {
+                "id": d["id"],
+                "name": d["name"],
+                "is_default": bool(d.get("is_default")),
+                "record_count": int(d.get("record_count") or 0),
+                "rule_count": int(d.get("rule_count") or 0),
+                "updated_at": d.get("updated_at") or "",
+                "dedupe_mode": str((d.get("template") or {}).get("dedupe_mode") or "vin"),
+            }
+            for d in datasets
+        ],
+        "relation_cache": latest_relation_meta(),
         "rules_summary": {
             "total": len(rules),
             "enabled": len(enabled_rules),
@@ -210,6 +274,8 @@ def _status_payload() -> dict:
             "items": [
                 {
                     "id": r["id"],
+                    "dataset_id": str(r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    "dataset_name": ds_names.get(str(r.get("dataset_id") or DEFAULT_DATASET_ID), ""),
                     "name": r["name"],
                     "enabled": bool(r.get("enabled", True)),
                     "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
@@ -274,15 +340,25 @@ def api_due():
     except ValueError:
         return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
     rule_id = (request.args.get("rule_id") or "").strip() or None
+    dataset_id = (request.args.get("dataset_id") or "").strip() or None
     settings = load_settings()
     participation = load_survey_participation()
-    vehicles = load_vehicles()
+    all_rules = effective_rules(settings)
+    if rule_id:
+        target_rules = [r for r in all_rules if r.get("id") == rule_id]
+    else:
+        target_rules = [r for r in all_rules if r.get("enabled", True)]
+        if dataset_id:
+            target_rules = [r for r in target_rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
+    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in target_rules)
+    vehicles = load_vehicles() if all_default else None
     try:
         _, selected_rules, items = evaluate_due_items(
             day=day,
             settings=settings,
             vehicles=vehicles,
             rule_id=rule_id,
+            dataset_id=dataset_id,
             participation=participation,
         )
     except ValueError as exc:
@@ -294,10 +370,12 @@ def api_due():
         {
             "ok": True,
             "date": day.isoformat(),
+            "dataset_id": dataset_id or "",
             "rule_id": rule_id or "",
             "rules": [
                 {
                     "id": r["id"],
+                    "dataset_id": str(r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "name": r["name"],
                     "enabled": bool(r.get("enabled", True)),
                     "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
@@ -316,11 +394,17 @@ _SCHEMA_CACHE: dict[str, tuple[tuple, dict]] = {}
 
 @app.get("/api/rules/schema")
 def api_rules_schema():
-    vehicles = load_vehicles()
+    ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    ds = get_dataset(ds_id)
+    if ds is None:
+        return jsonify({"ok": False, "error": f"未找到数据集: {ds_id}"}), 404
+    vehicles = _vehicles_for_app(ds_id)
     stores = load_stores()
     participation = load_survey_participation()
-    headers = load_delivery_headers()
+    headers = load_delivery_headers() if ds_id == DEFAULT_DATASET_ID else load_dataset_headers(ds_id)
     cache_key = (
+        ds_id,
+        str(ds.get("updated_at") or ""),
         id(vehicles),
         len(vehicles),
         len(stores),
@@ -328,15 +412,15 @@ def api_rules_schema():
         str(participation.get("synced_at") or ""),
         int(participation.get("participating_vin_count") or 0),
     )
-    cached = _SCHEMA_CACHE.get("schema")
+    cached = _SCHEMA_CACHE.get(ds_id)
     if cached and cached[0] == cache_key:
         return jsonify({"ok": True, **cached[1]})
     enriched = enrich_vehicles(vehicles, stores)
     p_idx = participation_index(participation)
     s_idx = nps_score_index(participation)
     decorated = [apply_participation(v, participation, index=p_idx, scores=s_idx) for v in enriched]
-    schema = build_rules_schema(decorated, stores, delivery_headers=headers)
-    _SCHEMA_CACHE["schema"] = (cache_key, schema)
+    schema = build_rules_schema(decorated, stores, delivery_headers=headers, dataset=ds)
+    _SCHEMA_CACHE[ds_id] = (cache_key, schema)
     return jsonify({"ok": True, **schema})
 
 
@@ -349,17 +433,21 @@ def api_rules_list():
             day = datetime.strptime(raw_day, "%Y-%m-%d").date()
         except ValueError:
             return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
+    dataset_id = (request.args.get("dataset_id") or "").strip() or None
     settings = load_settings()
     vehicles = load_vehicles()
     participation = load_survey_participation()
     target = day or beijing_today()
-    rules = _rules_with_stats(settings, vehicles, participation, day=target)
-    return jsonify({"ok": True, "date": target.isoformat(), "rules": rules})
+    rules = _rules_with_stats(settings, vehicles, participation, day=target, dataset_id=dataset_id)
+    return jsonify({"ok": True, "date": target.isoformat(), "dataset_id": dataset_id or "", "rules": rules})
 
 
 @app.post("/api/rules")
 def api_rules_create():
     body = request.get_json(silent=True) or {}
+    ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_dataset(ds_id) is None:
+        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
     try:
         rule, rules = create_rule(body)
     except (ValueError, TypeError) as exc:
@@ -370,6 +458,9 @@ def api_rules_create():
 @app.put("/api/rules/<rule_id>")
 def api_rules_update(rule_id: str):
     body = request.get_json(silent=True) or {}
+    ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_dataset(ds_id) is None:
+        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
     try:
         rule, rules = update_rule(rule_id, body)
     except KeyError as exc:
@@ -420,12 +511,15 @@ def api_rules_preview():
     rule_payload = body.get("rule") if isinstance(body.get("rule"), dict) else body
     raw_date = body.get("date")
     limit = body.get("limit", 20)
+    ds_id = str(rule_payload.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_dataset(ds_id) is None:
+        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
     try:
         result = preview_rule(
             rule_payload,
             day=raw_date,
             limit=limit,
-            vehicles=load_vehicles(),
+            vehicles=_vehicles_for_app(ds_id),
             participation=load_survey_participation(),
         )
     except (ValueError, TypeError) as exc:
@@ -435,7 +529,7 @@ def api_rules_preview():
 
 @app.get("/api/unmatched")
 def api_unmatched():
-    """当前车辆档案中未匹配到门店清单的车辆及按店代码汇总。支持可选 ?limit=N 截断明细行。"""
+    """指定数据集（默认车辆交付明细）中未匹配到门店清单的车辆及按店代码汇总。支持可选 ?limit=N 截断明细行。"""
     raw_limit = (request.args.get("limit") or "").strip()
     limit: int | None = None
     if raw_limit:
@@ -443,10 +537,13 @@ def api_unmatched():
             limit = max(1, int(raw_limit))
         except ValueError:
             return jsonify({"ok": False, "error": "limit 应为正整数"}), 400
+    ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_dataset(ds_id) is None:
+        return jsonify({"ok": False, "error": f"未找到数据集: {ds_id}"}), 404
     items: list[dict] = []
     groups: dict[str, dict] = {}
     total_count = 0
-    for enriched in enrich_vehicles(load_vehicles()):
+    for enriched in enrich_vehicles(_vehicles_for_app(ds_id)):
         if not enriched.get("unmatched"):
             continue
         total_count += 1
@@ -475,6 +572,7 @@ def api_unmatched():
     return jsonify(
         {
             "ok": True,
+            "dataset_id": ds_id,
             "count": total_count,
             "shown": len(items),
             "truncated": len(items) < total_count,
@@ -517,6 +615,274 @@ def _safe_upload_name(filename: str) -> str:
     return base
 
 
+def _save_uploaded_xlsx(field: str, label: str, stamp: str) -> tuple[Path, str]:
+    upload = request.files.get(field)
+    if not upload or not upload.filename:
+        raise ValueError(f"请上传 {label} 的 Excel 文件（.xlsx）")
+    name = _safe_upload_name(upload.filename)
+    if not name.lower().endswith(".xlsx"):
+        raise ValueError(f"{label} 只接受 .xlsx 文件")
+    dest = UPLOAD_DIR / f"{stamp}_{name}"
+    upload.save(dest)
+    return dest, name
+
+
+def _resolve_upload_token(token: str) -> Path | None:
+    clean = _safe_upload_name(token or "")
+    if not clean or not clean.lower().endswith(".xlsx"):
+        return None
+    candidate = (UPLOAD_DIR / clean).resolve()
+    upload_root = UPLOAD_DIR.resolve()
+    if candidate.parent != upload_root or not candidate.is_file():
+        return None
+    return candidate
+
+
+def _truthy_form(value: Any) -> bool:
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+@app.get("/api/datasets")
+def api_datasets_list():
+    return jsonify(
+        {
+            "ok": True,
+            "default_dataset_id": DEFAULT_DATASET_ID,
+            "datasets": _datasets_with_rule_counts(),
+            "relation_cache": latest_relation_meta(),
+        }
+    )
+
+
+@app.post("/api/datasets/inspect")
+def api_datasets_inspect():
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    reuse_rel = _truthy_form(request.form.get("reuse_relation"))
+    sheet_name = (request.form.get("sheet_name") or "").strip() or None
+    vin_col = (request.form.get("vin_column") or "").strip() or None
+    raw_date_col = request.form.get("default_date_column")
+    date_col = raw_date_col.strip() if raw_date_col is not None else None
+    dedupe_mode = (request.form.get("dedupe_mode") or "vin").strip() or "vin"
+    key_col = (request.form.get("record_key_column") or "").strip() or None
+
+    try:
+        temp_custom_token = (request.form.get("temp_custom") or "").strip()
+        if request.files.get("custom") and request.files["custom"].filename:
+            custom_dest, custom_name = _save_uploaded_xlsx("custom", "② 自定义数据表", stamp)
+        elif temp_custom_token:
+            custom_dest = _resolve_upload_token(temp_custom_token)
+            if custom_dest is None:
+                return jsonify({"ok": False, "error": "预检缓存文件已失效，请重新上传自定义数据表"}), 400
+            custom_name = (request.form.get("custom_name") or "").strip() or custom_dest.name
+        else:
+            return jsonify({"ok": False, "error": "请上传 ② 自定义数据表的 Excel 文件（.xlsx）"}), 400
+
+        rel_dest: Path | None = None
+        rel_name = ""
+        temp_rel_token = (request.form.get("temp_relation") or "").strip()
+        if not reuse_rel:
+            if request.files.get("relation") and request.files["relation"].filename:
+                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+            elif temp_rel_token:
+                rel_dest = _resolve_upload_token(temp_rel_token)
+                if rel_dest is None:
+                    return jsonify({"ok": False, "error": "客户车辆关系缓存文件已失效，请重新上传"}), 400
+                rel_name = (request.form.get("relation_name") or "").strip() or rel_dest.name
+
+        result = inspect_dataset_upload(
+            custom_path=custom_dest,
+            relation_path=rel_dest,
+            reuse_relation=reuse_rel,
+            sheet_name=sheet_name,
+            vin_column=vin_col,
+            default_date_column=date_col,
+            dedupe_mode=dedupe_mode,
+            record_key_column=key_col,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    return jsonify(
+        {
+            "ok": True,
+            **result,
+            "temp_custom": custom_dest.name,
+            "custom_name": custom_name,
+            "temp_relation": rel_dest.name if rel_dest is not None else "",
+            "relation_name": rel_name,
+            "reuse_relation": reuse_rel,
+        }
+    )
+
+
+@app.post("/api/datasets")
+def api_datasets_create():
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    is_json = request.is_json
+    data = (request.get_json(silent=True) or {}) if is_json else request.form
+
+    name = str(data.get("name") or "").strip()
+    description = str(data.get("description") or "").strip()
+    reuse_rel = bool(data.get("reuse_relation")) if is_json else _truthy_form(data.get("reuse_relation"))
+    sheet_name = str(data.get("sheet_name") or "").strip() or None
+    vin_col = str(data.get("vin_column") or "").strip() or None
+    raw_date = data.get("default_date_column")
+    date_col = str(raw_date).strip() if raw_date is not None else None
+    dedupe_mode = str(data.get("dedupe_mode") or "vin").strip() or "vin"
+    key_col = str(data.get("record_key_column") or "").strip()
+
+    try:
+        if not is_json and request.files.get("custom") and request.files["custom"].filename:
+            custom_dest, custom_name = _save_uploaded_xlsx("custom", "② 自定义数据表", stamp)
+        else:
+            custom_dest = _resolve_upload_token(str(data.get("temp_custom") or ""))
+            if custom_dest is None:
+                return jsonify({"ok": False, "error": "请先上传 ② 自定义数据表并完成预检"}), 400
+            custom_name = str(data.get("custom_name") or "").strip() or custom_dest.name
+
+        rel_dest: Path | None = None
+        rel_name = ""
+        if not reuse_rel:
+            if not is_json and request.files.get("relation") and request.files["relation"].filename:
+                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+            else:
+                rel_dest = _resolve_upload_token(str(data.get("temp_relation") or ""))
+                if rel_dest is None:
+                    return jsonify({"ok": False, "error": "请上传 ① 客户车辆关系或勾选复用最近一次文件"}), 400
+                rel_name = str(data.get("relation_name") or "").strip() or rel_dest.name
+
+        created = create_dataset(
+            name=name,
+            description=description,
+            custom_path=custom_dest,
+            custom_display_name=custom_name,
+            relation_path=rel_dest,
+            relation_display_name=rel_name,
+            reuse_relation=reuse_rel,
+            sheet_name=sheet_name,
+            vin_column=vin_col,
+            default_date_column=date_col,
+            dedupe_mode=dedupe_mode,
+            record_key_column=key_col,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    _SCHEMA_CACHE.clear()
+    return jsonify(
+        {
+            "ok": True,
+            **created,
+            "datasets": _datasets_with_rule_counts(),
+            "relation_cache": latest_relation_meta(),
+        }
+    ), 201
+
+
+@app.get("/api/datasets/<dataset_id>")
+def api_datasets_detail(dataset_id: str):
+    ds = next((d for d in _datasets_with_rule_counts() if d["id"] == dataset_id), None)
+    if ds is None:
+        return jsonify({"ok": False, "error": f"未找到数据集: {dataset_id}"}), 404
+    return jsonify({"ok": True, "dataset": ds})
+
+
+@app.put("/api/datasets/<dataset_id>")
+def api_datasets_update(dataset_id: str):
+    body = request.get_json(silent=True) or {}
+    try:
+        ds = update_dataset_meta(dataset_id, body)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.pop(dataset_id, None)
+    return jsonify({"ok": True, "dataset": ds, "datasets": _datasets_with_rule_counts()})
+
+
+@app.delete("/api/datasets/<dataset_id>")
+def api_datasets_delete(dataset_id: str):
+    try:
+        delete_dataset(dataset_id)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.pop(dataset_id, None)
+    return jsonify({"ok": True, "datasets": _datasets_with_rule_counts()})
+
+
+@app.post("/api/datasets/<dataset_id>/import")
+def api_datasets_import(dataset_id: str):
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    reuse_rel = _truthy_form(request.form.get("reuse_relation"))
+    expand_tpl = _truthy_form(request.form.get("expand_template"))
+    try:
+        custom_field = "custom" if request.files.get("custom") else "delivery"
+        custom_dest, custom_name = _save_uploaded_xlsx(custom_field, "② 自定义数据表", stamp)
+        rel_dest: Path | None = None
+        rel_name = ""
+        if not reuse_rel:
+            rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+        result = import_into_dataset(
+            dataset_id,
+            custom_path=custom_dest,
+            custom_display_name=custom_name,
+            relation_path=rel_dest,
+            relation_display_name=rel_name,
+            reuse_relation=reuse_rel,
+            expand_template=expand_tpl,
+        )
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.pop(dataset_id, None)
+    return jsonify(
+        {
+            "ok": True,
+            **result,
+            "datasets": _datasets_with_rule_counts(),
+            "relation_cache": latest_relation_meta(),
+        }
+    )
+
+
+@app.post("/api/datasets/<dataset_id>/expand-template")
+def api_datasets_expand_template(dataset_id: str):
+    try:
+        result = expand_dataset_template_from_last_upload(dataset_id)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.pop(dataset_id, None)
+    return jsonify(
+        {
+            "ok": True,
+            **result,
+            "datasets": _datasets_with_rule_counts(),
+        }
+    )
+
+
+@app.get("/api/datasets/<dataset_id>/template.xlsx")
+def api_datasets_template_download(dataset_id: str):
+    try:
+        blob, filename = export_template_xlsx(dataset_id)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    encoded = quote(filename)
+    return Response(
+        blob,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"template.xlsx\"; filename*=UTF-8''{encoded}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.post("/api/upload-dual")
 def api_upload_dual():
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
@@ -530,14 +896,34 @@ def api_upload_dual():
             return jsonify({"ok": False, "error": f"{label} 只接受 .xlsx 文件"}), 400
         uploads[field] = (upload, name)
     dests: dict[str, Path] = {}
+    orig_names: dict[str, str] = {}
     for field, (upload, name) in uploads.items():
         dest = UPLOAD_DIR / f"{stamp}_{name}"
         upload.save(dest)
         dests[field] = dest
+        orig_names[field] = name
     try:
         result = import_dual(dests["relation"], dests["delivery"])
+        try:
+            rel_parsed = parse_relation_file(dests["relation"])
+            save_latest_relation(
+                rel_parsed["records"],
+                source_name=orig_names["relation"],
+                duplicates=int(rel_parsed.get("duplicates") or 0),
+                upload_file=dests["relation"].name,
+            )
+            sync_default_dataset_from_vehicles(
+                stats=result.get("stats"),
+                relation_source=orig_names["relation"],
+                custom_source=orig_names["delivery"],
+                relation_upload=dests["relation"].name,
+                custom_upload=dests["delivery"].name,
+            )
+        except Exception:  # noqa: BLE001
+            pass
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.pop(DEFAULT_DATASET_ID, None)
     return jsonify(
         {
             "ok": True,
@@ -589,12 +975,14 @@ def api_settings():
 def api_run():
     body = request.get_json(silent=True) or {}
     rule_id = (body.get("rule_id") or "").strip() or None
+    dataset_id = (body.get("dataset_id") or "").strip() or None
     try:
         result = run_reminders(
             day=body.get("date"),
             dry_run=bool(body.get("dry_run")),
             force=bool(body.get("force")),
             rule_id=rule_id,
+            dataset_id=dataset_id,
         )
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400

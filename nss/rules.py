@@ -18,6 +18,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
+DEFAULT_DATASET_ID = "default-delivery"
 DEFAULT_RULE_ID = "default-nss-90d"
 DEFAULT_RULE_NAME = "全新M817 · 90天NSS调研前日提醒"
 DEFAULT_RULE_DESC = "交付 89 天后，当天 09:00 提醒门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）"
@@ -34,10 +35,12 @@ DEFAULT_MESSAGE_TEMPLATE = (
 
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 RULE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+DATASET_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CN_DATE_RE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
 PLACEHOLDER_RE = re.compile(r"\{([^{}\r\n]+)\}")
 DELIVERY_FIELD_PREFIX = "delivery:"
+CUSTOM_FIELD_PREFIX = "custom:"
 _DATE_HEADER_HINT_RE = re.compile(r"(?:时间|日期|date|time)", re.IGNORECASE)
 _CODE_HEADER_HINT_RE = re.compile(r"(?:编码|代码|编号|序号|单号|订单号|vin|车牌|号|id)", re.IGNORECASE)
 
@@ -243,8 +246,24 @@ def is_delivery_field(field: str) -> bool:
     return isinstance(field, str) and field.startswith(DELIVERY_FIELD_PREFIX) and len(field) > len(DELIVERY_FIELD_PREFIX)
 
 
+def is_custom_field(field: str) -> bool:
+    return isinstance(field, str) and field.startswith(CUSTOM_FIELD_PREFIX) and len(field) > len(CUSTOM_FIELD_PREFIX)
+
+
+def is_dynamic_field(field: str) -> bool:
+    return is_delivery_field(field) or is_custom_field(field)
+
+
 def delivery_field_name(field: str) -> str:
-    return field[len(DELIVERY_FIELD_PREFIX):].strip()
+    if is_delivery_field(field):
+        return field[len(DELIVERY_FIELD_PREFIX):].strip()
+    if is_custom_field(field):
+        return field[len(CUSTOM_FIELD_PREFIX):].strip()
+    return ""
+
+
+def dynamic_field_prefix(field: str) -> str:
+    return CUSTOM_FIELD_PREFIX if is_custom_field(field) else DELIVERY_FIELD_PREFIX
 
 
 def _field_label(field: str) -> str:
@@ -252,6 +271,8 @@ def _field_label(field: str) -> str:
         return str(FIELDS_BY_KEY[field]["label"])
     if is_delivery_field(field):
         return f"交付明细·{delivery_field_name(field)}"
+    if is_custom_field(field):
+        return f"自定义表·{delivery_field_name(field)}"
     return field
 
 
@@ -325,6 +346,7 @@ def build_default_rule(
         hhmm = "09:00"
     return {
         "id": DEFAULT_RULE_ID,
+        "dataset_id": DEFAULT_DATASET_ID,
         "name": DEFAULT_RULE_NAME,
         "description": DEFAULT_RULE_DESC,
         "enabled": True,
@@ -470,11 +492,11 @@ def normalize_condition(raw: Any) -> dict[str, Any]:
     op = str(raw.get("op") or "").strip()
     if op not in OPERATORS_BY_KEY:
         raise ValueError(f"不支持的操作符: {op or '(空)'}")
-    if is_delivery_field(field):
+    if is_dynamic_field(field):
         col = delivery_field_name(field)
         if not col or len(col) > 100:
-            raise ValueError("车辆交付明细字段名无效（需 1~100 字符）")
-        canonical = f"{DELIVERY_FIELD_PREFIX}{col}"
+            raise ValueError("自定义数据表字段名无效（需 1~100 字符）")
+        canonical = f"{dynamic_field_prefix(field)}{col}"
         if op not in DELIVERY_ALL_OPS:
             raise ValueError(f"字段「{col}」不支持操作符「{OPERATORS_BY_KEY[op]['label']}」")
         value = _normalize_dynamic_delivery_value(col, op, raw.get("value"))
@@ -497,7 +519,7 @@ def generate_rule_id(name: str = "") -> str:
 def _is_valid_template_var(var_name: str) -> bool:
     if var_name in VALID_TEMPLATE_VARS:
         return True
-    if is_delivery_field(var_name):
+    if is_dynamic_field(var_name):
         col = delivery_field_name(var_name)
         return bool(col) and len(col) <= 100
     return False
@@ -531,6 +553,10 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if not RULE_ID_RE.fullmatch(rule_id):
         raise ValueError("规则 id 仅支持字母、数字、短横线和下划线（最多 64 位）")
 
+    dataset_id = str(raw.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if not DATASET_ID_RE.fullmatch(dataset_id):
+        raise ValueError("数据集 id 仅支持字母、数字、短横线和下划线（最多 64 位）")
+
     description = normalize_text(raw.get("description"))[:240]
     enabled = bool(raw.get("enabled", True))
     raw_priority = raw.get("priority", 100)
@@ -542,7 +568,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if not isinstance(raw_trigger, dict):
         raise ValueError("trigger 必须是配置对象")
     date_field = str(raw_trigger.get("date_field") or "delivery_date").strip()
-    if date_field not in VALID_DATE_FIELDS and not (is_delivery_field(date_field) and delivery_field_name(date_field)):
+    if date_field not in VALID_DATE_FIELDS and not (is_dynamic_field(date_field) and delivery_field_name(date_field)):
         raise ValueError(f"不支持的触发基准日期字段: {date_field}")
     raw_offset = raw_trigger.get("offset_days", 89)
     if isinstance(raw_offset, bool) or not isinstance(raw_offset, (int, str)) or not re.fullmatch(r"\d+", str(raw_offset).strip()):
@@ -612,6 +638,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
 
     return {
         "id": rule_id,
+        "dataset_id": dataset_id,
         "name": name,
         "description": description,
         "enabled": enabled,
@@ -686,8 +713,11 @@ def rule_due_date(vehicle: dict[str, Any], rule: dict[str, Any]) -> str:
 
 
 def _vehicle_field_value(vehicle: dict[str, Any], field: str) -> Any:
-    if is_delivery_field(field):
+    if is_dynamic_field(field):
         col = delivery_field_name(field)
+        cf = vehicle.get("custom_fields")
+        if isinstance(cf, dict) and col in cf:
+            return cf.get(col, "")
         df = vehicle.get("delivery_fields")
         return df.get(col, "") if isinstance(df, dict) else ""
     if field == "series_name":
@@ -852,7 +882,7 @@ def evaluate_condition(vehicle: dict[str, Any], cond: dict[str, Any]) -> dict[st
     expected = cond.get("value")
     raw_actual = _vehicle_field_value(vehicle, field)
 
-    if is_delivery_field(field):
+    if is_dynamic_field(field):
         passed, actual_display = _evaluate_dynamic_delivery_condition(field, op, expected, raw_actual)
         reason = "" if passed else _format_failure_reason(cond, raw_actual)
         return {
@@ -1046,7 +1076,7 @@ def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_da
         key = match.group(1)
         if key in context:
             return context[key]
-        if is_delivery_field(key):
+        if is_dynamic_field(key):
             return str(_vehicle_field_value(vehicle, key) or "")
         return match.group(0)
 
@@ -1075,8 +1105,19 @@ def build_rules_schema(
     enriched_vehicles: list[dict[str, Any]],
     stores: list[dict[str, Any]] | None = None,
     delivery_headers: list[str] | None = None,
+    dataset: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """生成规则构建器元数据，聚合内置字段与「车辆交付明细」全部列的真实候选值。"""
+    """生成规则构建器元数据，聚合内置字段与指定数据集全部非敏感自定义列的真实候选值。"""
+    is_default_ds = (dataset is None) or bool(dataset.get("is_default")) or (dataset.get("id") == DEFAULT_DATASET_ID)
+    ds_id = DEFAULT_DATASET_ID if is_default_ds else str(dataset.get("id") or DEFAULT_DATASET_ID)
+    ds_name = str((dataset or {}).get("name") or ("车辆交付明细（默认）" if is_default_ds else ds_id))
+    ds_tpl = (dataset or {}).get("template") or {}
+    dyn_prefix = DELIVERY_FIELD_PREFIX if is_default_ds else CUSTOM_FIELD_PREFIX
+    dyn_group = "车辆交付明细" if is_default_ds else f"数据集·{ds_name}"
+    dyn_short = "交付明细" if is_default_ds else "自定义表"
+    default_date_col = str(ds_tpl.get("default_date_column") or ("交付时间" if is_default_ds else "")).strip()
+    tpl_date_cols = set(ds_tpl.get("date_columns") or [])
+
     facet_fields = (
         "series_name",
         "data_type",
@@ -1101,7 +1142,8 @@ def build_rules_schema(
 
     ordered_delivery_cols: list[str] = []
     seen_delivery_cols: set[str] = set()
-    for h in delivery_headers or []:
+    seed_headers = list(delivery_headers or []) or list(ds_tpl.get("columns") or [])
+    for h in seed_headers:
         name = normalize_text(h)
         if name and name not in seen_delivery_cols:
             seen_delivery_cols.add(name)
@@ -1124,7 +1166,7 @@ def build_rules_schema(
         if code and name and code not in store_names_by_code:
             store_names_by_code[code] = name
 
-        df = vehicle.get("delivery_fields")
+        df = vehicle.get("custom_fields") if isinstance(vehicle.get("custom_fields"), dict) else vehicle.get("delivery_fields")
         if isinstance(df, dict):
             for col_raw, val_raw in df.items():
                 col = normalize_text(col_raw)
@@ -1144,6 +1186,8 @@ def build_rules_schema(
     for fdef in FIELD_DEFS:
         item = copy.deepcopy(fdef)
         item["operators"] = list(fdef["operators"])
+        if fdef["key"] == "delivery_date" and not is_default_ds and default_date_col:
+            item["label"] = f"主日期（{default_date_col}）"
         options: list[dict[str, Any]] = []
         if "fixed_options" in fdef:
             for val in fdef["fixed_options"]:
@@ -1159,16 +1203,23 @@ def build_rules_schema(
         item["options"] = options
         fields_out.append(item)
 
-    date_fields_out = [dict(d) for d in DATE_FIELD_DEFS]
+    if is_default_ds:
+        date_fields_out = [dict(d) for d in DATE_FIELD_DEFS]
+    elif default_date_col:
+        date_fields_out = [{"value": "delivery_date", "label": f"主日期 · {default_date_col}"}]
+    else:
+        date_fields_out = []
     template_vars_out = [dict(v) for v in TEMPLATE_VARS]
 
     for col in ordered_delivery_cols:
         col_counter = delivery_counters.get(col) or Counter()
         inferred = _infer_delivery_field_type(col, delivery_samples.get(col) or [])
+        if col in tpl_date_cols:
+            inferred = "date"
         if inferred == "date":
             ops = list(DELIVERY_DATE_OPS)
-            if col != "交付时间":
-                date_fields_out.append({"value": f"{DELIVERY_FIELD_PREFIX}{col}", "label": f"交付明细 · {col}"})
+            if col != default_date_col:
+                date_fields_out.append({"value": f"{dyn_prefix}{col}", "label": f"{dyn_short} · {col}"})
             # 日期列候选值归一化为 YYYY-MM-DD，确保一键填入 <input type="date"> 可直接生效
             day_counter: Counter[str] = Counter()
             for raw_val, cnt in col_counter.items():
@@ -1195,27 +1246,40 @@ def build_rules_schema(
             ]
             distinct_cnt = len(col_counter)
         fields_out.append({
-            "key": f"{DELIVERY_FIELD_PREFIX}{col}",
+            "key": f"{dyn_prefix}{col}",
             "label": col,
-            "group": "车辆交付明细",
+            "group": dyn_group,
             "type": inferred,
             "dynamic": True,
             "operators": ops,
             "options": options,
             "distinct_count": distinct_cnt,
-            "description": f"来自「车辆交付明细」Excel 原列「{col}」" + (f"（共 {distinct_cnt} 个候选值）" if distinct_cnt else "（当前档案暂无非空值）"),
+            "description": f"来自「{ds_name}」原列「{col}」" + (f"（共 {distinct_cnt} 个候选值）" if distinct_cnt else "（当前数据集暂无非空值）"),
         })
         example_val = options[0]["value"] if options else ""
         template_vars_out.append({
-            "key": f"{DELIVERY_FIELD_PREFIX}{col}",
-            "label": f"交付明细·{col}",
+            "key": f"{dyn_prefix}{col}",
+            "label": f"{dyn_short}·{col}",
             "example": example_val,
             "dynamic": True,
         })
 
+    if not date_fields_out:
+        date_fields_out = [{"value": "delivery_date", "label": "主基准日期"}]
+
     return {
+        "dataset": {
+            "id": ds_id,
+            "name": ds_name,
+            "is_default": is_default_ds,
+            "default_date_column": default_date_col,
+            "dedupe_mode": str(ds_tpl.get("dedupe_mode") or "vin"),
+        },
+        "dynamic_prefix": dyn_prefix,
+        "dynamic_group": dyn_group,
         "fields": fields_out,
         "delivery_headers": ordered_delivery_cols,
+        "custom_headers": ordered_delivery_cols,
         "operators": [dict(op) for op in OPERATOR_DEFS],
         "recipient_roles": [dict(r) for r in RECIPIENT_ROLE_DEFS],
         "template_vars": template_vars_out,

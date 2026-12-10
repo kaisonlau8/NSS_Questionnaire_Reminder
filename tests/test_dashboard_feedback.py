@@ -125,3 +125,25 @@ def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
     assert "modal-icon-badge" in HTML
     assert "feishu-preview-body" in HTML
     assert "confirm-kv-grid" in HTML
+
+
+def test_dashboard_has_dataset_management_and_rule_binding_ui():
+    for marker in (
+        'id="datasets-card"',
+        'id="datasets-grid"',
+        'id="dataset-create-modal"',
+        'id="dataset-template-modal"',
+        'id="import-dataset-select"',
+        'id="chk-reuse-relation"',
+        'id="chk-expand-template"',
+        'id="new-cols-banner"',
+        'id="due-dataset-filter"',
+        'id="rules-dataset-filter"',
+        'id="ed-dataset"',
+        "function openDatasetCreateModal",
+        "function expandDatasetTemplateNow",
+        "function onEditorDatasetChange",
+        '"/api/datasets/" + encodeURIComponent(',
+    ):
+        assert marker in HTML
+    assert "`/api/" not in HTML

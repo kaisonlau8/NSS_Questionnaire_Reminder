@@ -18,6 +18,7 @@ from nss.jsonutil import load_json, save_json
 from nss.matching import enrich_vehicles
 from nss.paths import JOB_LOG_PATH, SENT_PATH
 from nss.rules import (
+    DEFAULT_DATASET_ID,
     DEFAULT_RULE_ID,
     describe_rule_conditions,
     effective_rules,
@@ -133,19 +134,26 @@ def _mark_sent(
     recipients: list[dict[str, str]],
     rule_id: str | None = None,
     rule_name: str = "",
+    record_key: str | None = None,
+    dataset_id: str | None = None,
 ) -> None:
     data = load_sent()
+    key_id = str(record_key or vin)
     entry: dict[str, Any] = {
-        "key": _sent_key(vin, due_date, rule_id),
+        "key": _sent_key(key_id, due_date, rule_id),
         "vin": vin,
         "due_date": due_date,
         "sent_at": beijing_iso(),
         "recipients": recipients,
     }
+    if record_key and record_key != vin:
+        entry["record_key"] = record_key
     if rule_id:
         entry["rule_id"] = rule_id
     if rule_name:
         entry["rule_name"] = rule_name
+    if dataset_id:
+        entry["dataset_id"] = dataset_id
     data["items"].append(entry)
     data["updated_at"] = beijing_iso()
     save_json(SENT_PATH, data)
@@ -165,27 +173,68 @@ def _resolve_recipients(vehicle: dict[str, Any], rule: dict[str, Any]) -> list[d
     return recipients_for(vehicle)
 
 
-def _check_already_sent(vin: str, due_date: str, rule: dict[str, Any]) -> bool:
+def _check_already_sent(
+    vin: str,
+    due_date: str,
+    rule: dict[str, Any],
+    *,
+    record_key: str | None = None,
+) -> bool:
     rid = str(rule.get("id") or "")
+    key_id = str(record_key or vin)
     if already_sent is _REAL_ALREADY_SENT:
         keys = _sent_key_set()
         return _is_sent_in_keys(
             keys,
-            vin,
+            key_id,
             due_date,
             rid or None,
-            is_legacy_default=bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID),
+            is_legacy_default=bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID) and key_id == vin,
         )
     return already_sent(vin, due_date)
 
 
-def _record_sent(vin: str, due_date: str, recipients: list[dict[str, str]], rule: dict[str, Any]) -> None:
+def _record_sent(
+    vin: str,
+    due_date: str,
+    recipients: list[dict[str, str]],
+    rule: dict[str, Any],
+    *,
+    record_key: str | None = None,
+) -> None:
     rid = str(rule.get("id") or "")
     rname = str(rule.get("name") or "")
+    ds_id = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
     if _mark_sent is _REAL_MARK_SENT:
-        _REAL_MARK_SENT(vin, due_date, recipients, rule_id=rid or None, rule_name=rname)
+        _REAL_MARK_SENT(
+            vin,
+            due_date,
+            recipients,
+            rule_id=rid or None,
+            rule_name=rname,
+            record_key=record_key,
+            dataset_id=ds_id,
+        )
     else:
         _mark_sent(vin, due_date, recipients)
+
+
+def _vehicles_for_dataset(dataset_id: str) -> list[dict[str, Any]]:
+    ds_id = str(dataset_id or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if ds_id == DEFAULT_DATASET_ID:
+        return load_vehicles()
+    from nss.datasets import load_dataset_vehicles
+
+    return load_dataset_vehicles(ds_id)
+
+
+def _dataset_name_map() -> dict[str, str]:
+    try:
+        from nss.datasets import list_datasets
+
+        return {str(d["id"]): str(d.get("name") or d["id"]) for d in list_datasets()}
+    except Exception:  # noqa: BLE001
+        return {DEFAULT_DATASET_ID: "车辆交付明细（默认）"}
 
 
 def parse_day(value: str | None) -> date:
@@ -210,6 +259,7 @@ def evaluate_due_items(
     settings: dict[str, Any] | None = None,
     vehicles: list[dict[str, Any]] | None = None,
     rule_id: str | None = None,
+    dataset_id: str | None = None,
     rules_override: list[dict[str, Any]] | None = None,
     participation: dict[str, Any] | None = None,
 ) -> tuple[date, list[dict[str, Any]], list[dict[str, Any]]]:
@@ -225,52 +275,79 @@ def evaluate_due_items(
             raise ValueError(f"未找到规则: {rule_id}")
     else:
         selected = [r for r in all_rules if r.get("enabled", True)]
+        if dataset_id:
+            selected = [r for r in selected if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
 
     if not selected:
         return target, [], []
 
-    raw_vehicles = vehicles if vehicles is not None else load_vehicles()
-    # 先筛选出在任一目标规则下到期的车辆，避免无谓 enrich 全量档案
-    per_rule_due: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
-    need_enrich_map: dict[int, dict[str, Any]] = {}
+    ds_names = _dataset_name_map()
+    dataset_pools: dict[str, list[dict[str, Any]]] = {}
+    # 按规则所属数据集分别筛选出到期记录，避免无谓 enrich 全量档案
+    per_rule_due: list[tuple[dict[str, Any], list[tuple[tuple[str, int], str]]]] = []
+    need_enrich_map: dict[tuple[str, int], dict[str, Any]] = {}
     for rule in selected:
-        rule_hits: list[tuple[int, str]] = []
-        for idx, vehicle in enumerate(raw_vehicles):
+        r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
+        if vehicles is not None:
+            pool = vehicles
+            pool_key = "__override__"
+        else:
+            pool_key = r_ds
+            if pool_key not in dataset_pools:
+                dataset_pools[pool_key] = _vehicles_for_dataset(r_ds)
+            pool = dataset_pools[pool_key]
+        rule_hits: list[tuple[tuple[str, int], str]] = []
+        for idx, vehicle in enumerate(pool):
             due = rule_due_date(vehicle, rule)
             if due == target_iso:
-                rule_hits.append((idx, due))
-                need_enrich_map[idx] = vehicle
-        per_rule_due.append((rule, rule_hits))  # type: ignore[arg-type]
+                key = (pool_key, idx)
+                rule_hits.append((key, due))
+                need_enrich_map[key] = vehicle
+        per_rule_due.append((rule, rule_hits))
 
     if not need_enrich_map:
         return target, selected, []
 
-    ordered_indices = sorted(need_enrich_map)
-    enriched_list = enrich_vehicles([need_enrich_map[i] for i in ordered_indices])
+    ordered_keys = sorted(need_enrich_map)
+    enriched_list = enrich_vehicles([need_enrich_map[k] for k in ordered_keys])
     part = participation if participation is not None else load_survey_participation()
     p_idx = participation_index(part)
     s_idx = nps_score_index(part)
-    enriched_by_idx: dict[int, dict[str, Any]] = {
-        idx: apply_participation(item, part, index=p_idx, scores=s_idx)
-        for idx, item in zip(ordered_indices, enriched_list)
+    enriched_by_key: dict[tuple[str, int], dict[str, Any]] = {
+        k: apply_participation(item, part, index=p_idx, scores=s_idx)
+        for k, item in zip(ordered_keys, enriched_list)
     }
 
     sent_keys = _sent_key_set()
     items: list[dict[str, Any]] = []
     for rule, rule_hits in per_rule_due:
         rid = str(rule.get("id") or "")
+        r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
+        r_ds_name = ds_names.get(r_ds, r_ds)
         is_legacy = bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID)
         require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
-        for idx, due in rule_hits:  # type: ignore[misc]
-            decorated = {**enriched_by_idx[idx], "due_date": due}
+        for key, due in rule_hits:
+            decorated = {**enriched_by_key[key], "due_date": due}
             ev = evaluate_rule_conditions(decorated, rule)
             recs = _resolve_recipients(decorated, rule)
             vin = str(decorated.get("vin") or "")
-            sent_before = _is_sent_in_keys(sent_keys, vin, due, rid or None, is_legacy_default=is_legacy)
+            rec_key = str(decorated.get("record_key") or vin)
+            sent_before = _is_sent_in_keys(
+                sent_keys,
+                rec_key,
+                due,
+                rid or None,
+                is_legacy_default=(is_legacy and rec_key == vin),
+            )
             unmatched_blocked = require_matched and bool(decorated.get("unmatched"))
+            cf = decorated.get("custom_fields") if isinstance(decorated.get("custom_fields"), dict) else decorated.get("delivery_fields")
             items.append(
                 {
                     **decorated,
+                    "record_key": rec_key,
+                    "dataset_id": r_ds,
+                    "dataset_name": r_ds_name,
+                    "custom_fields": dict(cf or {}),
                     "rule_id": rid,
                     "rule_name": rule.get("name") or "",
                     "rule_offset_days": int((rule.get("trigger") or {}).get("offset_days", 89)),
@@ -351,7 +428,11 @@ def preview_rule(
             "failed_conditions": item.get("failed_conditions") or [],
             "survey_participation_label": item.get("survey_participation_label") or "",
             "aftersales_nps_score": item.get("aftersales_nps_score"),
-            "delivery_fields": dict(item.get("delivery_fields") or {}),
+            "dataset_id": item.get("dataset_id") or DEFAULT_DATASET_ID,
+            "dataset_name": item.get("dataset_name") or "",
+            "record_key": item.get("record_key") or item.get("vin") or "",
+            "custom_fields": dict(item.get("custom_fields") or item.get("delivery_fields") or {}),
+            "delivery_fields": dict(item.get("delivery_fields") or item.get("custom_fields") or {}),
             "message_preview": item.get("message_preview") or "",
         }
 
@@ -381,6 +462,7 @@ def run_reminders(
     dry_run: bool = False,
     force: bool = False,
     rule_id: str | None = None,
+    dataset_id: str | None = None,
 ) -> dict[str, Any]:
     target = parse_day(day)
     target_iso = target.isoformat()
@@ -393,6 +475,8 @@ def run_reminders(
             raise ValueError(f"未找到规则: {rule_id}")
     else:
         selected_rules = [r for r in all_rules if r.get("enabled", True)]
+        if dataset_id:
+            selected_rules = [r for r in selected_rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
 
     # 兼容既有单测：若 due_on 被 monkeypatch，沿用其返回的候选车辆池
     legacy_pool_mode = due_on is not _REAL_DUE_ON
@@ -400,23 +484,28 @@ def run_reminders(
         enriched_pool = enrich_vehicles(due_on(target))
         per_rule_vehicles = [(rule, list(enriched_pool)) for rule in selected_rules]
     else:
-        all_vehicles = load_vehicles()
-        needed_idx: dict[int, dict[str, Any]] = {}
-        rule_hits_map: list[tuple[dict[str, Any], list[tuple[int, str]]]] = []
+        ds_pools: dict[str, list[dict[str, Any]]] = {}
+        needed_map: dict[tuple[str, int], dict[str, Any]] = {}
+        rule_hits_map: list[tuple[dict[str, Any], list[tuple[tuple[str, int], str]]]] = []
         for rule in selected_rules:
-            hits: list[tuple[int, str]] = []
-            for idx, v in enumerate(all_vehicles):
+            r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
+            if r_ds not in ds_pools:
+                ds_pools[r_ds] = _vehicles_for_dataset(r_ds)
+            pool = ds_pools[r_ds]
+            hits: list[tuple[tuple[str, int], str]] = []
+            for idx, v in enumerate(pool):
                 v_due = rule_due_date(v, rule)
                 if v_due == target_iso:
-                    hits.append((idx, v_due))
-                    needed_idx[idx] = v
+                    k = (r_ds, idx)
+                    hits.append((k, v_due))
+                    needed_map[k] = v
             rule_hits_map.append((rule, hits))
-        if needed_idx:
-            ordered = sorted(needed_idx)
-            enriched_list = _decorate_with_participation(enrich_vehicles([needed_idx[i] for i in ordered]))
-            by_idx = dict(zip(ordered, enriched_list))
+        if needed_map:
+            ordered = sorted(needed_map)
+            enriched_list = _decorate_with_participation(enrich_vehicles([needed_map[k] for k in ordered]))
+            by_key = dict(zip(ordered, enriched_list))
             per_rule_vehicles = [
-                (rule, [{**by_idx[idx], "due_date": v_due} for idx, v_due in hits])
+                (rule, [{**by_key[k], "due_date": v_due} for k, v_due in hits])
                 for rule, hits in rule_hits_map
             ]
         else:
@@ -480,10 +569,14 @@ def run_reminders(
                 )
                 continue
             recs = _resolve_recipients(vehicle, rule)
+            vin_str = str(vehicle.get("vin") or "")
+            rec_key = str(vehicle.get("record_key") or vin_str)
             item: dict[str, Any] = {
                 "rule_id": rid,
                 "rule_name": rname,
+                "dataset_id": str(rule.get("dataset_id") or DEFAULT_DATASET_ID),
                 "vin": vehicle.get("vin"),
+                "record_key": rec_key,
                 "store": vehicle.get("store"),
                 "unmatched": bool(vehicle.get("unmatched")),
                 "match_method": vehicle.get("match_method") or ("none" if vehicle.get("unmatched") else ""),
@@ -491,7 +584,7 @@ def run_reminders(
                 "message": text,
                 "actions": [],
             }
-            if _check_already_sent(str(vehicle.get("vin") or ""), v_due, rule) and not force:
+            if _check_already_sent(vin_str, v_due, rule, record_key=rec_key) and not force:
                 item["status"] = "skipped"
                 skipped += 1
                 results.append(item)
@@ -516,7 +609,7 @@ def run_reminders(
                     errors.append(f"{rec.get('name')}: {exc}")
                     item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
             if delivered:
-                _record_sent(str(vehicle.get("vin") or ""), v_due, delivered, rule)
+                _record_sent(vin_str, v_due, delivered, rule, record_key=rec_key)
                 sent += 1
                 item["status"] = "sent" if not errors else "partial"
             else:

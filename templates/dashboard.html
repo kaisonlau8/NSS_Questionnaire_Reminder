@@ -12,6 +12,7 @@
   <style>{{ ds_css()|safe }}</style>
   <style>
     /* ---- NSS 站点专属样式（BoardUI Token 体系） ---- */
+    [hidden] { display: none !important; }
     .ant-header .in { max-width: 1180px; gap: 16px; align-items: center; }
     .container { max-width: 1180px; }
     .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
@@ -704,6 +705,84 @@
       transition: background var(--ds-motion-fast), color var(--ds-motion-fast);
     }
     .ant-notification-notice-close:hover { background: var(--color-background-secondary-default); color: var(--color-text-primary); }
+
+    /* 数据集管理中心与新建模板弹窗 */
+    .ds-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 820px) { .ds-card-grid { grid-template-columns: minmax(0, 1fr); } }
+    .ds-card {
+      border: 1px solid var(--color-separator-border);
+      border-radius: 14px; padding: 14px 16px;
+      background: var(--color-background-primary-default);
+      cursor: pointer; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+      transition: border-color var(--ds-motion-fast), box-shadow var(--ds-motion-fast), background var(--ds-motion-fast);
+    }
+    .ds-card:hover { border-color: var(--color-accent-400); }
+    .ds-card.is-active {
+      border-color: var(--ant-primary);
+      background: linear-gradient(180deg, #f4f8ff 0%, #ffffff 100%);
+      box-shadow: 0 0 0 2px rgba(51, 146, 255, .14);
+    }
+    .ds-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .ds-card-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .ds-card-name { margin: 0; font-size: 15px; font-weight: 650; color: var(--color-text-primary); overflow-wrap: anywhere; }
+    .ds-card-desc { font-size: 12px; color: var(--color-text-secondary); line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+    .ds-card-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--color-text-secondary); }
+    .ds-card-meta strong { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+    .ds-card-foot {
+      margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--color-separator-border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .ds-card-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .reuse-rel-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 9px 12px; margin-bottom: 10px; border-radius: 10px;
+      background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border); font-size: 12.5px;
+    }
+    .reuse-rel-bar label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 500; color: var(--color-text-primary); }
+    .dual-slot.is-reused {
+      border-style: solid; border-color: #93c5fd; background: #f0f6ff; cursor: default;
+    }
+    .dual-slot-reused {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      color: var(--ant-primary); font-size: 13px; max-width: 100%;
+    }
+    .dual-slot-reused[hidden] { display: none !important; }
+    .dual-slot-reused .sub { font-size: 11.5px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+    #dataset-create-modal .ant-modal { width: min(720px, 100%); }
+    #dataset-template-modal .ant-modal { width: min(640px, 100%); }
+    .ds-steps {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+      padding: 8px 12px; border-radius: 10px;
+      background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border); font-size: 12.5px;
+    }
+    .ds-step { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-secondary); }
+    .ds-step.is-active { color: var(--ant-primary); font-weight: 650; }
+    .ds-step.is-done { color: #16a34a; font-weight: 600; }
+    .ds-step-dot {
+      width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--color-border-button-default); color: var(--color-text-secondary);
+    }
+    .ds-step.is-active .ds-step-dot { background: var(--ant-primary); color: #fff; }
+    .ds-step.is-done .ds-step-dot { background: #16a34a; color: #fff; }
+    .ds-step-sep { flex: 1 1 20px; height: 1px; background: var(--color-separator-border); }
+    .ds-col-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 140px; overflow-y: auto; padding-top: 4px; }
+    .ds-col-chip {
+      display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+      border-radius: 6px; font-size: 11.5px; background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border); color: var(--color-text-primary);
+    }
+    .ds-col-chip.is-date { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .ds-col-chip .t { font-size: 10px; opacity: .75; }
+    .ds-sample-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .ds-sample-table th, .ds-sample-table td {
+      padding: 6px 8px; border-bottom: 1px solid var(--color-separator-border); text-align: left;
+      max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .ds-sample-table th { background: var(--color-background-secondary-default); font-weight: 600; color: var(--color-text-secondary); }
+    .new-cols-action-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -785,6 +864,9 @@
             <div class="ant-card-body">
               <div class="due-toolbar">
                 <input class="ant-input" type="date" id="due-date" style="width:auto" aria-label="到期日期" onchange="loadDue()">
+                <select class="ant-select" id="due-dataset-filter" aria-label="按数据集筛选" onchange="onDueDatasetChange()" style="min-width:165px;max-width:230px">
+                  <option value="">全部数据集</option>
+                </select>
                 <select class="ant-select" id="due-rule-filter" aria-label="按规则筛选" onchange="loadDue()">
                   <option value="">全部启用规则</option>
                 </select>
@@ -827,7 +909,7 @@
                     <tr>
                       <th data-card-title>VIN</th>
                       <th>规则</th>
-                      <th>交付日期</th>
+                      <th>基准日期</th>
                       <th>车系 / 类型</th>
                       <th>门店</th>
                       <th>收件人</th>
@@ -854,6 +936,9 @@
               <div class="ant-page-header-sub">将提醒抽象为可自定义字段条件的独立规则；修改偏移天数与筛选条件即时生效，无需重新导入车辆档案</div>
             </div>
             <div class="ant-page-header-actions">
+              <select class="ant-select" id="rules-dataset-filter" aria-label="按数据集筛选规则" onchange="onRulesDatasetFilterChange()" style="height:36px;min-width:170px;max-width:240px">
+                <option value="">全部数据集</option>
+              </select>
               <button class="ant-btn" id="btn-refresh-rules" type="button" onclick="loadRulesSection()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新</button>
               <button class="ant-btn ant-btn-primary" id="btn-new-rule" type="button" onclick="openRuleDrawer(null)"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建规则</button>
             </div>
@@ -868,20 +953,46 @@
         <section class="tab-panel" id="panel-data" data-panel="data" hidden>
           <header class="ant-page-header">
             <div class="ant-page-header-heading">
-              <h1>车辆档案与门店数据</h1>
-              <div class="ant-page-header-sub">双文件导入车辆档案，核对考核门店清单、未匹配门店车辆及历史发送任务</div>
+              <h1>数据集与门店管理</h1>
+              <div class="ant-page-header-sub">管理多业务数据集（客户车辆关系 × 自定义数据表，首次上传即锁定模板），核对考核门店与任务日志</div>
             </div>
             <div class="ant-page-header-actions">
               <button class="ant-btn" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
+              <button class="ant-btn ant-btn-primary" id="btn-new-dataset" type="button" onclick="openDatasetCreateModal()"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建数据集</button>
             </div>
           </header>
 
-          <div class="ant-card">
-            <div class="ant-card-head"><h2 class="ant-card-head-title">导入车辆档案（双文件）</h2></div>
+          <div class="ant-card" id="datasets-card">
+            <div class="ant-card-head">
+              <h2 class="ant-card-head-title">数据集列表</h2>
+              <div class="ant-card-extra"><span class="ant-card-head-sub" id="datasets-count-badge">1 个数据集</span></div>
+            </div>
             <div class="ant-card-body">
-              <div class="nss-banner is-info ant-mb-2">
+              <div class="ds-card-grid" id="datasets-grid">
+                <div class="muted" style="font-size:13px">加载数据集中…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ant-card">
+            <div class="ant-card-head">
+              <h2 class="ant-card-head-title" id="import-card-title">导入车辆档案（双文件）</h2>
+              <div class="ant-card-extra">
+                <select class="ant-select" id="import-dataset-select" aria-label="选择目标数据集" onchange="selectActiveDataset(this.value)" style="height:32px;min-width:190px;max-width:260px"></select>
+                <button class="ant-btn ant-btn-sm" type="button" onclick="openDatasetCreateModal()"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建数据集</button>
+              </div>
+            </div>
+            <div class="ant-card-body">
+              <div class="nss-banner is-info ant-mb-2" id="import-template-banner">
                 <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">两份导出按 <strong>VIN</strong> 关联：<strong>① 客户车辆关系</strong>（DMS 导出数据）提供所属门店 / 车牌 / 车系 / 数据类型；<strong>② 车辆交付明细</strong>（数据门户导出数据）提供交付时间及全部非敏感业务列（自动进入规则自定义字段与候选值）。支持一次拖入两份 <code>.xlsx</code>，个人敏感信息不落库。</div>
+                <div class="nss-banner-body">两份导出按 <strong>VIN</strong> 关联：<strong>① 客户车辆关系</strong>（DMS 导出数据）提供所属门店 / 车牌 / 车系 / 数据类型；<strong>② 自定义数据表 / 车辆交付明细</strong>提供基准日期及全部非敏感业务列（自动进入规则自定义字段与候选值）。个人敏感信息不落库。</div>
+              </div>
+              <div class="reuse-rel-bar" id="reuse-relation-bar" hidden>
+                <label>
+                  <input type="checkbox" id="chk-reuse-relation" onchange="onReuseRelationToggle()">
+                  <span id="reuse-relation-label">复用最近一次已上传的「客户车辆关系」</span>
+                </label>
+                <span class="muted" id="reuse-relation-meta" style="font-size:12px"></span>
               </div>
               <div class="dual-slots" id="dual-slots">
                 <div class="dual-slot" id="slot-relation" role="button" tabindex="0" aria-label="选择①客户车辆关系文件">
@@ -896,13 +1007,18 @@
                     <span class="name"></span>
                     <button class="dual-slot-rm" type="button" data-slot="relation" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
                   </div>
+                  <div class="dual-slot-reused" id="reused-relation" hidden>
+                    <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-check-circle"/></svg>
+                    <strong>已自动复用最近一次客户车辆关系</strong>
+                    <span class="sub" id="reused-relation-sub"></span>
+                  </div>
                 </div>
-                <div class="dual-slot" id="slot-delivery" role="button" tabindex="0" aria-label="选择②车辆交付明细文件">
+                <div class="dual-slot" id="slot-delivery" role="button" tabindex="0" aria-label="选择②自定义数据表文件">
                   <input type="file" id="file-delivery" accept=".xlsx" hidden>
                   <div class="dual-slot-empty" id="empty-delivery">
                     <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
-                    <div class="t">② 车辆交付明细（数据门户导出数据）</div>
-                    <div class="s">点击选择或拖入 .xlsx</div>
+                    <div class="t" id="slot-delivery-title">② 车辆交付明细（数据门户导出数据）</div>
+                    <div class="s" id="slot-delivery-sub">点击选择或拖入 .xlsx</div>
                   </div>
                   <div class="dual-slot-file" id="picked-delivery" hidden>
                     <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
@@ -911,9 +1027,15 @@
                   </div>
                 </div>
               </div>
-              <div class="ant-flex ant-mt-2" style="flex-wrap:wrap">
-                <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并导入</button>
-                <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
+              <div class="ant-flex ant-mt-2" style="flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+                <div class="ant-flex" style="flex-wrap:wrap;gap:8px">
+                  <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并导入</button>
+                  <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--color-text-secondary);cursor:pointer">
+                  <input type="checkbox" id="chk-expand-template">
+                  <span>检测到模板外新增业务列时自动追加进模板</span>
+                </label>
               </div>
               <div id="upload-progress" class="ant-upload-list ant-upload-list-text" hidden>
                 <div class="ant-upload-list-item">
@@ -930,6 +1052,7 @@
                 </div>
               </div>
               <div id="dual-summary" class="ant-mt-2" hidden></div>
+              <div id="new-cols-banner" class="nss-banner is-warning ant-mt-2" hidden></div>
               <div id="upload-hint" class="nss-banner ant-mt-2" hidden></div>
             </div>
           </div>
@@ -1007,13 +1130,19 @@
               <input class="ant-input" id="ed-name" type="text" maxlength="80" placeholder="例如：全新M817 · 90天NSS调研前日提醒" oninput="renderTemplatePreview()">
             </div>
             <div class="ed-field">
+              <label for="ed-dataset">所属数据集 *</label>
+              <select class="ant-select" id="ed-dataset" onchange="onEditorDatasetChange()"></select>
+            </div>
+          </div>
+          <div class="ed-grid-2 ant-mt-2">
+            <div class="ed-field">
+              <label for="ed-desc">规则说明</label>
+              <input class="ant-input" id="ed-desc" type="text" maxlength="240" placeholder="简要说明适用场景或业务目的">
+            </div>
+            <div class="ed-field">
               <label for="ed-priority">展示优先级（数值越大越靠前）</label>
               <input class="ant-input" id="ed-priority" type="number" min="0" max="9999" value="100">
             </div>
-          </div>
-          <div class="ed-field ant-mt-2">
-            <label for="ed-desc">规则说明</label>
-            <input class="ant-input" id="ed-desc" type="text" maxlength="240" placeholder="简要说明适用场景或业务目的">
           </div>
         </div>
 
@@ -1025,7 +1154,7 @@
           <div class="ed-grid-3">
             <div class="ed-field">
               <label for="ed-date-field">基准日期字段</label>
-              <select class="ant-select" id="ed-date-field"></select>
+              <select class="ant-select" id="ed-date-field" onchange="updateEditorDerived()"></select>
             </div>
             <div class="ed-field">
               <label for="ed-offset">偏移天数 *</label>
@@ -1125,6 +1254,154 @@
     </div>
   </div>
 
+  <!-- ==================== 新建数据集（首次上传即锁定模板）弹窗 ==================== -->
+  <div id="dataset-create-modal" class="modal-root" role="dialog" aria-modal="true" aria-labelledby="nds-modal-title">
+    <div class="ant-modal-mask" onclick="closeModal('dataset-create-modal')"></div>
+    <div class="ant-modal">
+      <div class="ant-modal-content">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-icon-badge" aria-hidden="true"><svg class="ai"><use href="#i-database"/></svg></span>
+            <div class="modal-title-group">
+              <h3 class="modal-title" id="nds-modal-title">新建数据集</h3>
+              <div class="modal-sub">首次上传的自定义数据表将自动解析并固化为该数据集的模板</div>
+            </div>
+          </div>
+          <button class="ds-close" type="button" aria-label="关闭" onclick="closeModal('dataset-create-modal')"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal-body">
+          <div class="ds-steps">
+            <span class="ds-step is-active" id="nds-step1-ind"><span class="ds-step-dot">1</span>上传文件并识别模板</span>
+            <span class="ds-step-sep"></span>
+            <span class="ds-step" id="nds-step2-ind"><span class="ds-step-dot">2</span>确认模板并首次导入</span>
+          </div>
+
+          <!-- Step 1 -->
+          <div id="nds-step1">
+            <div class="ed-grid-2">
+              <div class="ed-field">
+                <label for="nds-name">数据集名称 *</label>
+                <input class="ant-input" id="nds-name" type="text" maxlength="80" placeholder="例如：首保到期回访清单 / 维修工单回访">
+              </div>
+              <div class="ed-field">
+                <label for="nds-desc">数据集说明</label>
+                <input class="ant-input" id="nds-desc" type="text" maxlength="240" placeholder="可选：说明业务场景与数据来源">
+              </div>
+            </div>
+            <div class="reuse-rel-bar ant-mt-2" id="nds-reuse-bar" hidden>
+              <label>
+                <input type="checkbox" id="nds-reuse-relation" onchange="onNewDsReuseToggle()">
+                <span id="nds-reuse-label">复用最近一次已上传的「客户车辆关系」</span>
+              </label>
+              <span class="muted" id="nds-reuse-meta" style="font-size:12px"></span>
+            </div>
+            <div class="dual-slots ant-mt-2">
+              <div class="dual-slot" id="nds-slot-relation" role="button" tabindex="0">
+                <input type="file" id="nds-file-relation" accept=".xlsx" hidden>
+                <div class="dual-slot-empty" id="nds-empty-relation">
+                  <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                  <div class="t">① 客户车辆关系（DMS 导出）</div>
+                  <div class="s">点击选择 .xlsx</div>
+                </div>
+                <div class="dual-slot-file" id="nds-picked-relation" hidden>
+                  <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                  <span class="name"></span>
+                  <button class="dual-slot-rm" type="button" onclick="clearNewDsFile('relation', event)" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+                </div>
+                <div class="dual-slot-reused" id="nds-reused-relation" hidden>
+                  <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-check-circle"/></svg>
+                  <strong>复用最近一次客户车辆关系</strong>
+                  <span class="sub" id="nds-reused-relation-sub"></span>
+                </div>
+              </div>
+              <div class="dual-slot" id="nds-slot-custom" role="button" tabindex="0">
+                <input type="file" id="nds-file-custom" accept=".xlsx" hidden>
+                <div class="dual-slot-empty" id="nds-empty-custom">
+                  <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                  <div class="t">② 自定义数据表（首次即模板）</div>
+                  <div class="s">点击选择任意含 VIN 列的 .xlsx</div>
+                </div>
+                <div class="dual-slot-file" id="nds-picked-custom" hidden>
+                  <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                  <span class="name"></span>
+                  <button class="dual-slot-rm" type="button" onclick="clearNewDsFile('custom', event)" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <div id="nds-err-1" class="nss-banner is-error is-compact ant-mt-2" hidden></div>
+          </div>
+
+          <!-- Step 2 -->
+          <div id="nds-step2" hidden>
+            <div id="nds-match-banner" class="nss-banner is-success ant-mb-2"></div>
+            <div class="ed-grid-2">
+              <div class="ed-field">
+                <label for="nds-sheet">工作表（Sheet）</label>
+                <select class="ant-select" id="nds-sheet" onchange="reinspectNewDataset()"></select>
+              </div>
+              <div class="ed-field">
+                <label for="nds-vin-col">VIN 关联列 *（自动匹配客户车辆关系）</label>
+                <select class="ant-select" id="nds-vin-col" onchange="reinspectNewDataset()"></select>
+              </div>
+              <div class="ed-field">
+                <label for="nds-date-col">主基准日期列（供提醒偏移天数计算）</label>
+                <select class="ant-select" id="nds-date-col" onchange="reinspectNewDataset()"></select>
+              </div>
+              <div class="ed-field">
+                <label for="nds-dedupe-mode">重复 VIN 处理方式</label>
+                <select class="ant-select" id="nds-dedupe-mode" onchange="onNewDsDedupeChange()">
+                  <option value="vin">按 VIN 去重（1 车 1 条，默认）</option>
+                  <option value="multi">允许同一 VIN 保留多条记录</option>
+                </select>
+              </div>
+            </div>
+            <div class="ed-field ant-mt-2" id="nds-key-col-wrap" hidden>
+              <label for="nds-key-col">唯一记录单号列（可选，如工单号/订单号；留空按行序号区分）</label>
+              <select class="ant-select" id="nds-key-col" onchange="reinspectNewDataset()"></select>
+            </div>
+            <div class="ant-mt-2" id="nds-cols-preview"></div>
+            <div id="nds-pii-banner" class="nss-banner is-info is-compact ant-mt-2" hidden></div>
+            <div class="ant-mt-2" id="nds-sample-wrap" hidden>
+              <div class="modal-section-title" style="margin-top:6px"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>数据样例预览（前 3 行，已自动脱敏）</div>
+              <div class="tw" style="max-height:160px;overflow:auto;border:1px solid var(--color-separator-border);border-radius:10px" id="nds-sample-table"></div>
+            </div>
+            <div id="nds-err-2" class="nss-banner is-error is-compact ant-mt-2" hidden></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="ant-btn" id="nds-btn-back" onclick="setNewDsStep(1)" hidden>返回修改文件</button>
+          <button type="button" class="ant-btn" onclick="closeModal('dataset-create-modal')">取消</button>
+          <button type="button" class="ant-btn ant-btn-primary" id="nds-btn-inspect" onclick="inspectNewDataset()"><svg class="ai" aria-hidden="true"><use href="#i-search"/></svg>解析并识别模板</button>
+          <button type="button" class="ant-btn ant-btn-primary" id="nds-btn-create" onclick="confirmCreateDataset()" hidden><svg class="ai" aria-hidden="true"><use href="#i-check-circle"/></svg>确认模板并创建导入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 数据集模板详情弹窗 ==================== -->
+  <div id="dataset-template-modal" class="modal-root" role="dialog" aria-modal="true" aria-labelledby="dstpl-modal-title">
+    <div class="ant-modal-mask" onclick="closeModal('dataset-template-modal')"></div>
+    <div class="ant-modal">
+      <div class="ant-modal-content">
+        <div class="modal-head">
+          <div class="modal-head-main">
+            <span class="modal-icon-badge" aria-hidden="true"><svg class="ai"><use href="#i-file-text"/></svg></span>
+            <div class="modal-title-group">
+              <h3 class="modal-title" id="dstpl-modal-title">数据集模板详情</h3>
+              <div class="modal-sub" id="dstpl-modal-sub"></div>
+            </div>
+          </div>
+          <button class="ds-close" type="button" aria-label="关闭" onclick="closeModal('dataset-template-modal')"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal-body" id="dstpl-modal-body"></div>
+        <div class="modal-foot">
+          <button type="button" class="ant-btn" id="dstpl-btn-download"><svg class="ai" aria-hidden="true"><use href="#i-download"/></svg>下载空白模板 (.xlsx)</button>
+          <button type="button" class="ant-btn ant-btn-primary" onclick="closeModal('dataset-template-modal')">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 车辆消息预览弹窗 ==================== -->
   <div id="msg-preview-modal" class="modal-root" role="dialog" aria-modal="true" aria-labelledby="msg-modal-title">
     <div class="ant-modal-mask" onclick="closeModal('msg-preview-modal')"></div>
@@ -1180,22 +1457,36 @@
   <script>{{ ds_cards()|safe }}</script>
   <script>
     const INITIAL_TAB = {{ (initial_tab or 'overview')|tojson }};
+    const DEFAULT_DATASET_ID = "default-delivery";
     let currentTab = INITIAL_TAB;
     let latestStatus = null;
     let allDueItems = [];
     let allStores = [];
     let dueStatusFilter = "all";
     let rulesCache = [];
+    let datasetsCache = [];
+    let activeDatasetId = DEFAULT_DATASET_ID;
+    let relationCacheMeta = { available: false, source: "", imported_at: "", count: 0 };
     let schemaCache = null;
+    const schemaByDataset = {};
 
     /* ---- 规则编辑器状态 ---- */
     let edState = {
       editingId: null,
+      datasetId: DEFAULT_DATASET_ID,
       groups: [],
       topLogic: "all",
       enabled: true,
       previewSample: null,
       previewData: null,
+    };
+
+    /* ---- 新建数据集弹窗状态 ---- */
+    let ndsState = {
+      step: 1,
+      relationFile: null,
+      customFile: null,
+      inspectData: null,
     };
 
     const SAMPLE_VEHICLE = {
@@ -1434,6 +1725,8 @@
       if (e.key === "Escape") {
         if (openFieldPickerKey) { closeAllFieldPickers(); return; }
         if (document.getElementById("confirm-modal").classList.contains("is-mounted")) closeModal("confirm-modal");
+        else if (document.getElementById("dataset-template-modal").classList.contains("is-mounted")) closeModal("dataset-template-modal");
+        else if (document.getElementById("dataset-create-modal").classList.contains("is-mounted")) closeModal("dataset-create-modal");
         else if (document.getElementById("msg-preview-modal").classList.contains("is-mounted")) closeModal("msg-preview-modal");
         else if (document.getElementById("rule-drawer").classList.contains("is-mounted")) closeRuleDrawer();
       }
@@ -1465,6 +1758,8 @@
       }
       if (tab === "rules" && !(opts && opts.skipLoad)) {
         loadRulesSection();
+      } else if (tab === "data" && !(opts && opts.skipLoad)) {
+        loadDatasetsSection();
       }
       return false;
     }
@@ -1527,20 +1822,56 @@
       syncHintEl.className = "sync-hint-row" + (syncWarn ? " is-warn" : "");
       syncHintEl.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#${syncWarn ? "i-exclamation-circle" : "i-info-circle"}"/></svg><span>${DS.escapeHtml(syncText)}</span>`;
 
+      if (s.relation_cache) relationCacheMeta = s.relation_cache;
+      if (Array.isArray(s.datasets) && !datasetsCache.length) {
+        datasetsCache = s.datasets;
+      }
+      syncDatasetDropdowns(s.datasets || datasetsCache || []);
       syncRuleDropdown(rs.items || []);
       allStores = s.stores || [];
       renderStoresFiltered();
+    }
+
+    function syncDatasetDropdowns(items) {
+      const list = items || [];
+      for (const selId of ["due-dataset-filter", "rules-dataset-filter"]) {
+        const sel = document.getElementById(selId);
+        if (!sel) continue;
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">全部数据集</option>' + list.map(d =>
+          `<option value="${DS.escapeHtml(d.id)}">${DS.escapeHtml(d.name)}（${d.record_count ?? 0}）</option>`
+        ).join("");
+        if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+      }
+      const impSel = document.getElementById("import-dataset-select");
+      if (impSel && list.length) {
+        impSel.innerHTML = list.map(d =>
+          `<option value="${DS.escapeHtml(d.id)}">${DS.escapeHtml(d.name)}${(d.is_default && !String(d.name || "").includes("默认")) ? "（默认）" : ""}</option>`
+        ).join("");
+        if (!list.some(d => d.id === activeDatasetId)) activeDatasetId = list[0].id;
+        impSel.value = activeDatasetId;
+      }
+    }
+    function onDueDatasetChange() {
+      syncRuleDropdown((latestStatus && latestStatus.rules_summary && latestStatus.rules_summary.items) || []);
+      loadDue();
+    }
+    function onRulesDatasetFilterChange() {
+      loadRulesSection(true);
     }
 
     function syncRuleDropdown(items) {
       const sel = document.getElementById("due-rule-filter");
       if (!sel) return;
       const prev = sel.value;
-      sel.innerHTML = '<option value="">全部启用规则</option>' + items.map(r => {
+      const dsFilter = document.getElementById("due-dataset-filter")?.value || "";
+      const scoped = dsFilter ? items.filter(r => (r.dataset_id || DEFAULT_DATASET_ID) === dsFilter) : items;
+      sel.innerHTML = '<option value="">全部启用规则</option>' + scoped.map(r => {
         const tag = r.enabled ? "" : "（已停用）";
         return `<option value="${DS.escapeHtml(r.id)}">${DS.escapeHtml(r.name)} (+${r.offset_days}天 ${r.time})${tag}</option>`;
       }).join("");
       if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+      else sel.value = "";
     }
 
     function renderStoresFiltered() {
@@ -1645,9 +1976,15 @@
         const npsVal = aftersalesNpsText(v);
         const npsSub = npsVal !== "" ? `<span class="sub-muted">售后 NPS：${DS.escapeHtml(npsVal)} 分</span>` : "";
         const rName = v.rule_name || "默认规则";
+        const dsTag = v.dataset_name && v.dataset_id !== DEFAULT_DATASET_ID
+          ? `<span class="sub-muted">${DS.escapeHtml(v.dataset_name)}</span>`
+          : "";
+        const recKeySub = (v.record_key && v.record_key !== v.vin)
+          ? `<span class="sub-muted">记录键：${DS.escapeHtml(v.record_key)}</span>`
+          : "";
         return `<tr>
-          <td>${DS.escapeHtml(v.vin || "")}</td>
-          <td><span class="ant-tag rule-badge-clip" title="${DS.escapeHtml(rName)}">${DS.escapeHtml(rName)}</span><span class="sub-muted">+${v.rule_offset_days ?? 89}天 · ${DS.escapeHtml(v.rule_time || "09:00")}</span></td>
+          <td>${DS.escapeHtml(v.vin || "")}${recKeySub}</td>
+          <td><span class="ant-tag rule-badge-clip" title="${DS.escapeHtml(rName)}">${DS.escapeHtml(rName)}</span><span class="sub-muted">+${v.rule_offset_days ?? 89}天 · ${DS.escapeHtml(v.rule_time || "09:00")}</span>${dsTag}</td>
           <td>${DS.escapeHtml(v.delivery_date || "")}</td>
           <td>${seriesText}${dtypeText}</td>
           <td>${DS.noBreakTail(v.store)}${regionSub}</td>
@@ -1695,22 +2032,28 @@
             </div>`;
           }).join("")}</div>`
         : `<div class="nss-banner is-warning is-compact"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg></span><div class="nss-banner-body">当前无可用发送对象（门店未匹配或未配置飞书联系人）。</div></div>`;
-      const dfEntries = Object.entries(v.delivery_fields || {}).filter(([, val]) => val !== "" && val !== null && val !== undefined);
+      const dfObj = (v.custom_fields && Object.keys(v.custom_fields).length) ? v.custom_fields : (v.delivery_fields || {});
+      const dfEntries = Object.entries(dfObj).filter(([, val]) => val !== "" && val !== null && val !== undefined);
+      const dsDisplayName = v.dataset_name || "车辆交付明细";
       const dfHtml = dfEntries.length
-        ? `<details class="df-details"><summary><span>车辆交付明细字段（${dfEntries.length} 项）</span></summary><div class="df-grid">${dfEntries.map(([k, val]) => `<div><span class="muted">${DS.escapeHtml(k)}：</span>${DS.escapeHtml(String(val))}</div>`).join("")}</div></details>`
+        ? `<details class="df-details"><summary><span>${DS.escapeHtml(dsDisplayName)}自定义字段（${dfEntries.length} 项）</span></summary><div class="df-grid">${dfEntries.map(([k, val]) => `<div><span class="muted">${DS.escapeHtml(k)}：</span>${DS.escapeHtml(String(val))}</div>`).join("")}</div></details>`
         : "";
       currentPreviewMessageText = v.message_preview || "";
       document.getElementById("msg-modal-title").textContent = v.vin || "车辆消息预览";
-      document.getElementById("msg-modal-sub").textContent = `${v.rule_name || "默认规则"} · 交付 +${v.rule_offset_days ?? 89} 天 · ${v.rule_time || "09:00"}`;
+      document.getElementById("msg-modal-sub").textContent = `${v.rule_name || "默认规则"} · ${dsDisplayName} · +${v.rule_offset_days ?? 89} 天 · ${v.rule_time || "09:00"}`;
       document.getElementById("msg-modal-badge").innerHTML = `<span class="${stateMeta.tagCls}">${stateMeta.tagText}</span>`;
+      const recKeyCell = (v.record_key && v.record_key !== v.vin)
+        ? `<div class="kv-cell"><span class="kv-label">记录唯一键</span><span class="kv-value">${DS.escapeHtml(v.record_key)}</span></div>`
+        : "";
       document.getElementById("msg-modal-body").innerHTML = `
         <div class="detail-kv-grid">
           <div class="kv-cell"><span class="kv-label">判定状态</span><span class="kv-value">${DS.escapeHtml(stateMeta.label)}</span></div>
+          <div class="kv-cell"><span class="kv-label">所属数据集</span><span class="kv-value">${DS.escapeHtml(dsDisplayName)}</span></div>
           <div class="kv-cell"><span class="kv-label">触发规则</span><span class="kv-value">${DS.escapeHtml(v.rule_name || "默认规则")} (+${v.rule_offset_days ?? 89}天)</span></div>
-          <div class="kv-cell"><span class="kv-label">交付日期</span><span class="kv-value">${DS.escapeHtml(v.delivery_date || "—")}</span></div>
-          <div class="kv-cell"><span class="kv-label">提醒日期</span><span class="kv-value">${DS.escapeHtml(v.due_date || "—")}</span></div>
+          <div class="kv-cell"><span class="kv-label">基准 / 提醒日期</span><span class="kv-value">${DS.escapeHtml(v.delivery_date || "—")} → ${DS.escapeHtml(v.due_date || "—")}</span></div>
           <div class="kv-cell"><span class="kv-label">车系 / 类型</span><span class="kv-value">${DS.escapeHtml(v.series_name || "—")} / ${DS.escapeHtml(v.data_type || "空")}</span></div>
           <div class="kv-cell"><span class="kv-label">所属门店</span><span class="kv-value">${DS.escapeHtml(v.store || "—")}（${DS.escapeHtml(v.region || "无区域")}）</span></div>
+          ${recKeyCell}
         </div>
         <div class="modal-section-title"><svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>收件人列表</div>
         ${recHtml}
@@ -1807,16 +2150,23 @@
         fillStatus(status);
         const date = document.getElementById("due-date").value || status.now.slice(0, 10);
         document.getElementById("due-date").value = date;
+        const dsId = document.getElementById("due-dataset-filter")?.value || "";
         const ruleId = document.getElementById("due-rule-filter")?.value || "";
         const qs = new URLSearchParams({ date });
+        if (dsId) qs.set("dataset_id", dsId);
         if (ruleId) qs.set("rule_id", ruleId);
+        const unmatchedReq = (activeDatasetId && activeDatasetId !== DEFAULT_DATASET_ID)
+          ? api("/api/unmatched?limit=200&dataset_id=" + encodeURIComponent(activeDatasetId))
+          : api("/api/unmatched?limit=200");
         const tasks = [
           api("/api/due?" + qs.toString()).then(fillDue),
-          api("/api/unmatched?limit=200").then(fillUnmatched),
+          unmatchedReq.then(fillUnmatched),
           api("/api/logs").then(logs => fillLogs(logs.items || [])),
         ];
         if (currentTab === "rules") {
           tasks.push(loadRulesSection(true));
+        } else if (currentTab === "data") {
+          tasks.push(loadDatasetsSection(true));
         }
         await Promise.all(tasks);
       } finally {
@@ -1825,21 +2175,27 @@
     }
 
     /* ==================== 规则管理页 ==================== */
-    async function ensureSchema(force) {
-      if (!schemaCache || force) {
-        schemaCache = await api("/api/rules/schema");
+    async function ensureSchema(force, datasetId) {
+      const targetDs = datasetId || DEFAULT_DATASET_ID;
+      if (!schemaByDataset[targetDs] || force) {
+        const data = (targetDs === DEFAULT_DATASET_ID)
+          ? await api("/api/rules/schema")
+          : await api("/api/rules/schema?dataset_id=" + encodeURIComponent(targetDs));
+        schemaByDataset[targetDs] = data;
       }
+      schemaCache = schemaByDataset[targetDs];
       return schemaCache;
     }
     function fieldMeta(key) {
       const hit = (schemaCache?.fields || []).find(f => f.key === key);
       if (hit) return hit;
-      if (typeof key === "string" && key.startsWith("delivery:")) {
-        const col = key.slice("delivery:".length);
+      if (typeof key === "string" && (key.startsWith("delivery:") || key.startsWith("custom:"))) {
+        const isCustom = key.startsWith("custom:");
+        const col = key.slice(isCustom ? "custom:".length : "delivery:".length);
         return {
           key,
           label: col,
-          group: "车辆交付明细",
+          group: isCustom ? (schemaCache?.dynamic_group || "自定义数据表") : "车辆交付明细",
           type: "enum",
           dynamic: true,
           operators: ["in", "not_in", "eq", "neq", "contains", "not_contains", "starts_with", "gt", "gte", "lt", "lte", "between", "is_empty", "is_not_empty"],
@@ -1850,6 +2206,7 @@
     }
     function fieldDisplayLabel(key) {
       const fm = fieldMeta(key);
+      if (typeof key === "string" && key.startsWith("custom:")) return `自定义表·${fm.label}`;
       return fm.dynamic ? `交付明细·${fm.label}` : fm.label;
     }
     function opMeta(key) {
@@ -1913,7 +2270,8 @@
             </div>
           </div>
           <div class="rule-meta-pills">
-            <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-clock-circle"/></svg>交付日期 +${trigger.offset_days ?? 89} 天 · 每日 ${DS.escapeHtml(trigger.time || "09:00")}</span>
+            <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-database"/></svg>数据集：${DS.escapeHtml(r.dataset_name || "车辆交付明细（默认）")}</span>
+            <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-clock-circle"/></svg>${DS.escapeHtml(trigger.date_field && trigger.date_field !== "delivery_date" ? fieldDisplayLabel(trigger.date_field) : "主日期")} +${trigger.offset_days ?? 89} 天 · 每日 ${DS.escapeHtml(trigger.time || "09:00")}</span>
             <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>${DS.escapeHtml(roles)}</span>
             ${(r.recipients && r.recipients.require_matched_store !== false) ? '<span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-shop"/></svg>仅匹配考核门店</span>' : ""}
           </div>
@@ -1939,8 +2297,17 @@
       const btn = !silent ? document.getElementById("btn-refresh-rules") : null;
       const task = async () => {
         try {
-          await ensureSchema(false);
-          const data = await api("/api/rules");
+          if (!datasetsCache.length) {
+            const dsRes = await api("/api/datasets");
+            datasetsCache = dsRes.datasets || [];
+            if (dsRes.relation_cache) relationCacheMeta = dsRes.relation_cache;
+            syncDatasetDropdowns(datasetsCache);
+          }
+          const dsFilter = document.getElementById("rules-dataset-filter")?.value || "";
+          await ensureSchema(false, dsFilter || DEFAULT_DATASET_ID);
+          const data = dsFilter
+            ? await api("/api/rules?dataset_id=" + encodeURIComponent(dsFilter))
+            : await api("/api/rules");
           rulesCache = data.rules || [];
           renderRulesList(rulesCache);
         } catch (e) {
@@ -2027,11 +2394,12 @@
       varHost.innerHTML = baseVars.map(v =>
         `<button type="button" class="var-chip" title="${DS.escapeHtml(v.label)}（如 ${DS.escapeHtml(v.example)}）" onclick="insertTemplateVar('${DS.escapeHtml(v.key)}')">${DS.escapeHtml(v.label)} {${DS.escapeHtml(v.key)}}</button>`
       ).join("");
+      const dsName = schemaCache.dataset?.name || "车辆交付明细";
       const dynWrap = document.getElementById("ed-delivery-vars-wrap");
       const dynHost = document.getElementById("ed-delivery-var-chips");
       if (dynVars.length) {
         dynWrap.hidden = false;
-        document.getElementById("ed-delivery-vars-summary").textContent = `展开「车辆交付明细」模板变量（${dynVars.length} 列）`;
+        document.getElementById("ed-delivery-vars-summary").textContent = `展开「${dsName}」模板变量（${dynVars.length} 列）`;
         dynHost.innerHTML = dynVars.map((v, i) =>
           `<button type="button" class="var-chip" title="${DS.escapeHtml(v.label)}${v.example ? "（如 " + DS.escapeHtml(v.example) + "）" : ""}" onclick="insertDynamicTemplateVar(${i})">${DS.escapeHtml(v.label)}</button>`
         ).join("");
@@ -2039,13 +2407,55 @@
         dynWrap.hidden = true;
         dynHost.innerHTML = "";
       }
-      const dHeaders = schemaCache.delivery_headers || [];
+      const dHeaders = schemaCache.custom_headers || schemaCache.delivery_headers || [];
       const infoEl = document.getElementById("ed-delivery-info");
       if (infoEl) {
         infoEl.className = "delivery-info-bar" + (dHeaders.length ? "" : " is-warn");
         infoEl.innerHTML = dHeaders.length
-          ? `<svg class="ai" aria-hidden="true"><use href="#i-database"/></svg><span>已自动载入「车辆交付明细」全部 <strong>${dHeaders.length}</strong> 个字段及候选值，点击下方字段框可直接搜索选用。</span>`
-          : `<svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg><span>当前尚未导入「车辆交付明细」；导入后表内全部非敏感列及候选值会自动出现，也可在字段框直接搜索输入列名预配。</span>`;
+          ? `<svg class="ai" aria-hidden="true"><use href="#i-database"/></svg><span>已自动载入数据集「<strong>${DS.escapeHtml(dsName)}</strong>」全部 <strong>${dHeaders.length}</strong> 个非敏感自定义列及真实候选值，点击下方字段框可直接搜索选用。</span>`
+          : `<svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg><span>当前数据集「${DS.escapeHtml(dsName)}」尚未导入自定义列；导入后表内全部非敏感列及候选值会自动出现。</span>`;
+      }
+    }
+    function populateEditorDatasetSelect(selectedDsId) {
+      const sel = document.getElementById("ed-dataset");
+      if (!sel) return;
+      const list = datasetsCache.length ? datasetsCache : [{ id: DEFAULT_DATASET_ID, name: "车辆交付明细（默认）", record_count: latestStatus?.vehicles?.count || 0 }];
+      sel.innerHTML = list.map(d =>
+        `<option value="${DS.escapeHtml(d.id)}">${DS.escapeHtml(d.name)}（${d.record_count ?? 0} 条）</option>`
+      ).join("");
+      sel.value = list.some(d => d.id === selectedDsId) ? selectedDsId : list[0].id;
+    }
+    async function onEditorDatasetChange() {
+      const sel = document.getElementById("ed-dataset");
+      const nextDs = sel ? sel.value : DEFAULT_DATASET_ID;
+      edState.datasetId = nextDs || DEFAULT_DATASET_ID;
+      edState.previewSample = null;
+      edState.previewData = null;
+      const checkedRoles = Array.from(document.querySelectorAll('#ed-roles input[name="ed-role"]:checked')).map(cb => cb.value);
+      try {
+        await ensureSchema(true, edState.datasetId);
+        initSchemaStaticControls();
+        document.querySelectorAll('#ed-roles input[name="ed-role"]').forEach(cb => {
+          cb.checked = checkedRoles.length ? checkedRoles.includes(cb.value) : true;
+        });
+        const dfSel = document.getElementById("ed-date-field");
+        if (dfSel && dfSel.options.length) dfSel.selectedIndex = 0;
+        // 切换数据集时清理不属于新数据集的旧动态字段条件
+        const validKeys = new Set((schemaCache?.fields || []).map(f => f.key));
+        for (const grp of edState.groups) {
+          grp.conditions = (grp.conditions || []).filter(c => {
+            if (typeof c.field === "string" && (c.field.startsWith("delivery:") || c.field.startsWith("custom:"))) {
+              return validKeys.has(c.field);
+            }
+            return true;
+          });
+        }
+        renderConditionGroupsEditor();
+        updateEditorDerived();
+        renderTemplatePreview();
+        document.getElementById("ed-preview-result").innerHTML = '<div class="nss-banner is-info is-compact"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg></span><div class="nss-banner-body">已切换数据集，点击「立即试算」按新数据集实时验证命中结果。</div></div>';
+      } catch (e) {
+        showMessage("error", "加载数据集字段失败：" + e.message);
       }
     }
     function insertDynamicTemplateVar(idx) {
@@ -2054,9 +2464,11 @@
     }
     async function openRuleDrawer(ruleId, autoPreview) {
       try {
-        await ensureSchema(true);
-        initSchemaStaticControls();
-        if (!rulesCache.length) {
+        const dsRes = await api("/api/datasets");
+        datasetsCache = dsRes.datasets || [];
+        if (dsRes.relation_cache) relationCacheMeta = dsRes.relation_cache;
+        syncDatasetDropdowns(datasetsCache);
+        if (!rulesCache.length || ruleId) {
           const data = await api("/api/rules");
           rulesCache = data.rules || [];
         }
@@ -2066,10 +2478,23 @@
       }
 
       const existing = ruleId ? rulesCache.find(r => r.id === ruleId) : null;
+      const defaultDs = document.getElementById("rules-dataset-filter")?.value || DEFAULT_DATASET_ID;
+      const targetDsId = existing ? (existing.dataset_id || DEFAULT_DATASET_ID) : (defaultDs || DEFAULT_DATASET_ID);
+      edState.datasetId = targetDsId;
+
+      try {
+        await ensureSchema(true, targetDsId);
+        initSchemaStaticControls();
+      } catch (e) {
+        showMessage("error", "加载数据集字段失败：" + e.message);
+        return;
+      }
+
       edState.editingId = existing ? existing.id : null;
       edState.previewSample = null;
       edState.previewData = null;
 
+      populateEditorDatasetSelect(targetDsId);
       document.getElementById("drawer-title").textContent = existing ? `编辑规则 · ${existing.name}` : "新建提醒规则";
       document.getElementById("ed-name").value = existing ? existing.name : "";
       document.getElementById("ed-desc").value = existing ? (existing.description || "") : "";
@@ -2151,6 +2576,8 @@
     function updateEditorDerived() {
       const offset = Math.max(0, parseInt(document.getElementById("ed-offset").value || "0", 10) || 0);
       const baseStr = document.getElementById("ed-preview-date").value || (latestStatus?.now || "").slice(0, 10);
+      const dfSel = document.getElementById("ed-date-field");
+      const dfLabel = (dfSel && dfSel.selectedIndex >= 0 ? dfSel.options[dfSel.selectedIndex].textContent : "基准日期") || "基准日期";
       const hint = document.getElementById("ed-offset-hint");
       if (baseStr && /^\d{4}-\d{2}-\d{2}$/.test(baseStr)) {
         const d = new Date(baseStr + "T00:00:00Z");
@@ -2159,11 +2586,11 @@
         setBanner(
           hint,
           "info",
-          `日期换算：若在 <strong>${DS.escapeHtml(baseStr)}</strong> 触发，将匹配交付日期为 <strong>${DS.escapeHtml(deliv)}</strong> 的车辆（交付后第 <strong>${offset}</strong> 天）。`,
+          `日期换算：若在 <strong>${DS.escapeHtml(baseStr)}</strong> 触发，将匹配「${DS.escapeHtml(dfLabel)}」为 <strong>${DS.escapeHtml(deliv)}</strong> 的记录（偏移 +<strong>${offset}</strong> 天）。`,
           { html: true, compact: true, icon: "i-clock-circle", extraClass: "ant-mt-2" }
         );
       } else {
-        setBanner(hint, "info", `按交付日期 + ${offset} 天计算提醒日。`, { compact: true, icon: "i-clock-circle", extraClass: "ant-mt-2" });
+        setBanner(hint, "info", `按「${dfLabel}」 + ${offset} 天计算提醒日。`, { compact: true, icon: "i-clock-circle", extraClass: "ant-mt-2" });
       }
       renderTemplatePreview();
     }
@@ -2303,7 +2730,7 @@
     function buildFieldSelectHtml(selectedField, gi, ci) {
       const fm = fieldMeta(selectedField);
       const pid = `fp-${gi}-${ci}`;
-      const srcBadge = fm.dynamic ? '<span class="field-picker-src">交付明细</span>' : "";
+      const srcBadge = fm.dynamic ? `<span class="field-picker-src">${selectedField.startsWith("custom:") ? "自定义表" : "交付明细"}</span>` : "";
       return `<div class="field-picker" id="${pid}" data-gi="${gi}" data-ci="${ci}">
         <button type="button" class="field-picker-btn" aria-haspopup="listbox" aria-expanded="false" onclick="toggleFieldPicker(${gi}, ${ci}, event)">
           <span class="field-picker-label" title="${DS.escapeHtml(fieldDisplayLabel(selectedField))}">${srcBadge}<span>${DS.escapeHtml(fm.label)}</span></span>
@@ -2405,9 +2832,11 @@
 
       const footEl = host.querySelector(".field-picker-footer");
       const rawQuery = String(query || "").trim();
-      const exactKey = "delivery:" + rawQuery;
+      const dynPfx = schemaCache?.dynamic_prefix || "delivery:";
+      const exactKey = dynPfx + rawQuery;
       if (rawQuery && !allFields.some(f => f.key === exactKey || f.label === rawQuery)) {
-        footEl.innerHTML = `<button type="button" class="field-picker-custom" data-custom-col="${DS.escapeHtml(rawQuery)}" onclick="pickFieldFromPicker(${gi}, ${ci}, 'delivery:' + this.getAttribute('data-custom-col'))"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>使用交付明细自定义列「${DS.escapeHtml(rawQuery)}」</button>`;
+        const srcText = dynPfx === "custom:" ? "数据集自定义列" : "交付明细自定义列";
+        footEl.innerHTML = `<button type="button" class="field-picker-custom" data-custom-col="${DS.escapeHtml(rawQuery)}" data-dyn-pfx="${DS.escapeHtml(dynPfx)}" onclick="pickFieldFromPicker(${gi}, ${ci}, this.getAttribute('data-dyn-pfx') + this.getAttribute('data-custom-col'))"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>使用${srcText}「${DS.escapeHtml(rawQuery)}」</button>`;
       } else {
         footEl.innerHTML = "";
       }
@@ -2443,7 +2872,7 @@
           pickFieldFromPicker(gi, ci, active.getAttribute("data-field-key"));
         } else {
           const customBtn = host.querySelector(".field-picker-custom");
-          if (customBtn) pickFieldFromPicker(gi, ci, "delivery:" + customBtn.getAttribute("data-custom-col"));
+          if (customBtn) pickFieldFromPicker(gi, ci, (customBtn.getAttribute("data-dyn-pfx") || "delivery:") + customBtn.getAttribute("data-custom-col"));
         }
       }
     }
@@ -2596,10 +3025,10 @@
       };
       const rendered = tpl.replace(/\{([^{}\r\n]+)\}/g, (m, k) => {
         if (k in ctx) return String(ctx[k] ?? "");
-        if (k.startsWith("delivery:")) {
-          const col = k.slice("delivery:".length);
-          const df = sample.delivery_fields || {};
-          return String(df[col] ?? "");
+        if (k.startsWith("delivery:") || k.startsWith("custom:")) {
+          const col = k.slice(k.indexOf(":") + 1);
+          const cf = sample.custom_fields || sample.delivery_fields || {};
+          return String(cf[col] ?? "");
         }
         return m;
       });
@@ -2611,6 +3040,7 @@
       const roles = Array.from(document.querySelectorAll('#ed-roles input[name="ed-role"]:checked')).map(cb => cb.value);
       const multi = edState.groups.length > 1;
       const payload = {
+        dataset_id: document.getElementById("ed-dataset")?.value || edState.datasetId || DEFAULT_DATASET_ID,
         name: document.getElementById("ed-name").value.trim(),
         description: document.getElementById("ed-desc").value.trim(),
         enabled: edState.enabled,
@@ -2662,7 +3092,7 @@
           out.innerHTML = `
             <div class="nss-banner is-info is-compact">
               <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-check-circle"/></svg></span>
-              <div class="nss-banner-body">试算日期 <strong>${DS.escapeHtml(data.date)}</strong>（对应交付日 <strong>${DS.escapeHtml(data.target_delivery_date)}</strong>），命中 <strong>${matchedCount}</strong> 台，预计触达 <strong>${data.recipient_count}</strong> 人次。</div>
+              <div class="nss-banner-body">试算日期 <strong>${DS.escapeHtml(data.date)}</strong>（对应基准日 <strong>${DS.escapeHtml(data.target_delivery_date)}</strong>），命中 <strong>${matchedCount}</strong> 条，预计触达 <strong>${data.recipient_count}</strong> 人次。</div>
             </div>
             <div class="preview-kpis">
               <div class="preview-kpi"><div class="n">${matchedCount}</div><div class="l">命中总数</div></div>
@@ -2702,7 +3132,7 @@
           });
           const savedRule = (res && res.rule) || payload;
           const savedTrig = savedRule.trigger || payload.trigger || {};
-          showNotification("success", isEdit ? "规则已更新" : "规则已创建", `${savedRule.name || "规则"}（交付 +${savedTrig.offset_days ?? 89} 天 · ${savedTrig.time || "09:00"}）`);
+          showNotification("success", isEdit ? "规则已更新" : "规则已创建", `${savedRule.name || "规则"}（+${savedTrig.offset_days ?? 89} 天 · ${savedTrig.time || "09:00"}）`);
           closeRuleDrawer();
           await loadRulesSection(true);
           await refreshAll();
@@ -2713,7 +3143,536 @@
       });
     }
 
-    /* ==================== 双文件上传 ==================== */
+    /* ==================== 数据集管理与按模板导入 ==================== */
+    function activeDatasetObj() {
+      return datasetsCache.find(d => d.id === activeDatasetId) || datasetsCache[0] || null;
+    }
+    async function loadDatasetsSection(silent) {
+      try {
+        const res = await api("/api/datasets");
+        datasetsCache = res.datasets || [];
+        if (res.relation_cache) relationCacheMeta = res.relation_cache;
+        if (!datasetsCache.some(d => d.id === activeDatasetId) && datasetsCache.length) {
+          activeDatasetId = datasetsCache[0].id;
+        }
+        syncDatasetDropdowns(datasetsCache);
+        renderDatasetsGrid();
+        renderActiveDatasetImportPanel();
+      } catch (e) {
+        if (!silent) showMessage("error", "加载数据集失败：" + e.message);
+      }
+    }
+    function renderDatasetsGrid() {
+      const host = document.getElementById("datasets-grid");
+      const badge = document.getElementById("datasets-count-badge");
+      if (badge) badge.textContent = `${datasetsCache.length} 个数据集`;
+      if (!host) return;
+      if (!datasetsCache.length) {
+        host.innerHTML = '<div class="muted">暂无数据集</div>';
+        return;
+      }
+      host.innerHTML = datasetsCache.map(ds => {
+        const active = ds.id === activeDatasetId;
+        const tpl = ds.template || {};
+        const colCnt = (tpl.columns || []).length;
+        const dedupeTag = tpl.dedupe_mode === "multi"
+          ? '<span class="ant-tag ant-tag-processing">同 VIN 多条</span>'
+          : '<span class="ant-tag">按 VIN 去重</span>';
+        const delBtn = ds.is_default
+          ? ""
+          : `<button type="button" class="ant-btn ant-btn-sm ant-btn-danger" onclick="event.stopPropagation();askDeleteDataset('${DS.escapeHtml(ds.id)}')">删除</button>`;
+        return `<article class="ds-card ${active ? "is-active" : ""}" onclick="selectActiveDataset('${DS.escapeHtml(ds.id)}')">
+          <div class="ds-card-head">
+            <div class="ds-card-title-row">
+              <h3 class="ds-card-name">${DS.escapeHtml(ds.name)}</h3>
+              ${ds.is_default ? '<span class="ant-tag ant-tag-processing">默认</span>' : '<span class="ant-tag ant-tag-success">自定义</span>'}
+              ${dedupeTag}
+            </div>
+            ${active ? '<span class="ant-tag ant-tag-success">当前选中</span>' : ""}
+          </div>
+          ${ds.description ? `<p class="ds-card-desc">${DS.escapeHtml(ds.description)}</p>` : ""}
+          <div class="ds-card-meta">
+            <span>记录 <strong>${ds.record_count ?? 0}</strong></span>
+            <span>模板列 <strong>${colCnt}</strong></span>
+            <span>绑定规则 <strong>${ds.rule_count ?? 0}</strong></span>
+            <span>VIN 列 <strong>${DS.escapeHtml(tpl.vin_column || "VIN码")}</strong></span>
+            ${tpl.default_date_column ? `<span>主日期 <strong>${DS.escapeHtml(tpl.default_date_column)}</strong></span>` : ""}
+          </div>
+          <div class="ds-card-foot">
+            <span class="muted" style="font-size:11.5px">${ds.updated_at ? ("更新于 " + DS.escapeHtml(ds.updated_at)) : "尚未导入数据"}</span>
+            <div class="ds-card-actions">
+              <button type="button" class="ant-btn ant-btn-sm" onclick="event.stopPropagation();openDatasetTemplateModal('${DS.escapeHtml(ds.id)}')">查看模板</button>
+              <button type="button" class="ant-btn ant-btn-sm" onclick="event.stopPropagation();downloadDatasetTemplate('${DS.escapeHtml(ds.id)}')">下载模板</button>
+              ${delBtn}
+            </div>
+          </div>
+        </article>`;
+      }).join("");
+    }
+    async function selectActiveDataset(datasetId) {
+      if (!datasetId) return;
+      activeDatasetId = datasetId;
+      const sel = document.getElementById("import-dataset-select");
+      if (sel) sel.value = datasetId;
+      renderDatasetsGrid();
+      renderActiveDatasetImportPanel();
+      clearDual();
+      try {
+        const url = activeDatasetId === DEFAULT_DATASET_ID
+          ? "/api/unmatched?limit=200"
+          : ("/api/unmatched?limit=200&dataset_id=" + encodeURIComponent(activeDatasetId));
+        const data = await api(url);
+        fillUnmatched(data);
+      } catch (_) {}
+    }
+    function renderActiveDatasetImportPanel() {
+      const ds = activeDatasetObj();
+      const titleEl = document.getElementById("import-card-title");
+      const bannerEl = document.getElementById("import-template-banner");
+      const delTitle = document.getElementById("slot-delivery-title");
+      const delSub = document.getElementById("slot-delivery-sub");
+      if (ds) {
+        const tpl = ds.template || {};
+        if (titleEl) titleEl.textContent = `导入数据 · ${ds.name}`;
+        if (delTitle) delTitle.textContent = ds.is_default ? "② 车辆交付明细（数据门户导出数据）" : `② ${ds.name}（自定义数据表）`;
+        if (delSub) delSub.textContent = `必含 VIN 列「${tpl.vin_column || "VIN码"}」${tpl.default_date_column ? `、主日期列「${tpl.default_date_column}」` : ""} · 拖入 .xlsx`;
+        if (bannerEl) {
+          const dedupeDesc = tpl.dedupe_mode === "multi"
+            ? `同 VIN 保留多条${tpl.record_key_column ? `（单号列：${tpl.record_key_column}）` : ""}`
+            : "按 VIN 去重（1 车 1 条）";
+          setBanner(
+            bannerEl,
+            "info",
+            `当前数据集已锁定模板：工作表 <strong>${DS.escapeHtml(tpl.sheet_name || "默认首个")}</strong> · VIN 关联列 <strong>${DS.escapeHtml(tpl.vin_column || "VIN码")}</strong>` +
+            (tpl.default_date_column ? ` · 主日期列 <strong>${DS.escapeHtml(tpl.default_date_column)}</strong>` : "") +
+            ` · 业务列 <strong>${(tpl.columns || []).length}</strong> 列 · ${DS.escapeHtml(dedupeDesc)}。个人敏感信息自动过滤不落库。`,
+            { html: true, extraClass: "ant-mb-2" }
+          );
+        }
+      }
+      // 复用最近一次客户车辆关系条
+      const reuseBar = document.getElementById("reuse-relation-bar");
+      const reuseChk = document.getElementById("chk-reuse-relation");
+      const reuseMeta = document.getElementById("reuse-relation-meta");
+      const reusedSub = document.getElementById("reused-relation-sub");
+      if (reuseBar) {
+        reuseBar.hidden = !relationCacheMeta.available;
+        if (relationCacheMeta.available) {
+          const metaText = `${relationCacheMeta.source || "最近上传"} · ${relationCacheMeta.count || 0} 条${relationCacheMeta.imported_at ? " · " + relationCacheMeta.imported_at : ""}`;
+          if (reuseMeta) reuseMeta.textContent = metaText;
+          if (reusedSub) reusedSub.textContent = metaText;
+        } else if (reuseChk) {
+          reuseChk.checked = false;
+        }
+      }
+      onReuseRelationToggle();
+    }
+    function onReuseRelationToggle() {
+      const chk = document.getElementById("chk-reuse-relation");
+      const reuse = !!(chk && chk.checked && relationCacheMeta.available);
+      const slot = document.getElementById("slot-relation");
+      const emptyEl = document.getElementById("empty-relation");
+      const pickedEl = document.getElementById("picked-relation");
+      const reusedEl = document.getElementById("reused-relation");
+      if (slot) slot.classList.toggle("is-reused", reuse);
+      if (reuse) {
+        if (emptyEl) emptyEl.hidden = true;
+        if (pickedEl) pickedEl.hidden = true;
+        if (reusedEl) reusedEl.hidden = false;
+      } else {
+        if (reusedEl) reusedEl.hidden = true;
+        if (dual.relation) {
+          if (emptyEl) emptyEl.hidden = true;
+          if (pickedEl) pickedEl.hidden = false;
+        } else {
+          if (emptyEl) emptyEl.hidden = false;
+          if (pickedEl) pickedEl.hidden = true;
+        }
+      }
+      updateDualUI();
+    }
+    function downloadDatasetTemplate(datasetId) {
+      window.location.href = "/api/datasets/" + encodeURIComponent(datasetId) + "/template.xlsx";
+    }
+    function openDatasetTemplateModal(datasetId) {
+      const ds = datasetsCache.find(d => d.id === datasetId);
+      if (!ds) return;
+      const tpl = ds.template || {};
+      const cols = tpl.columns || [];
+      const dateSet = new Set(tpl.date_columns || []);
+      const colTypes = tpl.column_types || {};
+      const pii = tpl.skipped_pii_columns || [];
+      const typeLabel = { date: "日期", number: "数值", enum: "文本" };
+      document.getElementById("dstpl-modal-title").textContent = `${ds.name} · 模板详情`;
+      document.getElementById("dstpl-modal-sub").textContent = tpl.locked_at ? `模板锁定于 ${tpl.locked_at}` : "首次导入即锁定模板";
+      const dlBtn = document.getElementById("dstpl-btn-download");
+      if (dlBtn) dlBtn.onclick = () => downloadDatasetTemplate(ds.id);
+      const colsHtml = cols.length
+        ? `<div class="ds-col-chips">${cols.map(c => {
+            const isDate = dateSet.has(c) || colTypes[c] === "date";
+            const tl = typeLabel[isDate ? "date" : (colTypes[c] || "enum")] || "文本";
+            return `<span class="ds-col-chip ${isDate ? "is-date" : ""}">${DS.escapeHtml(c)}<span class="t">${tl}</span></span>`;
+          }).join("")}</div>`
+        : '<div class="muted" style="font-size:12px">尚未锁定业务列（首次上传自定义数据表后自动生成）</div>';
+      const piiHtml = pii.length
+        ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-safety"/></svg></span><div class="nss-banner-body">已自动过滤个人敏感列（不落库）：<strong>${DS.escapeHtml(pii.join("、"))}</strong></div></div>`
+        : "";
+      const rulesHtml = (ds.rule_names && ds.rule_names.length)
+        ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg></span><div class="nss-banner-body">当前绑定提醒规则（${ds.rule_names.length} 条）：${DS.escapeHtml(ds.rule_names.join("、"))}</div></div>`
+        : "";
+      document.getElementById("dstpl-modal-body").innerHTML = `
+        <div class="detail-kv-grid">
+          <div class="kv-cell"><span class="kv-label">工作表（Sheet）</span><span class="kv-value">${DS.escapeHtml(tpl.sheet_name || "默认首个")}</span></div>
+          <div class="kv-cell"><span class="kv-label">VIN 关联列</span><span class="kv-value is-accent">${DS.escapeHtml(tpl.vin_column || "VIN码")}</span></div>
+          <div class="kv-cell"><span class="kv-label">主基准日期列</span><span class="kv-value">${DS.escapeHtml(tpl.default_date_column || "未指定")}</span></div>
+          <div class="kv-cell"><span class="kv-label">重复 VIN 策略</span><span class="kv-value">${tpl.dedupe_mode === "multi" ? ("允许同 VIN 多条" + (tpl.record_key_column ? `（${tpl.record_key_column}）` : "")) : "按 VIN 去重（1 车 1 条）"}</span></div>
+          <div class="kv-cell"><span class="kv-label">已导入记录数</span><span class="kv-value">${ds.record_count ?? 0} 条</span></div>
+          <div class="kv-cell"><span class="kv-label">最近更新时间</span><span class="kv-value">${DS.escapeHtml(ds.updated_at || "尚未导入")}</span></div>
+        </div>
+        <div class="modal-section-title"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>模板保留业务列（${cols.length} 列）</div>
+        ${colsHtml}
+        ${piiHtml}
+        ${rulesHtml}
+      `;
+      openModal("dataset-template-modal");
+    }
+    function askDeleteDataset(datasetId) {
+      const ds = datasetsCache.find(d => d.id === datasetId);
+      if (!ds) return;
+      showConfirmDialog({
+        title: "删除自定义数据集",
+        subtitle: "将删除该数据集模板与导入数据，操作不可恢复",
+        icon: "i-delete",
+        tone: "danger",
+        bodyHtml: `
+          <div class="confirm-target-box">
+            <span class="lbl">即将删除的数据集</span>
+            <span class="val">${DS.escapeHtml(ds.name)}（${ds.record_count ?? 0} 条记录）</span>
+          </div>
+          <div class="nss-banner is-info is-compact">
+            <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
+            <div class="nss-banner-body">若仍有提醒规则绑定该数据集，系统会自动拦截删除；历史发送日志不受影响。</div>
+          </div>
+        `,
+        okText: "确认删除",
+        danger: true,
+        onOk: async () => {
+          try {
+            const res = await api("/api/datasets/" + encodeURIComponent(datasetId), { method: "DELETE" });
+            datasetsCache = res.datasets || [];
+            delete schemaByDataset[datasetId];
+            if (activeDatasetId === datasetId) activeDatasetId = DEFAULT_DATASET_ID;
+            showMessage("success", "数据集已删除");
+            await loadDatasetsSection(true);
+            await refreshAll();
+          } catch (e) {
+            showMessage("error", e.message);
+          }
+        },
+      });
+    }
+    async function expandDatasetTemplateNow() {
+      const ds = activeDatasetObj();
+      if (!ds) return;
+      const btn = document.getElementById("btn-expand-template-now");
+      await withLoading(btn, async () => {
+        try {
+          const res = await api("/api/datasets/" + encodeURIComponent(ds.id) + "/expand-template", { method: "POST" });
+          const added = (res.stats && res.stats.expanded_columns) || [];
+          showNotification("success", "模板已扩展并重新导入", added.length ? `已追加 ${added.length} 个新列：${added.join("、")}` : "已按最新列重新导入");
+          clearBanner(document.getElementById("new-cols-banner"));
+          renderDualSummary(res.stats || {});
+          delete schemaByDataset[ds.id];
+          schemaCache = null;
+          await loadDatasetsSection(true);
+          await refreshAll();
+        } catch (e) {
+          showMessage("error", e.message);
+        }
+      });
+    }
+
+    /* ---- 新建数据集弹窗（2 步：预检识别模板 -> 确认创建并导入） ---- */
+    function setNewDsStep(step) {
+      ndsState.step = step;
+      document.getElementById("nds-step1").hidden = step !== 1;
+      document.getElementById("nds-step2").hidden = step !== 2;
+      document.getElementById("nds-btn-back").hidden = step !== 2;
+      document.getElementById("nds-btn-inspect").hidden = step !== 1;
+      document.getElementById("nds-btn-create").hidden = step !== 2;
+      const s1 = document.getElementById("nds-step1-ind");
+      const s2 = document.getElementById("nds-step2-ind");
+      s1.className = "ds-step " + (step === 1 ? "is-active" : "is-done");
+      s2.className = "ds-step " + (step === 2 ? "is-active" : "");
+      clearBanner(document.getElementById("nds-err-1"));
+      clearBanner(document.getElementById("nds-err-2"));
+    }
+    function openDatasetCreateModal() {
+      ndsState = { step: 1, relationFile: null, customFile: null, inspectData: null };
+      document.getElementById("nds-name").value = "";
+      document.getElementById("nds-desc").value = "";
+      const dedupeSel = document.getElementById("nds-dedupe-mode");
+      if (dedupeSel) dedupeSel.value = "vin";
+      const keyWrap = document.getElementById("nds-key-col-wrap");
+      if (keyWrap) keyWrap.hidden = true;
+      clearNewDsFile("relation");
+      clearNewDsFile("custom");
+      const reuseBar = document.getElementById("nds-reuse-bar");
+      const reuseChk = document.getElementById("nds-reuse-relation");
+      if (reuseBar) reuseBar.hidden = !relationCacheMeta.available;
+      if (relationCacheMeta.available) {
+        const metaText = `${relationCacheMeta.source || "最近上传"} · ${relationCacheMeta.count || 0} 条`;
+        document.getElementById("nds-reuse-meta").textContent = metaText;
+        document.getElementById("nds-reused-relation-sub").textContent = metaText;
+        if (reuseChk) reuseChk.checked = true;
+      } else if (reuseChk) {
+        reuseChk.checked = false;
+      }
+      onNewDsReuseToggle();
+      setNewDsStep(1);
+      openModal("dataset-create-modal");
+    }
+    function onNewDsReuseToggle() {
+      const chk = document.getElementById("nds-reuse-relation");
+      const reuse = !!(chk && chk.checked && relationCacheMeta.available);
+      const slot = document.getElementById("nds-slot-relation");
+      if (slot) slot.classList.toggle("is-reused", reuse);
+      document.getElementById("nds-reused-relation").hidden = !reuse;
+      if (reuse) {
+        document.getElementById("nds-empty-relation").hidden = true;
+        document.getElementById("nds-picked-relation").hidden = true;
+      } else {
+        document.getElementById("nds-empty-relation").hidden = !!ndsState.relationFile;
+        document.getElementById("nds-picked-relation").hidden = !ndsState.relationFile;
+      }
+    }
+    function setNewDsFile(kind, file) {
+      if (!file) return;
+      if (!/\.xlsx$/i.test(file.name)) {
+        showMessage("warning", "只接受 .xlsx 文件：" + file.name);
+        return;
+      }
+      if (kind === "relation") ndsState.relationFile = file;
+      else ndsState.customFile = file;
+      const picked = document.getElementById("nds-picked-" + kind);
+      picked.querySelector(".name").textContent = file.name;
+      picked.hidden = false;
+      document.getElementById("nds-empty-" + kind).hidden = true;
+      if (kind === "custom" && !document.getElementById("nds-name").value.trim()) {
+        document.getElementById("nds-name").value = file.name.replace(/\.xlsx$/i, "").slice(0, 60);
+      }
+    }
+    function clearNewDsFile(kind, ev) {
+      if (ev) ev.stopPropagation();
+      if (kind === "relation") ndsState.relationFile = null;
+      else ndsState.customFile = null;
+      document.getElementById("nds-picked-" + kind).hidden = true;
+      document.getElementById("nds-empty-" + kind).hidden = false;
+      const inp = document.getElementById("nds-file-" + kind);
+      if (inp) inp.value = "";
+    }
+    function wireNewDsSlot(kind) {
+      const slot = document.getElementById("nds-slot-" + kind);
+      const inp = document.getElementById("nds-file-" + kind);
+      if (!slot || !inp) return;
+      slot.addEventListener("click", function (e) {
+        if (slot.classList.contains("is-reused")) return;
+        if (e.target.closest(".dual-slot-rm") || e.target === inp) return;
+        inp.click();
+      });
+      inp.addEventListener("change", function () {
+        if (inp.files && inp.files[0]) setNewDsFile(kind, inp.files[0]);
+      });
+      for (const evt of ["dragenter", "dragover"]) {
+        slot.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); if (!slot.classList.contains("is-reused")) slot.classList.add("dragover"); });
+      }
+      for (const evt of ["dragleave", "drop"]) {
+        slot.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); slot.classList.remove("dragover"); });
+      }
+      slot.addEventListener("drop", function (e) {
+        e.preventDefault();
+        if (slot.classList.contains("is-reused")) return;
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) setNewDsFile(kind, files[0]);
+      });
+    }
+    wireNewDsSlot("relation");
+    wireNewDsSlot("custom");
+
+    function renderInspectStep2(data) {
+      ndsState.inspectData = data;
+      const sheetSel = document.getElementById("nds-sheet");
+      sheetSel.innerHTML = (data.sheet_names || []).map(s => `<option value="${DS.escapeHtml(s)}">${DS.escapeHtml(s)}</option>`).join("");
+      sheetSel.value = data.selected_sheet || "";
+
+      const vinSel = document.getElementById("nds-vin-col");
+      vinSel.innerHTML = '<option value="">— 请选择 VIN 关联列 —</option>' + (data.all_headers || []).map(h => `<option value="${DS.escapeHtml(h)}">${DS.escapeHtml(h)}</option>`).join("");
+      vinSel.value = data.selected_vin_column || data.recommended_vin_column || "";
+
+      const dateSel = document.getElementById("nds-date-col");
+      const dateSet = new Set(data.date_columns || []);
+      const orderedDateOpts = [...(data.date_columns || []), ...(data.columns || []).filter(c => !dateSet.has(c))];
+      dateSel.innerHTML = '<option value="">不指定主日期列（仅靠自定义日期列触发）</option>' + orderedDateOpts.map(c =>
+        `<option value="${DS.escapeHtml(c)}">${DS.escapeHtml(c)}${dateSet.has(c) ? "（识别为日期列）" : ""}</option>`
+      ).join("");
+      dateSel.value = data.selected_date_column || "";
+
+      const keySel = document.getElementById("nds-key-col");
+      const prevKey = keySel.value;
+      keySel.innerHTML = '<option value="">自动按行序号区分</option>' + (data.columns || []).map(c => `<option value="${DS.escapeHtml(c)}">${DS.escapeHtml(c)}</option>`).join("");
+      if (prevKey && (data.columns || []).includes(prevKey)) keySel.value = prevKey;
+      else if (data.recommended_record_key_column) keySel.value = data.recommended_record_key_column;
+
+      const mp = data.match_preview || {};
+      const curMode = document.getElementById("nds-dedupe-mode")?.value || "vin";
+      const dupTip = data.duplicate_vin_count > 0
+        ? (curMode === "multi"
+            ? `；含 <strong>${data.duplicate_vin_count}</strong> 行同 VIN 记录，已开启「允许同一 VIN 保留多条记录」独立追踪。`
+            : `；检测到 <strong>${data.duplicate_vin_count}</strong> 行重复 VIN（如业务为工单/回访，下方可切换「允许同一 VIN 保留多条记录」）。`)
+        : "。";
+      setBanner(
+        document.getElementById("nds-match-banner"),
+        mp.matched > 0 ? "success" : "warning",
+        `已识别 <strong>${data.total_rows}</strong> 行、<strong>${(data.columns || []).length}</strong> 个非敏感业务列；与「${DS.escapeHtml(mp.relation_source || "客户车辆关系")}」按 VIN 试匹配命中 <strong>${mp.matched ?? 0}</strong> 条（唯一 VIN <strong>${mp.matched_unique_vins ?? 0}</strong> 台）${dupTip}`,
+        { html: true, extraClass: "ant-mb-2" }
+      );
+
+      const colTypes = data.column_types || {};
+      const typeLabel = { date: "日期", number: "数值", enum: "文本" };
+      document.getElementById("nds-cols-preview").innerHTML = `
+        <div class="modal-section-title" style="margin-top:4px"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>将固化到模板的列（共 ${(data.columns || []).length} 列，其中日期列 ${(data.date_columns || []).length} 列）</div>
+        <div class="ds-col-chips">${(data.columns || []).map(c => {
+          const isD = dateSet.has(c) || colTypes[c] === "date";
+          return `<span class="ds-col-chip ${isD ? "is-date" : ""}">${DS.escapeHtml(c)}<span class="t">${typeLabel[isD ? "date" : (colTypes[c] || "enum")] || "文本"}</span></span>`;
+        }).join("")}</div>
+      `;
+
+      const pii = data.skipped_pii_columns || [];
+      const piiEl = document.getElementById("nds-pii-banner");
+      if (pii.length) {
+        setBanner(piiEl, "info", `已自动识别并过滤 ${pii.length} 个敏感列（绝不落库）：${pii.join("、")}`, { compact: true, icon: "i-safety", extraClass: "ant-mt-2" });
+      } else {
+        clearBanner(piiEl);
+      }
+
+      const sampleWrap = document.getElementById("nds-sample-wrap");
+      const sampleCols = data.sample_columns || [];
+      const sampleRows = data.sample_rows || [];
+      if (sampleCols.length && sampleRows.length) {
+        sampleWrap.hidden = false;
+        document.getElementById("nds-sample-table").innerHTML = `<table class="ds-sample-table"><thead><tr>${sampleCols.map(c => `<th>${DS.escapeHtml(c)}</th>`).join("")}</tr></thead><tbody>${sampleRows.map(r => `<tr>${sampleCols.map(c => `<td title="${DS.escapeHtml(r[c] || "")}">${DS.escapeHtml(r[c] || "—")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      } else {
+        sampleWrap.hidden = true;
+      }
+      onNewDsDedupeChange(true);
+    }
+    function onNewDsDedupeChange(skipReinspect) {
+      const mode = document.getElementById("nds-dedupe-mode")?.value || "vin";
+      document.getElementById("nds-key-col-wrap").hidden = mode !== "multi";
+      if (!skipReinspect && ndsState.inspectData) reinspectNewDataset();
+    }
+    async function inspectNewDataset() {
+      const errEl = document.getElementById("nds-err-1");
+      clearBanner(errEl);
+      const name = document.getElementById("nds-name").value.trim();
+      const reuse = !!(document.getElementById("nds-reuse-relation")?.checked && relationCacheMeta.available);
+      if (!name) {
+        setBanner(errEl, "error", "请先填写数据集名称", { compact: true, extraClass: "ant-mt-2" });
+        return;
+      }
+      if (!reuse && !ndsState.relationFile) {
+        setBanner(errEl, "error", "请上传 ① 客户车辆关系 Excel，或勾选复用最近一次文件", { compact: true, extraClass: "ant-mt-2" });
+        return;
+      }
+      if (!ndsState.customFile) {
+        setBanner(errEl, "error", "请上传 ② 自定义数据表（.xlsx）", { compact: true, extraClass: "ant-mt-2" });
+        return;
+      }
+      const btn = document.getElementById("nds-btn-inspect");
+      await withLoading(btn, async () => {
+        try {
+          const fd = new FormData();
+          fd.append("custom", ndsState.customFile);
+          if (reuse) fd.append("reuse_relation", "1");
+          else fd.append("relation", ndsState.relationFile);
+          const data = await api("/api/datasets/inspect", { method: "POST", body: fd });
+          renderInspectStep2(data);
+          setNewDsStep(2);
+        } catch (e) {
+          setBanner(errEl, "error", e.message, { compact: true, extraClass: "ant-mt-2" });
+        }
+      });
+    }
+    async function reinspectNewDataset() {
+      if (!ndsState.inspectData) return;
+      const errEl = document.getElementById("nds-err-2");
+      clearBanner(errEl);
+      try {
+        const fd = new FormData();
+        fd.append("temp_custom", ndsState.inspectData.temp_custom || "");
+        fd.append("custom_name", ndsState.inspectData.custom_name || "");
+        if (ndsState.inspectData.reuse_relation) {
+          fd.append("reuse_relation", "1");
+        } else {
+          fd.append("temp_relation", ndsState.inspectData.temp_relation || "");
+          fd.append("relation_name", ndsState.inspectData.relation_name || "");
+        }
+        fd.append("sheet_name", document.getElementById("nds-sheet").value || "");
+        fd.append("vin_column", document.getElementById("nds-vin-col").value || "");
+        fd.append("default_date_column", document.getElementById("nds-date-col").value || "");
+        fd.append("dedupe_mode", document.getElementById("nds-dedupe-mode").value || "vin");
+        fd.append("record_key_column", document.getElementById("nds-key-col").value || "");
+        const data = await api("/api/datasets/inspect", { method: "POST", body: fd });
+        renderInspectStep2(data);
+      } catch (e) {
+        setBanner(errEl, "error", e.message, { compact: true, extraClass: "ant-mt-2" });
+      }
+    }
+    async function confirmCreateDataset() {
+      const errEl = document.getElementById("nds-err-2");
+      clearBanner(errEl);
+      if (!ndsState.inspectData) return;
+      const vinCol = document.getElementById("nds-vin-col").value;
+      if (!vinCol) {
+        setBanner(errEl, "error", "请先选择 VIN 关联列", { compact: true, extraClass: "ant-mt-2" });
+        return;
+      }
+      const btn = document.getElementById("nds-btn-create");
+      await withLoading(btn, async () => {
+        try {
+          const res = await api("/api/datasets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: document.getElementById("nds-name").value.trim(),
+              description: document.getElementById("nds-desc").value.trim(),
+              temp_custom: ndsState.inspectData.temp_custom,
+              custom_name: ndsState.inspectData.custom_name,
+              temp_relation: ndsState.inspectData.temp_relation,
+              relation_name: ndsState.inspectData.relation_name,
+              reuse_relation: !!ndsState.inspectData.reuse_relation,
+              sheet_name: document.getElementById("nds-sheet").value,
+              vin_column: vinCol,
+              default_date_column: document.getElementById("nds-date-col").value,
+              dedupe_mode: document.getElementById("nds-dedupe-mode").value || "vin",
+              record_key_column: document.getElementById("nds-key-col").value || "",
+            }),
+          });
+          datasetsCache = res.datasets || datasetsCache;
+          if (res.relation_cache) relationCacheMeta = res.relation_cache;
+          activeDatasetId = res.dataset.id;
+          closeModal("dataset-create-modal");
+          showNotification("success", "数据集创建成功", `「${res.dataset.name}」已锁定模板并导入 ${res.stats.matched ?? 0} 条匹配记录`);
+          await loadDatasetsSection(true);
+          renderDualSummary(res.stats || {});
+          await refreshAll();
+        } catch (e) {
+          setBanner(errEl, "error", e.message, { compact: true, extraClass: "ant-mt-2" });
+        }
+      });
+    }
+
+    /* ==================== 双文件上传（按当前选中数据集模板导入） ==================== */
     function renderUpload(name, percent, status) {
       const host = document.getElementById("upload-progress");
       host.hidden = false;
@@ -2730,10 +3689,16 @@
       return "";
     }
     function firstEmptySlot() {
-      return !dual.relation ? "relation" : (!dual.delivery ? "delivery" : "");
+      const reuse = !!(document.getElementById("chk-reuse-relation")?.checked && relationCacheMeta.available);
+      if (!reuse && !dual.relation) return "relation";
+      return !dual.delivery ? "delivery" : "";
     }
     function setSlot(slot, file) {
       if (!slot || !file) return;
+      if (slot === "relation") {
+        const chk = document.getElementById("chk-reuse-relation");
+        if (chk && chk.checked) { chk.checked = false; onReuseRelationToggle(); }
+      }
       dual[slot] = file;
       document.getElementById("picked-" + slot).querySelector(".name").textContent = file.name;
       document.getElementById("picked-" + slot).hidden = false;
@@ -2756,11 +3721,15 @@
       document.getElementById("dual-summary").hidden = true;
       document.getElementById("upload-progress").hidden = true;
       clearBanner(document.getElementById("upload-hint"));
+      clearBanner(document.getElementById("new-cols-banner"));
+      onReuseRelationToggle();
     }
     function updateDualUI() {
       const btn = document.getElementById("btn-upload");
-      btn.disabled = !(dual.relation && dual.delivery);
-      btn.title = btn.disabled ? "请先放入两份 Excel 文件" : "";
+      const reuse = !!(document.getElementById("chk-reuse-relation")?.checked && relationCacheMeta.available);
+      const hasRel = reuse || !!dual.relation;
+      btn.disabled = !(hasRel && dual.delivery);
+      btn.title = btn.disabled ? "请先放入两份 Excel 文件（或勾选复用客户车辆关系）" : "";
     }
     function handleDualFiles(fileList) {
       const all = Array.from(fileList || []);
@@ -2787,10 +3756,12 @@
       const zone = document.getElementById("slot-" + slot);
       const input = document.getElementById("file-" + slot);
       zone.addEventListener("click", function (e) {
+        if (zone.classList.contains("is-reused")) return;
         if (e.target.closest(".dual-slot-rm") || e.target === input) return;
         input.click();
       });
       zone.addEventListener("keydown", function (e) {
+        if (zone.classList.contains("is-reused")) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
       });
       input.addEventListener("change", function () {
@@ -2801,13 +3772,14 @@
         clearSlot(slot);
       });
       for (const evt of ["dragenter", "dragover"]) {
-        zone.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); zone.classList.add("dragover"); });
+        zone.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); if (!zone.classList.contains("is-reused")) zone.classList.add("dragover"); });
       }
       for (const evt of ["dragleave", "drop"]) {
         zone.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); zone.classList.remove("dragover"); });
       }
       zone.addEventListener("drop", function (e) {
         e.preventDefault();
+        if (zone.classList.contains("is-reused")) return;
         handleDualFiles(e.dataTransfer && e.dataTransfer.files);
       });
     }
@@ -2820,24 +3792,29 @@
       const unk = st.unknown_store_codes || {};
       const dc = st.date_changed || {};
       const pd = st.past_due_unsent || {};
-      const dh = st.delivery_headers || [];
+      const dh = st.custom_headers || st.delivery_headers || [];
       const pii = st.skipped_pii_headers || [];
+      const missingCols = st.missing_columns || [];
+      const expandedCols = st.expanded_columns || [];
+      const newCols = st.new_columns || [];
       const noStoresSynced = latestStatus && (latestStatus.store_count || 0) === 0;
       const unkExamples = unk.examples || [];
       const dcExamples = dc.examples || [];
       const pdExamples = (pd.examples || []).slice(0, 5);
       const rows = [
-        ["匹配导入", (st.matched ?? 0) + " 台", "", (st.matched ?? 0) > 0 ? "success" : "warning"],
+        ["匹配导入", (st.matched ?? 0) + " 条", "", (st.matched ?? 0) > 0 ? "success" : "warning"],
         [
-          "交付明细字段",
+          "自定义字段",
           dh.length ? `${dh.length} 列` : "0 列",
           dh.length ? dh.slice(0, 12).join("、") + (dh.length > 12 ? ` 等 ${dh.length} 列` : "") : "",
           dh.length ? "success" : "default",
         ],
+        ...(expandedCols.length ? [["已追加模板新列", `${expandedCols.length} 列`, expandedCols.join("、"), "success"]] : []),
+        ...(missingCols.length ? [["模板缺失列（非关键）", `${missingCols.length} 列`, missingCols.join("、"), "warning"]] : []),
         ...(pii.length ? [["已过滤敏感列", `${pii.length} 列`, pii.join("、"), "default"]] : []),
         ["仅关系表（未导入）", String(st.only_in_relation ?? 0), "", (st.only_in_relation ?? 0) > 0 ? "warning" : "default"],
-        ["仅交付明细（未导入）", String(st.only_in_delivery ?? 0), "", (st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
-        ["重复 VIN", String(st.duplicates ?? 0), "", "default"],
+        ["仅自定义表（未导入）", String(st.only_in_custom ?? st.only_in_delivery ?? 0), "", (st.only_in_custom ?? st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
+        ["重复记录", String(st.duplicates ?? 0), "", "default"],
         noStoresSynced
           ? ["未知门店编码", "待同步", `尚未同步门店清单（共 ${unk.count || 0} 个店代码待同步后核对）`, "warning"]
           : [
@@ -2847,17 +3824,17 @@
               unk.count ? "error" : "default",
             ],
         [
-          "交付日期变更",
+          "基准日期变更",
           String(dc.count || 0),
           dc.count ? dcExamples.map(x => `${x.vin} ${x.old}→${x.new}`).join("；") + (dc.count > dcExamples.length ? " 等" : "") : "",
           dc.count ? "warning" : "default",
         ],
-        [
+        ...(pd.count ? [[
           "已过期未发送",
           String(pd.count || 0),
-          pd.count ? pdExamples.map(x => `${x.vin}（${x.due_date} 到期）`).join("、") + (pd.count > 5 ? " 等" : "") : "",
-          pd.count ? "warning" : "default",
-        ],
+          pdExamples.map(x => `${x.vin}（${x.due_date} 到期）`).join("、") + (pd.count > 5 ? " 等" : ""),
+          "warning",
+        ]] : []),
       ];
       for (const [label, badgeText, detailText, tone] of rows) {
         const line = document.createElement("div");
@@ -2880,24 +3857,41 @@
         line.append(name, val);
         host.appendChild(line);
       }
+      const ncBanner = document.getElementById("new-cols-banner");
+      if (newCols.length) {
+        setBanner(
+          ncBanner,
+          "warning",
+          `<div class="new-cols-action-bar"><div>检测到 <strong>${newCols.length}</strong> 个模板外新增业务列：<strong>${DS.escapeHtml(newCols.slice(0, 10).join("、") + (newCols.length > 10 ? " 等" : ""))}</strong>（本次按原模板暂未写入）。</div><button type="button" class="ant-btn ant-btn-sm ant-btn-primary" id="btn-expand-template-now" onclick="expandDatasetTemplateNow()">一键追加进模板并重新导入</button></div>`,
+          { html: true, extraClass: "ant-mt-2" }
+        );
+      } else {
+        clearBanner(ncBanner);
+      }
     }
     async function uploadDual() {
       const hint = document.getElementById("upload-hint");
+      const reuse = !!(document.getElementById("chk-reuse-relation")?.checked && relationCacheMeta.available);
+      const expandTpl = !!document.getElementById("chk-expand-template")?.checked;
       const rel = dual.relation, del = dual.delivery;
-      if (!rel || !del) {
-        setBanner(hint, "warning", "请先放入①客户车辆关系和②车辆交付明细两份 Excel 文件", { extraClass: "ant-mt-2" });
-        showMessage("warning", "请先放入①客户车辆关系和②车辆交付明细两份文件");
+      if ((!reuse && !rel) || !del) {
+        setBanner(hint, "warning", "请先放入①客户车辆关系（或勾选复用最近一次）和②自定义数据表", { extraClass: "ant-mt-2" });
+        showMessage("warning", "请先放入所需 Excel 文件");
         return;
       }
+      const targetDsId = activeDatasetId || DEFAULT_DATASET_ID;
       await withLoading(document.getElementById("btn-upload"), function () {
         return new Promise(function (resolve) {
-          const label = rel.name + " + " + del.name;
+          const relLabel = reuse ? "复用客户车辆关系" : rel.name;
+          const label = relLabel + " + " + del.name;
           renderUpload(label, 0, "active");
           const fd = new FormData();
-          fd.append("relation", rel);
-          fd.append("delivery", del);
+          if (reuse) fd.append("reuse_relation", "1");
+          else fd.append("relation", rel);
+          fd.append("custom", del);
+          if (expandTpl) fd.append("expand_template", "1");
           const xhr = new XMLHttpRequest();
-          xhr.open("POST", "/api/upload-dual");
+          xhr.open("POST", "/api/datasets/" + encodeURIComponent(targetDsId) + "/import");
           xhr.upload.onprogress = function (e) {
             if (e.lengthComputable) renderUpload(label, (e.loaded / e.total) * 100, "active");
           };
@@ -2910,12 +3904,17 @@
               return;
             }
             const st = data.stats || {};
+            if (Array.isArray(data.datasets)) datasetsCache = data.datasets;
+            if (data.relation_cache) relationCacheMeta = data.relation_cache;
             renderUpload(label, 100, "success");
-            const text = `匹配导入 ${st.matched ?? 0} 台 · 仅关系表 ${st.only_in_relation ?? 0} · 仅交付明细 ${st.only_in_delivery ?? 0}`;
+            const text = `匹配导入 ${st.matched ?? 0} 条 · 仅关系表 ${st.only_in_relation ?? 0} · 仅自定义表 ${st.only_in_custom ?? st.only_in_delivery ?? 0}`;
             setBanner(hint, "success", text, { extraClass: "ant-mt-2" });
             showNotification("success", "导入完成", text);
             renderDualSummary(st);
+            delete schemaByDataset[targetDsId];
             schemaCache = null;
+            renderDatasetsGrid();
+            renderActiveDatasetImportPanel();
             refreshAll().catch(function (e) { showMessage("error", e.message); }).then(resolve);
           }
           xhr.onerror = function () { finish("上传失败"); };
@@ -2949,6 +3948,7 @@
           hint.className = "sync-hint-row";
           hint.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#i-check-circle"/></svg><span>${DS.escapeHtml(text)}</span>`;
           showNotification("success", "同步完成", text);
+          Object.keys(schemaByDataset).forEach(k => delete schemaByDataset[k]);
           schemaCache = null;
           await refreshAll();
         } catch (e) {
@@ -2970,8 +3970,11 @@
     }
     function askSendConfirm() {
       const date = document.getElementById("due-date").value;
+      const dsSel = document.getElementById("due-dataset-filter");
+      const dsLabel = dsSel && dsSel.value && dsSel.selectedIndex >= 0 ? dsSel.options[dsSel.selectedIndex].textContent : "";
       const sel = document.getElementById("due-rule-filter");
-      const scopeLabel = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].textContent : "全部启用规则";
+      const ruleLabel = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].textContent : "全部启用规则";
+      const scopeLabel = dsLabel ? `${dsLabel} · ${ruleLabel}` : ruleLabel;
       const eligible = allDueItems.filter(v => classifyDueItem(v) === "eligible");
       const sentCnt = allDueItems.filter(v => classifyDueItem(v) === "sent").length;
       const recipTotal = eligible.reduce((sum, v) => sum + (v.recipients || []).filter(r => r.open_id).length, 0);
@@ -3005,8 +4008,10 @@
         setBanner(hint, "info", dry ? "正在执行 dry-run 试算（不实际发送消息）…" : "正在发送飞书提醒…", { icon: "i-clock-circle", extraClass: "ant-mt-2" });
         try {
           const date = document.getElementById("due-date").value;
+          const dsId = document.getElementById("due-dataset-filter")?.value || "";
           const ruleId = document.getElementById("due-rule-filter")?.value || "";
           const payload = ruleId ? { date, dry_run: dry, rule_id: ruleId } : { date, dry_run: dry };
+          if (dsId && !ruleId) payload.dataset_id = dsId;
           const data = await api("/api/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
