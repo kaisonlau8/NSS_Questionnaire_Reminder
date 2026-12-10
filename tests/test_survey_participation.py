@@ -427,7 +427,7 @@ def test_api_due_includes_chinese_participation_field(monkeypatch, tmp_path):
         "vin": "ABC",
         "store": "门店",
         "store_code": "S001",
-        "delivery_date": "2026-09-01",
+        "delivery_date": "2026-09-11",
         "due_date": "2026-12-09",
         "series_name": "全新M817",
     }]

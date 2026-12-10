@@ -19,12 +19,31 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
 from nss.bitable import load_stores, load_supervisors, load_sync_state, sync_all  # noqa: E402
-from nss.eligibility import ineligible_reason, mask_vin  # noqa: E402
+from nss.eligibility import mask_vin  # noqa: E402
 from nss.matching import enrich_vehicles  # noqa: E402
 from nss.paths import UPLOAD_DIR, WEEKLY_REPORT_DIR, ensure_dirs  # noqa: E402
-from nss.reminder import recent_logs, recipients_for, run_reminders, sent_today_count  # noqa: E402
+from nss.reminder import (  # noqa: E402
+    evaluate_due_items,
+    preview_rule,
+    recent_logs,
+    run_reminders,
+    sent_today_count,
+)
+from nss.rules import (  # noqa: E402
+    build_rules_schema,
+    describe_rule_conditions,
+    effective_rules,
+)
 from nss.scheduler import scheduler_status, start_scheduler, stop_scheduler  # noqa: E402
-from nss.settings import load_settings, save_settings  # noqa: E402
+from nss.settings import (  # noqa: E402
+    create_rule,
+    delete_rule,
+    duplicate_rule,
+    load_settings,
+    save_settings,
+    toggle_rule,
+    update_rule,
+)
 from nss.survey_participation import (  # noqa: E402
     apply_participation,
     load_survey_participation,
@@ -38,6 +57,7 @@ from nss.vehicles import (  # noqa: E402
     find_seed_excel,
     import_dual,
     import_excel,
+    load_delivery_headers,
     load_vehicles,
     next_due_date,
     vehicles_meta,
@@ -101,12 +121,71 @@ def _directory_rows() -> list[dict]:
     return rows
 
 
+def _rules_with_stats(
+    settings: dict,
+    vehicles: list[dict],
+    participation: dict,
+    *,
+    day=None,
+) -> list[dict]:
+    rules = effective_rules(settings)
+    if not rules:
+        return []
+    target_day = day or beijing_today()
+    _, _, items = evaluate_due_items(
+        day=target_day,
+        settings=settings,
+        vehicles=vehicles,
+        rules_override=rules,
+        participation=participation,
+    )
+    by_rule: dict[str, list[dict]] = {r["id"]: [] for r in rules}
+    for item in items:
+        rid = str(item.get("rule_id") or "")
+        if rid in by_rule:
+            by_rule[rid].append(item)
+
+    enriched_rules: list[dict] = []
+    for rule in rules:
+        rid = rule["id"]
+        bucket = by_rule.get(rid) or []
+        require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
+        excluded = sum(1 for i in bucket if not i.get("matched"))
+        unmatched = sum(1 for i in bucket if i.get("matched") and require_matched and i.get("unmatched"))
+        eligible = sum(1 for i in bucket if i.get("matched") and not (require_matched and i.get("unmatched")))
+        sent_cnt = sum(1 for i in bucket if i.get("matched") and i.get("already_sent"))
+        enriched_rules.append(
+            {
+                **rule,
+                "conditions_summary": describe_rule_conditions(rule),
+                "today_due": len(bucket),
+                "today_eligible": eligible,
+                "today_excluded": excluded,
+                "today_unmatched": unmatched,
+                "today_already_sent": sent_cnt,
+            }
+        )
+    return enriched_rules
+
+
 def _status_payload() -> dict:
     settings = load_settings()
     vehicles = load_vehicles()
     meta = vehicles_meta()
     participation = load_survey_participation()
-    due = enrich_vehicles([v for v in vehicles if v.get("due_date") == beijing_today().isoformat()])
+    today = beijing_today()
+    rules = effective_rules(settings)
+    enabled_rules = [r for r in rules if r.get("enabled", True)]
+    _, _, due = evaluate_due_items(
+        day=today,
+        settings=settings,
+        vehicles=vehicles,
+        participation=participation,
+    )
+    due_excluded = sum(1 for v in due if not v.get("matched"))
+    due_unmatched = sum(1 for v in due if v.get("matched") and v.get("unmatched"))
+    due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
+    times = sorted({str((r.get("trigger") or {}).get("time") or "09:00") for r in enabled_rules})
     return {
         "now": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "vehicles": meta,
@@ -116,11 +195,28 @@ def _status_payload() -> dict:
         "sync": load_sync_state(),
         "survey_participation": participation_summary(participation, vehicles),
         "due_today": len(due),
-        "due_unmatched": sum(1 for v in due if v.get("unmatched")),
-        "due_excluded": sum(1 for v in due if ineligible_reason(v, settings)),
+        "due_eligible_today": due_eligible,
+        "due_unmatched": due_unmatched,
+        "due_excluded": due_excluded,
         "sent_today": sent_today_count(),
-        "next_due_date": next_due_date(),
+        "next_due_date": next_due_date(settings=settings, vehicles=vehicles),
         "settings": settings,
+        "rules_summary": {
+            "total": len(rules),
+            "enabled": len(enabled_rules),
+            "times": times,
+            "items": [
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "enabled": bool(r.get("enabled", True)),
+                    "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
+                    "time": str((r.get("trigger") or {}).get("time") or "09:00"),
+                    "conditions_summary": describe_rule_conditions(r),
+                }
+                for r in rules
+            ],
+        },
         "scheduler": scheduler_status(),
         "app_id": os.getenv("APP_ID", ""),
     }
@@ -128,7 +224,17 @@ def _status_payload() -> dict:
 
 @app.get("/")
 def index():
-    return render_template("dashboard.html", status=_status_payload())
+    return render_template("dashboard.html", status=_status_payload(), initial_tab="overview")
+
+
+@app.get("/rules")
+def rules_page():
+    return render_template("dashboard.html", status=_status_payload(), initial_tab="rules")
+
+
+@app.get("/data")
+def data_page():
+    return render_template("dashboard.html", status=_status_payload(), initial_tab="data")
 
 
 @app.get("/api/status")
@@ -165,49 +271,193 @@ def api_due():
         day = datetime.strptime(raw, "%Y-%m-%d").date()
     except ValueError:
         return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
+    rule_id = (request.args.get("rule_id") or "").strip() or None
     settings = load_settings()
     participation = load_survey_participation()
-    participation_lookup = participation_index(participation)
-    nps_scores = nps_score_index(participation)
-    due_vehicles = [vehicle for vehicle in load_vehicles() if vehicle.get("due_date") == day.isoformat()]
-    items = []
-    for enriched in enrich_vehicles(due_vehicles):
-        decorated = apply_participation(
-            enriched,
-            participation,
-            index=participation_lookup,
-            scores=nps_scores,
+    vehicles = load_vehicles()
+    try:
+        _, selected_rules, items = evaluate_due_items(
+            day=day,
+            settings=settings,
+            vehicles=vehicles,
+            rule_id=rule_id,
+            participation=participation,
         )
-        items.append(
-            {
-                **decorated,
-                "recipients": recipients_for(decorated),
-                "excluded_reason": ineligible_reason(decorated, settings),
-            }
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify(
+        {
+            "ok": True,
+            "date": day.isoformat(),
+            "rule_id": rule_id or "",
+            "rules": [
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "enabled": bool(r.get("enabled", True)),
+                    "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
+                    "time": str((r.get("trigger") or {}).get("time") or "09:00"),
+                }
+                for r in selected_rules
+            ],
+            "count": len(items),
+            "items": items,
+        }
+    )
+
+
+_SCHEMA_CACHE: dict[str, tuple[tuple, dict]] = {}
+
+
+@app.get("/api/rules/schema")
+def api_rules_schema():
+    vehicles = load_vehicles()
+    stores = load_stores()
+    participation = load_survey_participation()
+    headers = load_delivery_headers()
+    cache_key = (
+        id(vehicles),
+        len(vehicles),
+        len(stores),
+        tuple(headers),
+        str(participation.get("synced_at") or ""),
+        int(participation.get("participating_vin_count") or 0),
+    )
+    cached = _SCHEMA_CACHE.get("schema")
+    if cached and cached[0] == cache_key:
+        return jsonify({"ok": True, **cached[1]})
+    enriched = enrich_vehicles(vehicles, stores)
+    p_idx = participation_index(participation)
+    s_idx = nps_score_index(participation)
+    decorated = [apply_participation(v, participation, index=p_idx, scores=s_idx) for v in enriched]
+    schema = build_rules_schema(decorated, stores, delivery_headers=headers)
+    _SCHEMA_CACHE["schema"] = (cache_key, schema)
+    return jsonify({"ok": True, **schema})
+
+
+@app.get("/api/rules")
+def api_rules_list():
+    raw_day = (request.args.get("date") or "").strip()[:10]
+    day = None
+    if raw_day:
+        try:
+            day = datetime.strptime(raw_day, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
+    settings = load_settings()
+    vehicles = load_vehicles()
+    participation = load_survey_participation()
+    target = day or beijing_today()
+    rules = _rules_with_stats(settings, vehicles, participation, day=target)
+    return jsonify({"ok": True, "date": target.isoformat(), "rules": rules})
+
+
+@app.post("/api/rules")
+def api_rules_create():
+    body = request.get_json(silent=True) or {}
+    try:
+        rule, rules = create_rule(body)
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "rule": rule, "rules": rules}), 201
+
+
+@app.put("/api/rules/<rule_id>")
+def api_rules_update(rule_id: str):
+    body = request.get_json(silent=True) or {}
+    try:
+        rule, rules = update_rule(rule_id, body)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "rule": rule, "rules": rules})
+
+
+@app.delete("/api/rules/<rule_id>")
+def api_rules_delete(rule_id: str):
+    try:
+        rules = delete_rule(rule_id)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "rules": rules})
+
+
+@app.post("/api/rules/<rule_id>/toggle")
+def api_rules_toggle(rule_id: str):
+    body = request.get_json(silent=True) or {}
+    enabled = body.get("enabled") if "enabled" in body else None
+    try:
+        rule, rules = toggle_rule(rule_id, enabled=enabled)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "rule": rule, "rules": rules})
+
+
+@app.post("/api/rules/<rule_id>/duplicate")
+def api_rules_duplicate(rule_id: str):
+    try:
+        rule, rules = duplicate_rule(rule_id)
+    except KeyError as exc:
+        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "rule": rule, "rules": rules}), 201
+
+
+@app.post("/api/rules/preview")
+def api_rules_preview():
+    body = request.get_json(silent=True) or {}
+    rule_payload = body.get("rule") if isinstance(body.get("rule"), dict) else body
+    raw_date = body.get("date")
+    limit = body.get("limit", 20)
+    try:
+        result = preview_rule(
+            rule_payload,
+            day=raw_date,
+            limit=limit,
+            vehicles=load_vehicles(),
+            participation=load_survey_participation(),
         )
-    return jsonify({"ok": True, "date": day.isoformat(), "count": len(items), "items": items})
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify(result)
 
 
 @app.get("/api/unmatched")
 def api_unmatched():
-    """当前车辆档案中未匹配到门店清单的车辆及按店代码汇总。"""
+    """当前车辆档案中未匹配到门店清单的车辆及按店代码汇总。支持可选 ?limit=N 截断明细行。"""
+    raw_limit = (request.args.get("limit") or "").strip()
+    limit: int | None = None
+    if raw_limit:
+        try:
+            limit = max(1, int(raw_limit))
+        except ValueError:
+            return jsonify({"ok": False, "error": "limit 应为正整数"}), 400
     items: list[dict] = []
     groups: dict[str, dict] = {}
+    total_count = 0
     for enriched in enrich_vehicles(load_vehicles()):
         if not enriched.get("unmatched"):
             continue
+        total_count += 1
         code = str(enriched.get("store_code") or "").strip()
         store_name = str(enriched.get("store") or "").strip()
-        items.append(
-            {
-                "vin": mask_vin(enriched.get("vin")),
-                "store_code": code,
-                "store": store_name,
-                "store_name": store_name,
-                "delivery_date": enriched.get("delivery_date") or "",
-                "due_date": enriched.get("due_date") or "",
-            }
-        )
+        if limit is None or len(items) < limit:
+            items.append(
+                {
+                    "vin": mask_vin(enriched.get("vin")),
+                    "store_code": code,
+                    "store": store_name,
+                    "store_name": store_name,
+                    "delivery_date": enriched.get("delivery_date") or "",
+                    "due_date": enriched.get("due_date") or "",
+                }
+            )
         key = code.upper()
         group = groups.setdefault(
             key, {"store_code": code, "store_name": store_name, "count": 0}
@@ -220,7 +470,9 @@ def api_unmatched():
     return jsonify(
         {
             "ok": True,
-            "count": len(items),
+            "count": total_count,
+            "shown": len(items),
+            "truncated": len(items) < total_count,
             "items": items,
             "by_store_code": counts,
             "counts_by_store_code": counts,
@@ -331,11 +583,13 @@ def api_settings():
 @app.post("/api/run")
 def api_run():
     body = request.get_json(silent=True) or {}
+    rule_id = (body.get("rule_id") or "").strip() or None
     try:
         result = run_reminders(
             day=body.get("date"),
             dry_run=bool(body.get("dry_run")),
             force=bool(body.get("force")),
+            rule_id=rule_id,
         )
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400

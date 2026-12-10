@@ -7,6 +7,32 @@
     "series_names": ["全新M817"],
     "excluded_data_types": ["试驾车"]
   },
+  "rules": [
+    {
+      "id": "default-nss-90d",
+      "name": "全新M817 · 90天NSS调研前日提醒",
+      "description": "交付 89 天后，当天 09:00 提醒门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）",
+      "enabled": true,
+      "priority": 100,
+      "is_legacy_default": true,
+      "trigger": {
+        "date_field": "delivery_date",
+        "offset_days": 89,
+        "time": "09:00"
+      },
+      "match_mode": "all",
+      "conditions": [
+        { "field": "series_name", "op": "in", "value": ["全新M817"] },
+        { "field": "data_type", "op": "not_in", "value": ["试驾车"] }
+      ],
+      "condition_groups": [],
+      "recipients": {
+        "roles": ["manager", "supervisor"],
+        "require_matched_store": true
+      },
+      "message_template": "VIN：{vin}\n交付日期：{delivery_date}\n车牌号：{plate}\n车系：{series_name}\n车型：{model}\n交付门店：{store}\n门店服务经理：{manager_name}\n该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+    }
+  ],
   "public_base_url": "",
   "weekly_report": {
     "enabled": false,

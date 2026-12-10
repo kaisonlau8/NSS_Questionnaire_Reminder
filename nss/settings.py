@@ -9,6 +9,13 @@ from typing import Any
 
 from nss.jsonutil import load_json, save_json
 from nss.paths import SETTINGS_EXAMPLE_PATH, SETTINGS_PATH
+from nss.rules import (
+    DEFAULT_RULE_ID,
+    build_default_rule,
+    generate_rule_id,
+    normalize_rule,
+    normalize_rules_list,
+)
 
 # 已下线的旧数据源 id → 当前 NPS调研-90天 数据源。
 # 线上 config/settings.json 可能仍残留旧 id，加载时自动迁移，避免 TableIdNotFound。
@@ -36,6 +43,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "series_names": ["全新M817"],
         "excluded_data_types": ["试驾车"],
     },
+    "rules": [build_default_rule()],
     "public_base_url": "",
     "weekly_report": {
         "enabled": False,
@@ -235,6 +243,29 @@ def load_settings() -> dict[str, Any]:
         data["remind_minute"] = 0
     data["scheduler_enabled"] = bool(data.get("scheduler_enabled", True))
     data["eligibility"] = _normalize_eligibility(raw.get("eligibility") or data["eligibility"])
+    if isinstance(raw.get("rules"), list):
+        try:
+            data["rules"] = normalize_rules_list(raw["rules"])
+        except ValueError:
+            data["rules"] = [
+                build_default_rule(
+                    offset_days=data["offset_days"],
+                    remind_hour=data["remind_hour"],
+                    remind_minute=data["remind_minute"],
+                    series_names=data["eligibility"]["series_names"],
+                    excluded_data_types=data["eligibility"]["excluded_data_types"],
+                )
+            ]
+    else:
+        data["rules"] = [
+            build_default_rule(
+                offset_days=data["offset_days"],
+                remind_hour=data["remind_hour"],
+                remind_minute=data["remind_minute"],
+                series_names=data["eligibility"]["series_names"],
+                excluded_data_types=data["eligibility"]["excluded_data_types"],
+            )
+        ]
     data["public_base_url"] = str(os.getenv("NSS_PUBLIC_BASE_URL", data["public_base_url"]) or "").strip()
     data["weekly_report"] = _weekly_env_overrides(normalize_weekly_report_settings(data["weekly_report"]))
     data["survey_participation"] = _survey_env_overrides(
@@ -255,6 +286,16 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
         merged["scheduler_enabled"] = bool(data["scheduler_enabled"])
     if "eligibility" in data:
         merged["eligibility"] = _normalize_eligibility(data["eligibility"])
+    if "rules" in data:
+        merged["rules"] = normalize_rules_list(data["rules"])
+        # 默认规则存在时同步顶层偏移天数与时间，保持向后兼容
+        for rule in merged["rules"]:
+            if rule.get("id") == DEFAULT_RULE_ID or rule.get("is_legacy_default"):
+                merged["offset_days"] = int(rule["trigger"]["offset_days"])
+                hh, mm = rule["trigger"]["time"].split(":")
+                merged["remind_hour"] = int(hh)
+                merged["remind_minute"] = int(mm)
+                break
     if "public_base_url" in data:
         merged["public_base_url"] = str(data["public_base_url"] or "").strip()
     if "weekly_report" in data:
@@ -283,3 +324,86 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
         )
     save_json(SETTINGS_PATH, merged)
     return load_settings()
+
+
+def list_rules() -> list[dict[str, Any]]:
+    return list(load_settings().get("rules") or [])
+
+
+def get_rule(rule_id: str) -> dict[str, Any] | None:
+    target = str(rule_id or "").strip()
+    for rule in list_rules():
+        if rule.get("id") == target:
+            return rule
+    return None
+
+
+def create_rule(raw: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    if not isinstance(raw, dict):
+        raise ValueError("规则必须是配置对象")
+    candidate = normalize_rule(raw, allow_generate_id=True)
+    existing = list_rules()
+    if any(r.get("id") == candidate["id"] for r in existing):
+        raise ValueError(f"规则 id 已存在: {candidate['id']}")
+    existing.append(candidate)
+    updated = save_settings({"rules": existing})
+    saved_rules = updated["rules"]
+    saved = next(r for r in saved_rules if r["id"] == candidate["id"])
+    return saved, saved_rules
+
+
+def update_rule(rule_id: str, raw: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    if not isinstance(raw, dict):
+        raise ValueError("规则必须是配置对象")
+    target = str(rule_id or "").strip()
+    existing = list_rules()
+    idx = next((i for i, r in enumerate(existing) if r.get("id") == target), None)
+    if idx is None:
+        raise KeyError(f"未找到规则: {target}")
+    payload = dict(raw)
+    payload["id"] = target
+    payload.setdefault("is_legacy_default", bool(existing[idx].get("is_legacy_default")))
+    candidate = normalize_rule(payload, allow_generate_id=False)
+    existing[idx] = candidate
+    updated = save_settings({"rules": existing})
+    saved_rules = updated["rules"]
+    saved = next(r for r in saved_rules if r["id"] == target)
+    return saved, saved_rules
+
+
+def delete_rule(rule_id: str) -> list[dict[str, Any]]:
+    target = str(rule_id or "").strip()
+    existing = list_rules()
+    remaining = [r for r in existing if r.get("id") != target]
+    if len(remaining) == len(existing):
+        raise KeyError(f"未找到规则: {target}")
+    updated = save_settings({"rules": remaining})
+    return updated["rules"]
+
+
+def toggle_rule(rule_id: str, enabled: bool | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    target = str(rule_id or "").strip()
+    existing = list_rules()
+    idx = next((i for i, r in enumerate(existing) if r.get("id") == target), None)
+    if idx is None:
+        raise KeyError(f"未找到规则: {target}")
+    current = dict(existing[idx])
+    current["enabled"] = (not bool(current.get("enabled", True))) if enabled is None else bool(enabled)
+    existing[idx] = normalize_rule(current, allow_generate_id=False)
+    updated = save_settings({"rules": existing})
+    saved_rules = updated["rules"]
+    saved = next(r for r in saved_rules if r["id"] == target)
+    return saved, saved_rules
+
+
+def duplicate_rule(rule_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    source = get_rule(rule_id)
+    if source is None:
+        raise KeyError(f"未找到规则: {rule_id}")
+    clone = copy.deepcopy(source)
+    base_name = str(source.get("name") or "规则").strip()
+    clone["name"] = (base_name[:74] + "（副本）") if len(base_name) > 74 else f"{base_name}（副本）"
+    clone["id"] = generate_rule_id(base_name)
+    clone["enabled"] = False
+    clone["is_legacy_default"] = False
+    return create_rule(clone)

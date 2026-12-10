@@ -2,33 +2,88 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>NSS 周报</title>
   <link rel="icon" href="/ds/brand/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/ds/brand/icon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/ds/brand/icon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/ds/brand/icon-180.png">
+  <meta name="theme-color" content="#ffffff">
   <style>{{ ds_css()|safe }}</style>
-  <style>.container, .ant-header .in { max-width: 1080px; }</style>
+  <style>
+    .container, .ant-header .in { max-width: 1180px; align-items: center; }
+    .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
+    .ant-menu { display: flex; align-items: center; }
+    .ant-menu-item > a { display: inline-flex; align-items: center; line-height: 1.25; }
+    .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+    .ant-btn .ai { display: block; flex: 0 0 auto; }
+    .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; }
+  </style>
 </head>
 <body>
+  {{ ds_sprite()|safe }}
   <header class="ant-header"><div class="in">
-    <a class="brand" href="{{ url_for('index') }}"><img class="brand-logo" src="/ds/brand/logo-blue.png" alt="猛士" height="28">NSS 问卷提醒</a>
+    <a class="brand" href="{{ url_for('index') }}"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
+    <ul class="ant-menu" aria-label="主导航">
+      <li class="ant-menu-item"><a href="{{ url_for('index') }}">概览与发送</a></li>
+      <li class="ant-menu-item"><a href="{{ url_for('rules_page') }}">提醒规则</a></li>
+      <li class="ant-menu-item"><a href="{{ url_for('data_page') }}">数据与门店</a></li>
+      <li class="ant-menu-item ant-menu-item-selected"><a href="{{ url_for('weekly_reports') }}" aria-current="page">周报下载</a></li>
+    </ul>
   </div></header>
-  <main class="container">
-    <header class="ant-page-header"><div class="ant-page-header-heading">
-      <h1>NSS 周报</h1>
-      <div class="ant-page-header-sub">北京时间周一至周日 · 提醒及填写按 VIN 去重</div>
-    </div></header>
-    <div class="ant-card"><div class="ant-card-body">
-      {% if files %}
-      <ul>
-        {% for file in files %}
-        <li><a href="{{ url_for('download_weekly_report', filename=file.name) }}">{{ file.week_start }} 当周明细 Excel</a> <span class="muted">{{ file.size_kb }} KB</span></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="muted">暂无周报。开发环境可通过 dry-run CLI 生成。</p>
-      {% endif %}
-      <p><a href="{{ url_for('index') }}">返回控制台</a></p>
-    </div></div>
+
+  <main class="container" data-ds-back="{{ url_for('index') }}" data-ds-back-label="控制台">
+    <header class="ant-page-header">
+      <div class="ant-page-header-heading">
+        <h1>NSS 周报</h1>
+        <div class="ant-page-header-sub">北京时间周一至周日 · 提醒及填写按 VIN 去重</div>
+      </div>
+    </header>
+
+    <div class="ant-card">
+      <div class="ant-card-head">
+        <h2 class="ant-card-head-title">周报明细文件</h2>
+        <div class="ant-card-extra"><span class="ant-card-head-sub">共 {{ files|length }} 份</span></div>
+      </div>
+      <div class="ant-card-body">
+        {% if files %}
+        <div class="tw ant-table-wrap">
+          <table data-ds-primary>
+            <thead>
+              <tr>
+                <th data-card-title>周期起始（周一）</th>
+                <th>文件名</th>
+                <th>大小</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for file in files %}
+              <tr>
+                <td>{{ file.week_start }}</td>
+                <td>{{ file.name | ds_wbr_filename | safe }}</td>
+                <td>{{ file.size_kb }} KB</td>
+                <td>
+                  <a class="ant-btn ant-btn-sm ant-btn-primary" href="{{ url_for('download_weekly_report', filename=file.name) }}" download>
+                    <svg class="ai" aria-hidden="true"><use href="#i-download"/></svg>下载 Excel
+                  </a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="ant-empty">
+          <div class="ant-empty-title">暂无周报文件</div>
+          <div class="ant-empty-desc">开发环境可通过 CLI <code>python3 -m nss.weekly_report --dry-run</code> 生成当周明细 Excel。</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <footer class="ant-page-footer" style="text-align:center">猛士科技 服务运营 — NSS 问卷提醒 · 端口 9005</footer>
   </main>
+  <script>{{ ds_cards()|safe }}</script>
 </body>
 </html>

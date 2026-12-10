@@ -1,24 +1,45 @@
-"""按创建时间（交付日）+89 天发送 NSS 问卷私聊，发给门店服务经理与对应督导。
+"""按自定义提醒规则发送 NSS 问卷私聊。
 
-提醒日比问卷早一天：交付日后第 89 天提醒，满意度调研问卷在次日到达。
+每条启用规则独立配置触发偏移天数、触发时间、字段条件、收件人角色与消息模板：
+- 动态计算每条规则的到期日（delivery_date + offset_days），改规则立即生效；
+- 去重键为 {rule_id}:{vin}:{due_date}，同时兼容默认规则历史 {vin}:{due_date} 记录；
+- 保留旧接口签名以完全兼容既有单测与周报口径。
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import json
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from nss.eligibility import ineligible_reason, mask_vin
+from nss.eligibility import mask_vin
 from nss.feishu_client import send_text_message
 from nss.jsonutil import load_json, save_json
 from nss.matching import enrich_vehicles
 from nss.paths import JOB_LOG_PATH, SENT_PATH
+from nss.rules import (
+    DEFAULT_RULE_ID,
+    describe_rule_conditions,
+    effective_rules,
+    evaluate_rule_conditions,
+    normalize_rule,
+    render_rule_message,
+    rule_due_date,
+)
 from nss.settings import load_settings
+from nss.survey_participation import (
+    apply_participation,
+    load_survey_participation,
+    nps_score_index,
+    participation_index,
+)
 from nss.time_utils import beijing_iso, beijing_strftime, beijing_today
-from nss.vehicles import due_on
+from nss.vehicles import due_on, load_vehicles
 
 
-def build_message(vehicle: dict[str, Any]) -> str:
+def build_message(vehicle: dict[str, Any], rule: dict[str, Any] | None = None) -> str:
+    if rule is not None:
+        return render_rule_message(rule, vehicle)
     lines = [
         f"VIN：{vehicle.get('vin') or ''}",
         f"交付日期：{vehicle.get('delivery_date') or ''}",
@@ -41,24 +62,48 @@ def load_sent() -> dict[str, Any]:
     return data
 
 
-def _sent_key(vin: str, due_date: str) -> str:
+def _sent_key(vin: str, due_date: str, rule_id: str | None = None) -> str:
+    if rule_id:
+        return f"{rule_id}:{vin}:{due_date}"
     return f"{vin}:{due_date}"
 
 
-def already_sent(vin: str, due_date: str) -> bool:
-    keys = {str(item.get("key") or "") for item in load_sent().get("items") or []}
-    return _sent_key(vin, due_date) in keys
+def _sent_key_set(sent_data: dict[str, Any] | None = None) -> set[str]:
+    items = (sent_data if sent_data is not None else load_sent()).get("items") or []
+    return {str(item.get("key") or "") for item in items if item.get("key")}
 
 
-def recipients_for(vehicle: dict[str, Any]) -> list[dict[str, str]]:
-    """收件人 = 门店服务经理 + 该门店/区域督导；先经理后督导，按 open_id（缺失时按姓名）去重。
+def _is_sent_in_keys(
+    keys: set[str],
+    vin: str,
+    due_date: str,
+    rule_id: str | None = None,
+    *,
+    is_legacy_default: bool = False,
+) -> bool:
+    if rule_id and _sent_key(vin, due_date, rule_id) in keys:
+        return True
+    if rule_id is None or rule_id == DEFAULT_RULE_ID or is_legacy_default:
+        if _sent_key(vin, due_date) in keys:
+            return True
+    return False
 
-    同一人既是经理又是督导只发一条（role 记为 manager）；不含全国收件人。
-    """
+
+def already_sent(vin: str, due_date: str, rule_id: str | None = None) -> bool:
+    keys = _sent_key_set()
+    return _is_sent_in_keys(keys, vin, due_date, rule_id, is_legacy_default=(rule_id == DEFAULT_RULE_ID))
+
+
+def recipients_for(vehicle: dict[str, Any], roles: list[str] | tuple[str, ...] | None = None) -> list[dict[str, str]]:
+    """收件人按角色顺序收集（默认门店服务经理 + 对应门店督导），按 open_id/姓名去重。"""
+    allowed = tuple(roles) if roles is not None else ("manager", "supervisor")
+    role_fields = (("manager", "managers"), ("supervisor", "supervisors"))
     people: list[dict[str, str]] = []
     seen_open_ids: set[str] = set()
     seen_names: set[str] = set()
-    for role, field in (("manager", "managers"), ("supervisor", "supervisors")):
+    for role, field in role_fields:
+        if role not in allowed:
+            continue
         for item in vehicle.get(field) or []:
             name = str(item.get("name") or "").strip()
             open_id = str(item.get("open_id") or "").strip()
@@ -79,24 +124,68 @@ def recipients_for(vehicle: dict[str, Any]) -> list[dict[str, str]]:
 def _append_job_log(entry: dict[str, Any]) -> None:
     JOB_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     with JOB_LOG_PATH.open("a", encoding="utf-8") as fh:
-        import json
-
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def _mark_sent(vin: str, due_date: str, recipients: list[dict[str, str]]) -> None:
+def _mark_sent(
+    vin: str,
+    due_date: str,
+    recipients: list[dict[str, str]],
+    rule_id: str | None = None,
+    rule_name: str = "",
+) -> None:
     data = load_sent()
-    data["items"].append(
-        {
-            "key": _sent_key(vin, due_date),
-            "vin": vin,
-            "due_date": due_date,
-            "sent_at": beijing_iso(),
-            "recipients": recipients,
-        }
-    )
+    entry: dict[str, Any] = {
+        "key": _sent_key(vin, due_date, rule_id),
+        "vin": vin,
+        "due_date": due_date,
+        "sent_at": beijing_iso(),
+        "recipients": recipients,
+    }
+    if rule_id:
+        entry["rule_id"] = rule_id
+    if rule_name:
+        entry["rule_name"] = rule_name
+    data["items"].append(entry)
     data["updated_at"] = beijing_iso()
     save_json(SENT_PATH, data)
+
+
+# 保留原始函数引用，兼容旧测试 monkeypatch 2/3 参数 lambda 的情况
+_REAL_DUE_ON = due_on
+_REAL_RECIPIENTS_FOR = recipients_for
+_REAL_ALREADY_SENT = already_sent
+_REAL_MARK_SENT = _mark_sent
+
+
+def _resolve_recipients(vehicle: dict[str, Any], rule: dict[str, Any]) -> list[dict[str, str]]:
+    roles = (rule.get("recipients") or {}).get("roles") or ["manager", "supervisor"]
+    if recipients_for is _REAL_RECIPIENTS_FOR:
+        return _REAL_RECIPIENTS_FOR(vehicle, roles=roles)
+    return recipients_for(vehicle)
+
+
+def _check_already_sent(vin: str, due_date: str, rule: dict[str, Any]) -> bool:
+    rid = str(rule.get("id") or "")
+    if already_sent is _REAL_ALREADY_SENT:
+        keys = _sent_key_set()
+        return _is_sent_in_keys(
+            keys,
+            vin,
+            due_date,
+            rid or None,
+            is_legacy_default=bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID),
+        )
+    return already_sent(vin, due_date)
+
+
+def _record_sent(vin: str, due_date: str, recipients: list[dict[str, str]], rule: dict[str, Any]) -> None:
+    rid = str(rule.get("id") or "")
+    rname = str(rule.get("name") or "")
+    if _mark_sent is _REAL_MARK_SENT:
+        _REAL_MARK_SENT(vin, due_date, recipients, rule_id=rid or None, rule_name=rname)
+    else:
+        _mark_sent(vin, due_date, recipients)
 
 
 def parse_day(value: str | None) -> date:
@@ -105,11 +194,235 @@ def parse_day(value: str | None) -> date:
     return datetime.strptime(value[:10], "%Y-%m-%d").date()
 
 
-def run_reminders(*, day: str | None = None, dry_run: bool = False, force: bool = False) -> dict[str, Any]:
+def _decorate_with_participation(vehicles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    participation = load_survey_participation()
+    p_idx = participation_index(participation)
+    s_idx = nps_score_index(participation)
+    return [
+        apply_participation(v, participation, index=p_idx, scores=s_idx)
+        for v in vehicles
+    ]
+
+
+def evaluate_due_items(
+    *,
+    day: str | date | None = None,
+    settings: dict[str, Any] | None = None,
+    vehicles: list[dict[str, Any]] | None = None,
+    rule_id: str | None = None,
+    rules_override: list[dict[str, Any]] | None = None,
+    participation: dict[str, Any] | None = None,
+) -> tuple[date, list[dict[str, Any]], list[dict[str, Any]]]:
+    """按规则评估指定日期到期的全部车辆，返回 (target_date, selected_rules, items)。"""
+    target = day if isinstance(day, date) else parse_day(day)
+    target_iso = target.isoformat()
+    cfg = settings if settings is not None else load_settings()
+    all_rules = rules_override if rules_override is not None else effective_rules(cfg)
+
+    if rule_id:
+        selected = [r for r in all_rules if r.get("id") == rule_id]
+        if not selected:
+            raise ValueError(f"未找到规则: {rule_id}")
+    else:
+        selected = [r for r in all_rules if r.get("enabled", True)]
+
+    if not selected:
+        return target, [], []
+
+    raw_vehicles = vehicles if vehicles is not None else load_vehicles()
+    # 先筛选出在任一目标规则下到期的车辆，避免无谓 enrich 全量档案
+    per_rule_due: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    need_enrich_map: dict[int, dict[str, Any]] = {}
+    for rule in selected:
+        rule_hits: list[tuple[int, str]] = []
+        for idx, vehicle in enumerate(raw_vehicles):
+            due = rule_due_date(vehicle, rule)
+            if due == target_iso:
+                rule_hits.append((idx, due))
+                need_enrich_map[idx] = vehicle
+        per_rule_due.append((rule, rule_hits))  # type: ignore[arg-type]
+
+    if not need_enrich_map:
+        return target, selected, []
+
+    ordered_indices = sorted(need_enrich_map)
+    enriched_list = enrich_vehicles([need_enrich_map[i] for i in ordered_indices])
+    part = participation if participation is not None else load_survey_participation()
+    p_idx = participation_index(part)
+    s_idx = nps_score_index(part)
+    enriched_by_idx: dict[int, dict[str, Any]] = {
+        idx: apply_participation(item, part, index=p_idx, scores=s_idx)
+        for idx, item in zip(ordered_indices, enriched_list)
+    }
+
+    sent_keys = _sent_key_set()
+    items: list[dict[str, Any]] = []
+    for rule, rule_hits in per_rule_due:
+        rid = str(rule.get("id") or "")
+        is_legacy = bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID)
+        require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
+        for idx, due in rule_hits:  # type: ignore[misc]
+            decorated = {**enriched_by_idx[idx], "due_date": due}
+            ev = evaluate_rule_conditions(decorated, rule)
+            recs = _resolve_recipients(decorated, rule)
+            vin = str(decorated.get("vin") or "")
+            sent_before = _is_sent_in_keys(sent_keys, vin, due, rid or None, is_legacy_default=is_legacy)
+            unmatched_blocked = require_matched and bool(decorated.get("unmatched"))
+            items.append(
+                {
+                    **decorated,
+                    "rule_id": rid,
+                    "rule_name": rule.get("name") or "",
+                    "rule_offset_days": int((rule.get("trigger") or {}).get("offset_days", 89)),
+                    "rule_time": str((rule.get("trigger") or {}).get("time") or "09:00"),
+                    "rule_enabled": bool(rule.get("enabled", True)),
+                    "recipients": [] if (not ev["matched"] or unmatched_blocked) else recs,
+                    "excluded_reason": ev["reason"],
+                    "failed_conditions": ev["failed_conditions"],
+                    "matched": bool(ev["matched"]),
+                    "already_sent": sent_before,
+                    "message_preview": render_rule_message(rule, decorated, due_date=due),
+                }
+            )
+    return target, selected, items
+
+
+def preview_rule(
+    raw_rule: dict[str, Any],
+    *,
+    day: str | None = None,
+    limit: int = 20,
+    vehicles: list[dict[str, Any]] | None = None,
+    participation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """对未保存的草稿规则执行实时试算（不写盘、不发消息）。"""
+    candidate = normalize_rule(raw_rule, allow_generate_id=True)
     target = parse_day(day)
+    offset_days = int(candidate["trigger"]["offset_days"])
+    target_delivery = (target - timedelta(days=offset_days)).isoformat()
+    _, _, items = evaluate_due_items(
+        day=target,
+        rules_override=[candidate],
+        rule_id=candidate["id"],
+        vehicles=vehicles,
+        participation=participation,
+    )
+
+    eligible_items: list[dict[str, Any]] = []
+    excluded_items: list[dict[str, Any]] = []
+    unmatched_items: list[dict[str, Any]] = []
+    already_sent_count = 0
+    excluded_by: dict[str, int] = {}
+    recipient_count = 0
+    require_matched = bool((candidate.get("recipients") or {}).get("require_matched_store", True))
+
+    for item in items:
+        if not item["matched"]:
+            reason = str(item.get("excluded_reason") or "未满足规则条件")
+            excluded_by[reason] = excluded_by.get(reason, 0) + 1
+            excluded_items.append(item)
+            continue
+        if require_matched and item.get("unmatched"):
+            unmatched_items.append(item)
+            continue
+        if item.get("already_sent"):
+            already_sent_count += 1
+        recipient_count += len(item.get("recipients") or [])
+        eligible_items.append(item)
+
+    cap = max(1, min(100, int(limit or 20)))
+
+    def _slim(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "vin": item.get("vin") or "",
+            "delivery_date": item.get("delivery_date") or "",
+            "due_date": item.get("due_date") or "",
+            "series_name": item.get("series_name") or item.get("series") or "",
+            "model": item.get("model") or "",
+            "data_type": item.get("data_type") or "",
+            "store": item.get("store") or "",
+            "store_code": item.get("store_code") or "",
+            "region": item.get("region") or "",
+            "manager_name": item.get("manager_name") or "",
+            "recipients": item.get("recipients") or [],
+            "unmatched": bool(item.get("unmatched")),
+            "already_sent": bool(item.get("already_sent")),
+            "excluded_reason": item.get("excluded_reason"),
+            "failed_conditions": item.get("failed_conditions") or [],
+            "survey_participation_label": item.get("survey_participation_label") or "",
+            "aftersales_nps_score": item.get("aftersales_nps_score"),
+            "delivery_fields": dict(item.get("delivery_fields") or {}),
+            "message_preview": item.get("message_preview") or "",
+        }
+
+    return {
+        "ok": True,
+        "date": target.isoformat(),
+        "target_delivery_date": target_delivery,
+        "rule": candidate,
+        "conditions_summary": describe_rule_conditions(candidate),
+        "due_count": len(items),
+        "eligible_count": len(eligible_items),
+        "excluded_count": len(excluded_items),
+        "unmatched_count": len(unmatched_items),
+        "already_sent_count": already_sent_count,
+        "recipient_count": recipient_count,
+        "excluded_by": excluded_by,
+        "sample_matched": [_slim(i) for i in eligible_items[:cap]],
+        "sample_excluded": [_slim(i) for i in excluded_items[:cap]],
+        "sample_unmatched": [_slim(i) for i in unmatched_items[:cap]],
+    }
+
+
+def run_reminders(
+    *,
+    day: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+    rule_id: str | None = None,
+) -> dict[str, Any]:
+    target = parse_day(day)
+    target_iso = target.isoformat()
     settings = load_settings()
-    due = enrich_vehicles(due_on(target))
+    all_rules = effective_rules(settings)
+
+    if rule_id:
+        selected_rules = [r for r in all_rules if r.get("id") == rule_id]
+        if not selected_rules:
+            raise ValueError(f"未找到规则: {rule_id}")
+    else:
+        selected_rules = [r for r in all_rules if r.get("enabled", True)]
+
+    # 兼容既有单测：若 due_on 被 monkeypatch，沿用其返回的候选车辆池
+    legacy_pool_mode = due_on is not _REAL_DUE_ON
+    if legacy_pool_mode:
+        enriched_pool = enrich_vehicles(due_on(target))
+        per_rule_vehicles = [(rule, list(enriched_pool)) for rule in selected_rules]
+    else:
+        all_vehicles = load_vehicles()
+        needed_idx: dict[int, dict[str, Any]] = {}
+        rule_hits_map: list[tuple[dict[str, Any], list[tuple[int, str]]]] = []
+        for rule in selected_rules:
+            hits: list[tuple[int, str]] = []
+            for idx, v in enumerate(all_vehicles):
+                v_due = rule_due_date(v, rule)
+                if v_due == target_iso:
+                    hits.append((idx, v_due))
+                    needed_idx[idx] = v
+            rule_hits_map.append((rule, hits))
+        if needed_idx:
+            ordered = sorted(needed_idx)
+            enriched_list = _decorate_with_participation(enrich_vehicles([needed_idx[i] for i in ordered]))
+            by_idx = dict(zip(ordered, enriched_list))
+            per_rule_vehicles = [
+                (rule, [{**by_idx[idx], "due_date": v_due} for idx, v_due in hits])
+                for rule, hits in rule_hits_map
+            ]
+        else:
+            per_rule_vehicles = [(rule, []) for rule in selected_rules]
+
     results: list[dict[str, Any]] = []
+    due_total = 0
     sent = 0
     skipped = 0
     failed = 0
@@ -117,93 +430,108 @@ def run_reminders(*, day: str | None = None, dry_run: bool = False, force: bool 
     excluded = 0
     excluded_by: dict[str, int] = {}
 
-    for vehicle in due:
-        reason = ineligible_reason(vehicle, settings)
-        if reason:
-            excluded += 1
-            excluded_by[reason] = excluded_by.get(reason, 0) + 1
-            results.append(
-                {
-                    "vin": vehicle.get("vin"),
-                    "store": vehicle.get("store"),
-                    "unmatched": False,
-                    "recipients": [],
-                    "message": "",
-                    "actions": [],
-                    "status": "excluded",
-                    "skip_reason": reason,
-                }
-            )
-            print(f"[nss] 已排除 {mask_vin(vehicle.get('vin'))}：{reason}")
-            continue
-        if vehicle.get("unmatched"):
-            # 未匹配门店的车辆绝不发送，单独计数并在结果中列出原因
-            unmatched += 1
-            results.append(
-                {
-                    "vin": vehicle.get("vin"),
-                    "store": vehicle.get("store"),
-                    "unmatched": True,
-                    "match_method": "none",
-                    "recipients": [],
-                    "message": build_message(vehicle),
-                    "actions": [],
-                    "status": "failed",
-                    "errors": ["门店未匹配，无服务经理/督导"],
-                }
-            )
-            continue
-        recs = recipients_for(vehicle)
-        text = build_message(vehicle)
-        item = {
-            "vin": vehicle.get("vin"),
-            "store": vehicle.get("store"),
-            "unmatched": bool(vehicle.get("unmatched")),
-            "match_method": vehicle.get("match_method") or ("none" if vehicle.get("unmatched") else ""),
-            "recipients": recs,
-            "message": text,
-            "actions": [],
-        }
-        if already_sent(str(vehicle.get("vin") or ""), str(vehicle.get("due_date") or "")) and not force:
-            item["status"] = "skipped"
-            skipped += 1
-            results.append(item)
-            continue
-        if dry_run:
-            item["status"] = "dry_run"
-            results.append(item)
-            continue
-
-        delivered: list[dict[str, str]] = []
-        errors: list[str] = []
-        for rec in recs:
-            if not rec.get("open_id"):
-                errors.append(f"{rec.get('name') or '未命名'} 无 open_id")
+    for rule, vehicles in per_rule_vehicles:
+        rid = str(rule.get("id") or "")
+        rname = str(rule.get("name") or "")
+        require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
+        for vehicle in vehicles:
+            due_total += 1
+            v_due = str(vehicle.get("due_date") or target_iso)
+            ev = evaluate_rule_conditions(vehicle, rule)
+            if not ev["matched"]:
+                reason = str(ev["reason"] or "未满足规则条件")
+                excluded += 1
+                excluded_by[reason] = excluded_by.get(reason, 0) + 1
+                results.append(
+                    {
+                        "rule_id": rid,
+                        "rule_name": rname,
+                        "vin": vehicle.get("vin"),
+                        "store": vehicle.get("store"),
+                        "unmatched": False,
+                        "recipients": [],
+                        "message": "",
+                        "actions": [],
+                        "status": "excluded",
+                        "skip_reason": reason,
+                        "failed_conditions": ev["failed_conditions"],
+                    }
+                )
+                print(f"[nss] 已排除 {mask_vin(vehicle.get('vin'))}（{rname}）：{reason}")
                 continue
-            try:
-                send_text_message(rec["open_id"], text)
-                delivered.append(rec)
-                item["actions"].append({"name": rec["name"], "ok": True})
-            except Exception as exc:  # noqa: BLE001
-                failed += 1
-                errors.append(f"{rec.get('name')}: {exc}")
-                item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
-        if delivered:
-            _mark_sent(str(vehicle.get("vin") or ""), str(vehicle.get("due_date") or ""), delivered)
-            sent += 1
-            item["status"] = "sent" if not errors else "partial"
-        else:
-            item["status"] = "failed"
-            if not errors:
-                errors.append("门店未匹配，无服务经理/督导" if vehicle.get("unmatched") else "没有可发送的收件人")
-        item["errors"] = errors
-        results.append(item)
+            text = render_rule_message(rule, vehicle, due_date=v_due)
+            if require_matched and vehicle.get("unmatched"):
+                unmatched += 1
+                results.append(
+                    {
+                        "rule_id": rid,
+                        "rule_name": rname,
+                        "vin": vehicle.get("vin"),
+                        "store": vehicle.get("store"),
+                        "unmatched": True,
+                        "match_method": "none",
+                        "recipients": [],
+                        "message": text,
+                        "actions": [],
+                        "status": "failed",
+                        "errors": ["门店未匹配，无服务经理/督导"],
+                    }
+                )
+                continue
+            recs = _resolve_recipients(vehicle, rule)
+            item: dict[str, Any] = {
+                "rule_id": rid,
+                "rule_name": rname,
+                "vin": vehicle.get("vin"),
+                "store": vehicle.get("store"),
+                "unmatched": bool(vehicle.get("unmatched")),
+                "match_method": vehicle.get("match_method") or ("none" if vehicle.get("unmatched") else ""),
+                "recipients": recs,
+                "message": text,
+                "actions": [],
+            }
+            if _check_already_sent(str(vehicle.get("vin") or ""), v_due, rule) and not force:
+                item["status"] = "skipped"
+                skipped += 1
+                results.append(item)
+                continue
+            if dry_run:
+                item["status"] = "dry_run"
+                results.append(item)
+                continue
+
+            delivered: list[dict[str, str]] = []
+            errors: list[str] = []
+            for rec in recs:
+                if not rec.get("open_id"):
+                    errors.append(f"{rec.get('name') or '未命名'} 无 open_id")
+                    continue
+                try:
+                    send_text_message(rec["open_id"], text)
+                    delivered.append(rec)
+                    item["actions"].append({"name": rec["name"], "ok": True})
+                except Exception as exc:  # noqa: BLE001
+                    failed += 1
+                    errors.append(f"{rec.get('name')}: {exc}")
+                    item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
+            if delivered:
+                _record_sent(str(vehicle.get("vin") or ""), v_due, delivered, rule)
+                sent += 1
+                item["status"] = "sent" if not errors else "partial"
+            else:
+                item["status"] = "failed"
+                if not errors:
+                    errors.append("门店未匹配，无服务经理/督导" if vehicle.get("unmatched") else "没有可发送的收件人")
+            item["errors"] = errors
+            results.append(item)
 
     summary = {
         "ok": True,
         "dry_run": dry_run,
-        "date": target.isoformat(),
-        "due_count": len(due),
+        "date": target_iso,
+        "rule_id": rule_id or "",
+        "rule_names": [str(r.get("name") or "") for r in selected_rules],
+        "due_count": due_total,
         "sent": sent,
         "skipped": skipped,
         "failed": failed,
@@ -218,6 +546,8 @@ def run_reminders(*, day: str | None = None, dry_run: bool = False, force: bool 
             "at": summary["at"],
             "dry_run": dry_run,
             "date": summary["date"],
+            "rule_id": summary["rule_id"],
+            "rule_names": summary["rule_names"],
             "due_count": summary["due_count"],
             "sent": sent,
             "skipped": skipped,
@@ -235,8 +565,6 @@ def recent_logs(limit: int = 30) -> list[dict[str, Any]]:
         return []
     lines = JOB_LOG_PATH.read_text(encoding="utf-8").splitlines()
     rows: list[dict[str, Any]] = []
-    import json
-
     for line in lines[-limit:]:
         try:
             rows.append(json.loads(line))

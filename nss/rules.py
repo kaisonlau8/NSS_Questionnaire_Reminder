@@ -1,0 +1,1224 @@
+"""自定义提醒规则引擎（纯函数，不碰网络与磁盘）。
+
+将原先写死的「全新M817 / 排除试驾车 / +89 天 / 09:00 / 固定正文」抽象为可配置的规则对象：
+- 支持基于任意已注册字段自定义条件与操作符（文本、枚举、日期、数值、布尔）；
+- 支持单层 AND/OR 以及多层条件组 `(A 且 B) 或 (C 且 D)`；
+- 按每条规则动态计算到期日（delivery_date + offset_days），改天数立即生效；
+- 兼容旧 config/settings.json（自动合成默认规则 default-nss-90d）。
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+import unicodedata
+import uuid
+from collections import Counter
+from datetime import date, datetime, timedelta
+from typing import Any
+
+DEFAULT_RULE_ID = "default-nss-90d"
+DEFAULT_RULE_NAME = "全新M817 · 90天NSS调研前日提醒"
+DEFAULT_RULE_DESC = "交付 89 天后，当天 09:00 提醒门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）"
+DEFAULT_MESSAGE_TEMPLATE = (
+    "VIN：{vin}\n"
+    "交付日期：{delivery_date}\n"
+    "车牌号：{plate}\n"
+    "车系：{series_name}\n"
+    "车型：{model}\n"
+    "交付门店：{store}\n"
+    "门店服务经理：{manager_name}\n"
+    "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+)
+
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+RULE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+CN_DATE_RE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
+PLACEHOLDER_RE = re.compile(r"\{([^{}\r\n]+)\}")
+DELIVERY_FIELD_PREFIX = "delivery:"
+_DATE_HEADER_HINT_RE = re.compile(r"(?:时间|日期|date|time)", re.IGNORECASE)
+_CODE_HEADER_HINT_RE = re.compile(r"(?:编码|代码|编号|序号|单号|订单号|vin|车牌|号|id)", re.IGNORECASE)
+
+CASE_INSENSITIVE_FIELDS = frozenset({"vin", "store_code", "delivery_store_code", "plate"})
+
+DATE_FIELD_DEFS: tuple[dict[str, str], ...] = (
+    {"value": "delivery_date", "label": "交付日期"},
+)
+VALID_DATE_FIELDS = frozenset(item["value"] for item in DATE_FIELD_DEFS)
+
+RECIPIENT_ROLE_DEFS: tuple[dict[str, str], ...] = (
+    {"value": "manager", "label": "门店服务经理"},
+    {"value": "supervisor", "label": "对应门店督导"},
+)
+VALID_RECIPIENT_ROLES = frozenset(item["value"] for item in RECIPIENT_ROLE_DEFS)
+
+OPERATOR_DEFS: tuple[dict[str, str], ...] = (
+    {"key": "in", "label": "属于", "value_kind": "list"},
+    {"key": "not_in", "label": "不属于", "value_kind": "list"},
+    {"key": "eq", "label": "等于", "value_kind": "scalar"},
+    {"key": "neq", "label": "不等于", "value_kind": "scalar"},
+    {"key": "contains", "label": "包含", "value_kind": "scalar"},
+    {"key": "not_contains", "label": "不包含", "value_kind": "scalar"},
+    {"key": "starts_with", "label": "开头是", "value_kind": "scalar"},
+    {"key": "gt", "label": "大于", "value_kind": "scalar"},
+    {"key": "gte", "label": "大于等于", "value_kind": "scalar"},
+    {"key": "lt", "label": "小于", "value_kind": "scalar"},
+    {"key": "lte", "label": "小于等于", "value_kind": "scalar"},
+    {"key": "between", "label": "介于区间", "value_kind": "range"},
+    {"key": "is_empty", "label": "为空", "value_kind": "none"},
+    {"key": "is_not_empty", "label": "非空", "value_kind": "none"},
+    {"key": "is_true", "label": "是", "value_kind": "none"},
+    {"key": "is_false", "label": "否", "value_kind": "none"},
+)
+OPERATORS_BY_KEY: dict[str, dict[str, str]] = {op["key"]: op for op in OPERATOR_DEFS}
+
+ENUM_OPS = ("in", "not_in", "eq", "neq", "contains", "not_contains", "starts_with", "is_empty", "is_not_empty")
+TEXT_OPS = ("contains", "not_contains", "eq", "neq", "in", "not_in", "starts_with", "is_empty", "is_not_empty")
+DATE_OPS = ("gte", "lte", "gt", "lt", "between", "eq", "neq", "is_empty", "is_not_empty")
+NUMBER_OPS = ("lte", "lt", "gte", "gt", "eq", "neq", "between", "is_empty", "is_not_empty")
+BOOL_OPS = ("is_false", "is_true")
+DELIVERY_NUMBER_OPS = ("eq", "neq", "gt", "gte", "lt", "lte", "between", "in", "not_in", "is_empty", "is_not_empty")
+DELIVERY_DATE_OPS = ("gte", "lte", "gt", "lt", "between", "eq", "neq", "contains", "is_empty", "is_not_empty")
+DELIVERY_ALL_OPS = frozenset(ENUM_OPS) | frozenset(DATE_OPS) | frozenset(NUMBER_OPS)
+
+FIELD_DEFS: tuple[dict[str, Any], ...] = (
+    {
+        "key": "series_name",
+        "label": "车系名称",
+        "group": "车辆档案",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "DMS 客户车辆关系中的车系名称，如 全新M817、M817、917",
+    },
+    {
+        "key": "data_type",
+        "label": "数据类型",
+        "group": "车辆档案",
+        "type": "enum",
+        "operators": ("not_in", "in", "eq", "neq", "contains", "not_contains", "is_empty", "is_not_empty"),
+        "description": "如 客户、质检、试驾车（空值会被 not_in / neq 放行）",
+    },
+    {
+        "key": "model",
+        "label": "车型名称",
+        "group": "车辆档案",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "DMS 车型名称",
+    },
+    {
+        "key": "aftersales_series",
+        "label": "售后车系",
+        "group": "车辆档案",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "DMS 售后车系字段",
+    },
+    {
+        "key": "delivery_date",
+        "label": "交付日期",
+        "group": "车辆档案",
+        "type": "date",
+        "operators": DATE_OPS,
+        "description": "车辆实际交付日期（YYYY-MM-DD）",
+    },
+    {
+        "key": "plate",
+        "label": "车牌号",
+        "group": "车辆档案",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "车辆牌照，支持前缀匹配（如 鄂A、京A）或为空/非空",
+    },
+    {
+        "key": "vin",
+        "label": "VIN",
+        "group": "车辆档案",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "车辆识别代号（忽略大小写）",
+    },
+    {
+        "key": "region",
+        "label": "所属大区",
+        "group": "门店与区域",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "按所属门店编码从 DMS reportdb 读取的大区",
+    },
+    {
+        "key": "store_code",
+        "label": "所属门店编码",
+        "group": "门店与区域",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "DMS 所属门店编码（忽略大小写）",
+    },
+    {
+        "key": "store",
+        "label": "所属门店名称",
+        "group": "门店与区域",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "DMS 所属门店名称",
+    },
+    {
+        "key": "delivery_store_code",
+        "label": "交付门店编码",
+        "group": "门店与区域",
+        "type": "enum",
+        "operators": ENUM_OPS,
+        "description": "DMS 交付门店编码（忽略大小写）",
+    },
+    {
+        "key": "delivery_store",
+        "label": "交付门店名称",
+        "group": "门店与区域",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "DMS 交付门店名称",
+    },
+    {
+        "key": "matched_store",
+        "label": "匹配门店名称",
+        "group": "门店与区域",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "飞书考核门店清单中匹配到的门店名称",
+    },
+    {
+        "key": "unmatched",
+        "label": "是否未匹配门店",
+        "group": "门店与区域",
+        "type": "boolean",
+        "operators": BOOL_OPS,
+        "description": "按所属门店编码在飞书清单中是否未找到门店",
+    },
+    {
+        "key": "survey_participation_label",
+        "label": "用户是否参与调研",
+        "group": "调研与评分",
+        "type": "enum",
+        "operators": ("eq", "neq", "in", "not_in"),
+        "fixed_options": ("参加", "未参加", "未同步"),
+        "description": "同步自飞书「NPS调研-90天」表的参与状态",
+    },
+    {
+        "key": "aftersales_nps_score",
+        "label": "售后 NPS 打分",
+        "group": "调研与评分",
+        "type": "number",
+        "operators": NUMBER_OPS,
+        "description": "第 12 题售后服务满意度（0~10 整数；未打分时为空，不会当成 0）",
+    },
+)
+FIELDS_BY_KEY: dict[str, dict[str, Any]] = {f["key"]: f for f in FIELD_DEFS}
+
+TEMPLATE_VARS: tuple[dict[str, str], ...] = (
+    {"key": "vin", "label": "VIN", "example": "LSVAA1234BC56789"},
+    {"key": "delivery_date", "label": "交付日期", "example": "2026-09-12"},
+    {"key": "due_date", "label": "提醒日期", "example": "2026-12-10"},
+    {"key": "plate", "label": "车牌号", "example": "鄂A88888"},
+    {"key": "series_name", "label": "车系", "example": "全新M817"},
+    {"key": "aftersales_series", "label": "售后车系", "example": "M817"},
+    {"key": "model", "label": "车型", "example": "全新M817 HERO"},
+    {"key": "data_type", "label": "数据类型", "example": "客户"},
+    {"key": "store", "label": "所属门店", "example": "猛士汽车武汉交付中心"},
+    {"key": "store_code", "label": "所属门店编码", "example": "S001"},
+    {"key": "delivery_store", "label": "交付门店", "example": "猛士汽车武汉交付中心"},
+    {"key": "matched_store", "label": "考核门店名称", "example": "武汉交付中心"},
+    {"key": "region", "label": "所属大区", "example": "华中区"},
+    {"key": "manager_name", "label": "门店服务经理", "example": "张三"},
+    {"key": "survey_participation_label", "label": "参与调研状态", "example": "参加"},
+    {"key": "aftersales_nps_score", "label": "售后 NPS 打分", "example": "9"},
+    {"key": "rule_name", "label": "规则名称", "example": DEFAULT_RULE_NAME},
+    {"key": "offset_days", "label": "偏移天数", "example": "89"},
+)
+VALID_TEMPLATE_VARS = frozenset(item["key"] for item in TEMPLATE_VARS)
+
+
+def is_delivery_field(field: str) -> bool:
+    return isinstance(field, str) and field.startswith(DELIVERY_FIELD_PREFIX) and len(field) > len(DELIVERY_FIELD_PREFIX)
+
+
+def delivery_field_name(field: str) -> str:
+    return field[len(DELIVERY_FIELD_PREFIX):].strip()
+
+
+def _field_label(field: str) -> str:
+    if field in FIELDS_BY_KEY:
+        return str(FIELDS_BY_KEY[field]["label"])
+    if is_delivery_field(field):
+        return f"交付明细·{delivery_field_name(field)}"
+    return field
+
+
+def normalize_text(value: Any) -> str:
+    return unicodedata.normalize("NFKC", str(value if value is not None else "")).strip()
+
+
+def _parse_iso_date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = normalize_text(value)
+    if not text:
+        return None
+    cn = CN_DATE_RE.search(text)
+    if cn:
+        try:
+            return date(int(cn.group(1)), int(cn.group(2)), int(cn.group(3)))
+        except ValueError:
+            return None
+    head = text.split()[0][:10]
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"):
+        try:
+            return datetime.strptime(head, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_number(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num if math.isfinite(num) else None
+    text = normalize_text(value)
+    if not text:
+        return None
+    try:
+        num = float(text)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _format_num(num: float) -> str:
+    return str(int(num)) if num.is_integer() else str(num)
+
+
+def build_default_rule(
+    *,
+    offset_days: int = 89,
+    remind_hour: int = 9,
+    remind_minute: int = 0,
+    series_names: list[str] | None = None,
+    excluded_data_types: list[str] | None = None,
+) -> dict[str, Any]:
+    """根据传统配置构建默认 NSS 90 天提醒规则。"""
+    s_names = [normalize_text(x) for x in (series_names if series_names is not None else ["全新M817"]) if normalize_text(x)]
+    e_types = [normalize_text(x) for x in (excluded_data_types if excluded_data_types is not None else ["试驾车"]) if normalize_text(x)]
+    conditions: list[dict[str, Any]] = []
+    if s_names:
+        conditions.append({"field": "series_name", "op": "in", "value": s_names})
+    if e_types:
+        conditions.append({"field": "data_type", "op": "not_in", "value": e_types})
+    hour = min(23, max(0, int(remind_hour)))
+    minute = min(59, max(0, int(remind_minute)))
+    hhmm = f"{hour:02d}:{minute:02d}"
+    if hhmm == "00:00":
+        hhmm = "09:00"
+    return {
+        "id": DEFAULT_RULE_ID,
+        "name": DEFAULT_RULE_NAME,
+        "description": DEFAULT_RULE_DESC,
+        "enabled": True,
+        "priority": 100,
+        "is_legacy_default": True,
+        "trigger": {
+            "date_field": "delivery_date",
+            "offset_days": max(0, int(offset_days)),
+            "time": hhmm,
+        },
+        "match_mode": "all",
+        "conditions": conditions,
+        "condition_groups": [],
+        "recipients": {
+            "roles": ["manager", "supervisor"],
+            "require_matched_store": True,
+        },
+        "message_template": DEFAULT_MESSAGE_TEMPLATE,
+    }
+
+
+def _normalize_condition_value(field_def: dict[str, Any], op: str, raw_value: Any) -> Any:
+    op_def = OPERATORS_BY_KEY[op]
+    kind = op_def["value_kind"]
+    ftype = field_def["type"]
+    label = field_def["label"]
+
+    if kind == "none":
+        return None
+
+    if kind == "list":
+        if isinstance(raw_value, str):
+            items = [x.strip() for x in re.split(r"[,，\n]+", raw_value) if x.strip()]
+        elif isinstance(raw_value, (list, tuple)):
+            items = [normalize_text(x) for x in raw_value if normalize_text(x)]
+        else:
+            items = []
+        # 去重保序
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for item in items:
+            key = item.upper() if field_def["key"] in CASE_INSENSITIVE_FIELDS else item
+            if key not in seen:
+                seen.add(key)
+                deduped.append(item)
+        if not deduped:
+            raise ValueError(f"条件「{label} {op_def['label']}」至少需要填写 1 个目标值")
+        return deduped
+
+    if kind == "range":
+        if not isinstance(raw_value, (list, tuple)) or len(raw_value) != 2:
+            raise ValueError(f"条件「{label} 介于区间」需要提供 [最小值, 最大值]")
+        lo_raw, hi_raw = raw_value[0], raw_value[1]
+        if ftype == "number":
+            lo = _parse_number(lo_raw)
+            hi = _parse_number(hi_raw)
+            if lo is None or hi is None:
+                raise ValueError(f"条件「{label} 介于区间」起止值必须是有效数字")
+            if lo > hi:
+                raise ValueError(f"条件「{label} 介于区间」最小值不能大于最大值")
+            return [int(lo) if lo.is_integer() else lo, int(hi) if hi.is_integer() else hi]
+        if ftype == "date":
+            lo_d = _parse_iso_date(lo_raw)
+            hi_d = _parse_iso_date(hi_raw)
+            if lo_d is None or hi_d is None:
+                raise ValueError(f"条件「{label} 介于区间」起止日期格式应为 YYYY-MM-DD")
+            if lo_d > hi_d:
+                raise ValueError(f"条件「{label} 介于区间」开始日期不能晚于结束日期")
+            return [lo_d.isoformat(), hi_d.isoformat()]
+        raise ValueError(f"字段「{label}」不支持区间操作符")
+
+    # scalar
+    if ftype == "number":
+        num = _parse_number(raw_value)
+        if num is None:
+            raise ValueError(f"条件「{label} {op_def['label']}」的值必须是数字")
+        return int(num) if num.is_integer() else num
+    if ftype == "date":
+        parsed = _parse_iso_date(raw_value)
+        if parsed is None:
+            raise ValueError(f"条件「{label} {op_def['label']}」的日期格式应为 YYYY-MM-DD")
+        return parsed.isoformat()
+    text = normalize_text(raw_value)
+    if not text:
+        raise ValueError(f"条件「{label} {op_def['label']}」的值不能为空")
+    return text
+
+
+def _normalize_dynamic_delivery_value(label: str, op: str, raw_value: Any) -> Any:
+    op_def = OPERATORS_BY_KEY[op]
+    kind = op_def["value_kind"]
+    if kind == "none":
+        return None
+    if kind == "list":
+        if isinstance(raw_value, str):
+            items = [x.strip() for x in re.split(r"[,，\n]+", raw_value) if x.strip()]
+        elif isinstance(raw_value, (list, tuple)):
+            items = [normalize_text(x) for x in raw_value if normalize_text(x)]
+        else:
+            items = []
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for item in items:
+            if item not in seen:
+                seen.add(item)
+                deduped.append(item)
+        if not deduped:
+            raise ValueError(f"条件「{label} {op_def['label']}」至少需要填写 1 个目标值")
+        return deduped
+    if kind == "range":
+        if not isinstance(raw_value, (list, tuple)) or len(raw_value) != 2:
+            raise ValueError(f"条件「{label} 介于区间」需要提供 [最小值, 最大值]")
+        lo_raw, hi_raw = raw_value[0], raw_value[1]
+        lo_d, hi_d = _parse_iso_date(lo_raw), _parse_iso_date(hi_raw)
+        if lo_d is not None and hi_d is not None:
+            if lo_d > hi_d:
+                raise ValueError(f"条件「{label} 介于区间」开始日期不能晚于结束日期")
+            return [lo_d.isoformat(), hi_d.isoformat()]
+        lo_n, hi_n = _parse_number(lo_raw), _parse_number(hi_raw)
+        if lo_n is not None and hi_n is not None:
+            if lo_n > hi_n:
+                raise ValueError(f"条件「{label} 介于区间」最小值不能大于最大值")
+            return [int(lo_n) if lo_n.is_integer() else lo_n, int(hi_n) if hi_n.is_integer() else hi_n]
+        raise ValueError(f"条件「{label} 介于区间」起止值必须同为有效数字或 YYYY-MM-DD 日期")
+    if op in ("gt", "gte", "lt", "lte"):
+        parsed_d = _parse_iso_date(raw_value)
+        if parsed_d is not None:
+            return parsed_d.isoformat()
+        parsed_n = _parse_number(raw_value)
+        if parsed_n is not None:
+            return int(parsed_n) if parsed_n.is_integer() else parsed_n
+        raise ValueError(f"条件「{label} {op_def['label']}」的值必须是有效数字或 YYYY-MM-DD 日期")
+    text = normalize_text(raw_value)
+    if not text:
+        raise ValueError(f"条件「{label} {op_def['label']}」的值不能为空")
+    return text
+
+
+def normalize_condition(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("条件项必须是对象")
+    field = str(raw.get("field") or "").strip()
+    op = str(raw.get("op") or "").strip()
+    if op not in OPERATORS_BY_KEY:
+        raise ValueError(f"不支持的操作符: {op or '(空)'}")
+    if is_delivery_field(field):
+        col = delivery_field_name(field)
+        if not col or len(col) > 100:
+            raise ValueError("车辆交付明细字段名无效（需 1~100 字符）")
+        canonical = f"{DELIVERY_FIELD_PREFIX}{col}"
+        if op not in DELIVERY_ALL_OPS:
+            raise ValueError(f"字段「{col}」不支持操作符「{OPERATORS_BY_KEY[op]['label']}」")
+        value = _normalize_dynamic_delivery_value(col, op, raw.get("value"))
+        return {"field": canonical, "op": op, "value": value}
+    if field not in FIELDS_BY_KEY:
+        raise ValueError(f"不支持的规则字段: {field or '(空)'}")
+    field_def = FIELDS_BY_KEY[field]
+    if op not in field_def["operators"]:
+        raise ValueError(f"字段「{field_def['label']}」不支持操作符「{OPERATORS_BY_KEY[op]['label']}」")
+    value = _normalize_condition_value(field_def, op, raw.get("value"))
+    return {"field": field, "op": op, "value": value}
+
+
+def generate_rule_id(name: str = "") -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", normalize_text(name).lower()).strip("-")[:24]
+    suffix = uuid.uuid4().hex[:6]
+    return f"{slug}-{suffix}" if slug else f"rule-{suffix}"
+
+
+def _is_valid_template_var(var_name: str) -> bool:
+    if var_name in VALID_TEMPLATE_VARS:
+        return True
+    if is_delivery_field(var_name):
+        col = delivery_field_name(var_name)
+        return bool(col) and len(col) <= 100
+    return False
+
+
+def validate_template(template: str) -> None:
+    if not template or not template.strip():
+        raise ValueError("消息模板不能为空")
+    unknown = sorted({m.group(1) for m in PLACEHOLDER_RE.finditer(template) if not _is_valid_template_var(m.group(1))})
+    if unknown:
+        raise ValueError("消息模板包含不支持的变量: " + "、".join("{" + k + "}" for k in unknown))
+
+
+def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, Any]:
+    """校验并归一化单条规则对象，非法配置直接抛出 ValueError。"""
+    if not isinstance(raw, dict):
+        raise ValueError("规则必须是配置对象")
+
+    name = normalize_text(raw.get("name"))
+    if not name:
+        raise ValueError("规则名称不能为空")
+    if len(name) > 80:
+        raise ValueError("规则名称不能超过 80 个字符")
+
+    rule_id = str(raw.get("id") or "").strip()
+    if not rule_id:
+        if allow_generate_id:
+            rule_id = generate_rule_id(name)
+        else:
+            raise ValueError("规则 id 不能为空")
+    if not RULE_ID_RE.fullmatch(rule_id):
+        raise ValueError("规则 id 仅支持字母、数字、短横线和下划线（最多 64 位）")
+
+    description = normalize_text(raw.get("description"))[:240]
+    enabled = bool(raw.get("enabled", True))
+    raw_priority = raw.get("priority", 100)
+    if isinstance(raw_priority, bool) or not isinstance(raw_priority, (int, str)) or not re.fullmatch(r"-?\d+", str(raw_priority).strip()):
+        raise ValueError("优先级必须是整数")
+    priority = max(0, min(9999, int(str(raw_priority).strip())))
+
+    raw_trigger = raw.get("trigger")
+    if not isinstance(raw_trigger, dict):
+        raise ValueError("trigger 必须是配置对象")
+    date_field = str(raw_trigger.get("date_field") or "delivery_date").strip()
+    if date_field not in VALID_DATE_FIELDS and not (is_delivery_field(date_field) and delivery_field_name(date_field)):
+        raise ValueError(f"不支持的触发基准日期字段: {date_field}")
+    raw_offset = raw_trigger.get("offset_days", 89)
+    if isinstance(raw_offset, bool) or not isinstance(raw_offset, (int, str)) or not re.fullmatch(r"\d+", str(raw_offset).strip()):
+        raise ValueError("偏移天数必须是 0~3650 的整数")
+    offset_days = int(str(raw_offset).strip())
+    if not 0 <= offset_days <= 3650:
+        raise ValueError("偏移天数必须是 0~3650 的整数")
+    trigger_time = str(raw_trigger.get("time") or "09:00").strip()
+    if not TIME_RE.fullmatch(trigger_time):
+        raise ValueError("触发时间格式应为 HH:MM（如 09:00）")
+    if trigger_time == "00:00":
+        raise ValueError("触发时间不能设为 00:00（该时段预留给每日多维表同步）")
+
+    match_mode = str(raw.get("match_mode") or "all").strip().lower()
+    if match_mode not in ("all", "any"):
+        raise ValueError("match_mode 必须是 all 或 any")
+
+    raw_groups = raw.get("condition_groups")
+    condition_groups: list[dict[str, Any]] = []
+    conditions: list[dict[str, Any]] = []
+    if isinstance(raw_groups, list) and raw_groups:
+        for group in raw_groups:
+            if not isinstance(group, dict):
+                raise ValueError("condition_groups 成员必须是对象")
+            g_mode = str(group.get("match_mode") or "all").strip().lower()
+            if g_mode not in ("all", "any"):
+                raise ValueError("条件组 match_mode 必须是 all 或 any")
+            g_conds = group.get("conditions")
+            if not isinstance(g_conds, list) or not g_conds:
+                raise ValueError("每个条件组至少需要 1 条条件")
+            condition_groups.append({
+                "match_mode": g_mode,
+                "conditions": [normalize_condition(c) for c in g_conds],
+            })
+        # 若只有 1 组且和顶层一致，可保留 groups 或兼容，保持明确结构
+    else:
+        raw_conditions = raw.get("conditions")
+        if raw_conditions is None:
+            raw_conditions = []
+        if not isinstance(raw_conditions, list):
+            raise ValueError("conditions 必须是列表")
+        conditions = [normalize_condition(c) for c in raw_conditions]
+
+    raw_recipients = raw.get("recipients")
+    if raw_recipients is None:
+        raw_recipients = {"roles": ["manager", "supervisor"], "require_matched_store": True}
+    if not isinstance(raw_recipients, dict):
+        raise ValueError("recipients 必须是配置对象")
+    raw_roles = raw_recipients.get("roles")
+    if not isinstance(raw_roles, list) or not raw_roles:
+        raise ValueError("请至少选择 1 个收件人角色")
+    roles: list[str] = []
+    for role in raw_roles:
+        r = str(role or "").strip()
+        if r not in VALID_RECIPIENT_ROLES:
+            raise ValueError(f"不支持的收件人角色: {r}")
+        if r not in roles:
+            roles.append(r)
+    require_matched_store = bool(raw_recipients.get("require_matched_store", True))
+
+    template = raw.get("message_template")
+    if template is None:
+        template = DEFAULT_MESSAGE_TEMPLATE
+    if not isinstance(template, str):
+        raise ValueError("message_template 必须是文本")
+    validate_template(template)
+
+    return {
+        "id": rule_id,
+        "name": name,
+        "description": description,
+        "enabled": enabled,
+        "priority": priority,
+        "is_legacy_default": bool(raw.get("is_legacy_default", rule_id == DEFAULT_RULE_ID)),
+        "trigger": {
+            "date_field": date_field,
+            "offset_days": offset_days,
+            "time": trigger_time,
+        },
+        "match_mode": match_mode,
+        "conditions": conditions,
+        "condition_groups": condition_groups,
+        "recipients": {
+            "roles": roles,
+            "require_matched_store": require_matched_store,
+        },
+        "message_template": template,
+    }
+
+
+def normalize_rules_list(raw_rules: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_rules, list):
+        raise ValueError("rules 必须是规则列表")
+    rules: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in raw_rules:
+        rule = normalize_rule(item, allow_generate_id=False)
+        if rule["id"] in seen_ids:
+            raise ValueError(f"存在重复的规则 id: {rule['id']}")
+        seen_ids.add(rule["id"])
+        rules.append(rule)
+    rules.sort(key=lambda r: (-int(r.get("priority") or 0), str(r.get("id") or "")))
+    return rules
+
+
+def effective_rules(settings: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """获取当前有效规则列表；若配置未含 rules，自动按旧字段合成默认规则。"""
+    cfg = settings if isinstance(settings, dict) else {}
+    if isinstance(cfg.get("rules"), list):
+        try:
+            return normalize_rules_list(cfg["rules"])
+        except ValueError:
+            pass
+    elig = cfg.get("eligibility") if isinstance(cfg.get("eligibility"), dict) else {}
+    return [
+        build_default_rule(
+            offset_days=int(cfg.get("offset_days") or 89),
+            remind_hour=int(cfg.get("remind_hour") if cfg.get("remind_hour") is not None else 9),
+            remind_minute=int(cfg.get("remind_minute") if cfg.get("remind_minute") is not None else 0),
+            series_names=elig.get("series_names"),
+            excluded_data_types=elig.get("excluded_data_types"),
+        )
+    ]
+
+
+def rule_due_date(vehicle: dict[str, Any], rule: dict[str, Any]) -> str:
+    """动态计算单台车在指定规则下的提醒到期日（YYYY-MM-DD）。"""
+    trigger = rule.get("trigger") or {}
+    date_field = str(trigger.get("date_field") or "delivery_date")
+    offset_days = int(trigger.get("offset_days", 89))
+    raw_date = _vehicle_field_value(vehicle, date_field)
+    parsed = _parse_iso_date(raw_date)
+    if parsed is not None:
+        return (parsed + timedelta(days=offset_days)).isoformat()
+    # 兼容极少数仅有 due_date 无 delivery_date 的历史/测试记录
+    if date_field == "delivery_date":
+        fallback = _parse_iso_date(vehicle.get("due_date"))
+        if fallback is not None:
+            return fallback.isoformat()
+    return ""
+
+
+def _vehicle_field_value(vehicle: dict[str, Any], field: str) -> Any:
+    if is_delivery_field(field):
+        col = delivery_field_name(field)
+        df = vehicle.get("delivery_fields")
+        return df.get(col, "") if isinstance(df, dict) else ""
+    if field == "series_name":
+        val = vehicle.get("series_name")
+        if val is None or normalize_text(val) == "":
+            val = vehicle.get("series")
+        return val
+    if field == "survey_participation_label":
+        return vehicle.get("survey_participation_label") or vehicle.get("用户是否参与调研") or "未同步"
+    if field == "aftersales_nps_score":
+        val = vehicle.get("aftersales_nps_score")
+        if val is None or val == "":
+            alt = vehicle.get("用户打分（售后 NPS）")
+            return None if (alt is None or alt == "") else alt
+        return val
+    return vehicle.get(field)
+
+
+def describe_condition(cond: dict[str, Any]) -> str:
+    field = cond["field"]
+    op = cond["op"]
+    val = cond.get("value")
+    f_label = _field_label(field)
+    op_label = OPERATORS_BY_KEY.get(op, {}).get("label", op)
+    kind = OPERATORS_BY_KEY.get(op, {}).get("value_kind", "scalar")
+    if kind == "none":
+        return f"{f_label} {op_label}"
+    if kind == "list":
+        vals = "、".join(str(v) for v in (val or []))
+        return f"{f_label} {op_label} [{vals}]"
+    if kind == "range":
+        pair = val if isinstance(val, (list, tuple)) and len(val) == 2 else ["", ""]
+        return f"{f_label} {op_label} {pair[0]} ~ {pair[1]}"
+    return f"{f_label} {op_label} {val}"
+
+
+def describe_rule_conditions(rule: dict[str, Any]) -> str:
+    groups = rule.get("condition_groups") or []
+    top_joiner = " 且 " if (rule.get("match_mode") or "all") == "all" else " 或 "
+    if groups:
+        parts = []
+        for g in groups:
+            g_joiner = " 且 " if (g.get("match_mode") or "all") == "all" else " 或 "
+            inner = g_joiner.join(describe_condition(c) for c in g.get("conditions") or [])
+            parts.append(f"({inner})" if len(groups) > 1 else inner)
+        return top_joiner.join(parts)
+    conds = rule.get("conditions") or []
+    if not conds:
+        return "无附加字段限制（到期即提醒）"
+    return top_joiner.join(describe_condition(c) for c in conds)
+
+
+def _format_failure_reason(cond: dict[str, Any], actual: Any) -> str:
+    field = cond["field"]
+    op = cond["op"]
+    val = cond.get("value")
+    # 保持传统车系/数据类型提示简洁易懂，兼容既有统计口径
+    if field == "series_name" and op in ("in", "eq"):
+        targets = val if isinstance(val, list) else [val]
+        if len(targets) == 1:
+            return f"车系非{targets[0]}"
+        return f"车系非{'/'.join(str(x) for x in targets)}"
+    if field == "data_type" and op in ("not_in", "neq"):
+        actual_text = normalize_text(actual)
+        if actual_text:
+            return actual_text
+    f_label = _field_label(field)
+    op_label = OPERATORS_BY_KEY.get(op, {}).get("label", op)
+    kind = OPERATORS_BY_KEY.get(op, {}).get("value_kind", "scalar")
+    if kind == "none":
+        return f"{f_label}不满足「{op_label}」"
+    if kind == "list":
+        vals = "、".join(str(v) for v in (val or []))
+        return f"{f_label}不满足「{op_label} {vals}」"
+    if kind == "range":
+        pair = val if isinstance(val, (list, tuple)) and len(val) == 2 else ["", ""]
+        return f"{f_label}不满足「{pair[0]}~{pair[1]}」"
+    return f"{f_label}不满足「{op_label} {val}」"
+
+
+def _evaluate_dynamic_delivery_condition(
+    field: str,
+    op: str,
+    expected: Any,
+    raw_actual: Any,
+) -> tuple[bool, Any]:
+    col = delivery_field_name(field)
+    text = normalize_text(raw_actual)
+    ci = bool(_CODE_HEADER_HINT_RE.search(col))
+    if op == "is_empty":
+        return text == "", text
+    if op == "is_not_empty":
+        return text != "", text
+    if op == "between":
+        lo_d, hi_d = _parse_iso_date(expected[0]), _parse_iso_date(expected[1])
+        if lo_d is not None and hi_d is not None:
+            dt = _parse_iso_date(raw_actual)
+            return (dt is not None and lo_d <= dt <= hi_d), (dt.isoformat() if dt else text)
+        lo_n, hi_n = _parse_number(expected[0]), _parse_number(expected[1])
+        if lo_n is not None and hi_n is not None:
+            num = _parse_number(raw_actual)
+            return (num is not None and lo_n <= num <= hi_n), ("" if num is None else _format_num(num))
+        return False, text
+    if op in ("gt", "gte", "lt", "lte"):
+        target_d = _parse_iso_date(expected)
+        if target_d is not None:
+            dt = _parse_iso_date(raw_actual)
+            if dt is None:
+                return False, text
+            passed = (
+                (dt > target_d) if op == "gt" else
+                (dt >= target_d) if op == "gte" else
+                (dt < target_d) if op == "lt" else
+                (dt <= target_d)
+            )
+            return passed, dt.isoformat()
+        target_n = _parse_number(expected)
+        if target_n is not None:
+            num = _parse_number(raw_actual)
+            if num is None:
+                return False, text
+            passed = (
+                (num > target_n) if op == "gt" else
+                (num >= target_n) if op == "gte" else
+                (num < target_n) if op == "lt" else
+                (num <= target_n)
+            )
+            return passed, _format_num(num)
+        return False, text
+    if op == "in":
+        targets = [(normalize_text(v).upper() if ci else normalize_text(v)) for v in (expected or [])]
+        cmp_actual = text.upper() if ci else text
+        return (cmp_actual in targets), text
+    if op == "not_in":
+        targets = [(normalize_text(v).upper() if ci else normalize_text(v)) for v in (expected or [])]
+        cmp_actual = text.upper() if ci else text
+        return (cmp_actual == "" or cmp_actual not in targets), text
+    target = normalize_text(expected)
+    if op in ("eq", "neq") and DATE_RE.fullmatch(target):
+        dt = _parse_iso_date(raw_actual)
+        if dt is not None:
+            same = dt.isoformat() == target
+            return (same if op == "eq" else not same), dt.isoformat()
+    cmp_actual = text.upper() if ci else text
+    cmp_target = target.upper() if ci else target
+    if op == "eq":
+        return cmp_actual == cmp_target, text
+    if op == "neq":
+        return cmp_actual != cmp_target, text
+    if op == "contains":
+        return cmp_target in cmp_actual, text
+    if op == "not_contains":
+        return cmp_target not in cmp_actual, text
+    if op == "starts_with":
+        return cmp_actual.startswith(cmp_target), text
+    return False, text
+
+
+def evaluate_condition(vehicle: dict[str, Any], cond: dict[str, Any]) -> dict[str, Any]:
+    field = cond["field"]
+    op = cond["op"]
+    expected = cond.get("value")
+    raw_actual = _vehicle_field_value(vehicle, field)
+
+    if is_delivery_field(field):
+        passed, actual_display = _evaluate_dynamic_delivery_condition(field, op, expected, raw_actual)
+        reason = "" if passed else _format_failure_reason(cond, raw_actual)
+        return {
+            "field": field,
+            "label": _field_label(field),
+            "op": op,
+            "op_label": OPERATORS_BY_KEY[op]["label"],
+            "expected": expected,
+            "actual": actual_display,
+            "passed": passed,
+            "reason": reason,
+        }
+
+    field_def = FIELDS_BY_KEY[field]
+    ftype = field_def["type"]
+    ci = field in CASE_INSENSITIVE_FIELDS
+
+    passed = False
+    actual_display: Any = raw_actual
+
+    if ftype == "boolean":
+        flag = bool(raw_actual)
+        actual_display = "是" if flag else "否"
+        passed = flag if op == "is_true" else (not flag)
+    elif ftype == "number":
+        num = _parse_number(raw_actual)
+        actual_display = "" if num is None else _format_num(num)
+        if op == "is_empty":
+            passed = num is None
+        elif op == "is_not_empty":
+            passed = num is not None
+        elif num is None:
+            passed = False
+        elif op == "between":
+            lo = _parse_number(expected[0])
+            hi = _parse_number(expected[1])
+            passed = lo is not None and hi is not None and lo <= num <= hi
+        else:
+            target = _parse_number(expected)
+            if target is None:
+                passed = False
+            elif op == "eq":
+                passed = num == target
+            elif op == "neq":
+                passed = num != target
+            elif op == "gt":
+                passed = num > target
+            elif op == "gte":
+                passed = num >= target
+            elif op == "lt":
+                passed = num < target
+            elif op == "lte":
+                passed = num <= target
+    elif ftype == "date":
+        dt = _parse_iso_date(raw_actual)
+        actual_display = dt.isoformat() if dt is not None else ""
+        if op == "is_empty":
+            passed = dt is None
+        elif op == "is_not_empty":
+            passed = dt is not None
+        elif dt is None:
+            passed = False
+        elif op == "between":
+            lo_d = _parse_iso_date(expected[0])
+            hi_d = _parse_iso_date(expected[1])
+            passed = lo_d is not None and hi_d is not None and lo_d <= dt <= hi_d
+        else:
+            target_d = _parse_iso_date(expected)
+            if target_d is None:
+                passed = False
+            elif op == "eq":
+                passed = dt == target_d
+            elif op == "neq":
+                passed = dt != target_d
+            elif op == "gt":
+                passed = dt > target_d
+            elif op == "gte":
+                passed = dt >= target_d
+            elif op == "lt":
+                passed = dt < target_d
+            elif op == "lte":
+                passed = dt <= target_d
+    else:
+        # text / enum
+        text = normalize_text(raw_actual)
+        actual_display = text
+        cmp_actual = text.upper() if ci else text
+        if op == "is_empty":
+            passed = text == ""
+        elif op == "is_not_empty":
+            passed = text != ""
+        elif op == "in":
+            targets = [(normalize_text(v).upper() if ci else normalize_text(v)) for v in (expected or [])]
+            passed = cmp_actual in targets
+        elif op == "not_in":
+            targets = [(normalize_text(v).upper() if ci else normalize_text(v)) for v in (expected or [])]
+            passed = (cmp_actual == "") or (cmp_actual not in targets)
+        else:
+            target = normalize_text(expected)
+            cmp_target = target.upper() if ci else target
+            if op == "eq":
+                passed = cmp_actual == cmp_target
+            elif op == "neq":
+                passed = cmp_actual != cmp_target
+            elif op == "contains":
+                passed = cmp_target in cmp_actual
+            elif op == "not_contains":
+                passed = cmp_target not in cmp_actual
+            elif op == "starts_with":
+                passed = cmp_actual.startswith(cmp_target)
+
+    reason = "" if passed else _format_failure_reason(cond, raw_actual)
+    return {
+        "field": field,
+        "label": field_def["label"],
+        "op": op,
+        "op_label": OPERATORS_BY_KEY[op]["label"],
+        "expected": expected,
+        "actual": actual_display,
+        "passed": passed,
+        "reason": reason,
+    }
+
+
+def evaluate_rule_conditions(vehicle: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any]:
+    """评估单台车是否满足规则的字段条件（不含日期判定）。"""
+    groups = rule.get("condition_groups") or []
+    top_mode = str(rule.get("match_mode") or "all").lower()
+
+    if groups:
+        all_details: list[dict[str, Any]] = []
+        group_results: list[tuple[bool, list[dict[str, Any]]]] = []
+        for group in groups:
+            g_mode = str(group.get("match_mode") or "all").lower()
+            details = [evaluate_condition(vehicle, c) for c in group.get("conditions") or []]
+            all_details.extend(details)
+            g_ok = all(d["passed"] for d in details) if g_mode == "all" else any(d["passed"] for d in details)
+            group_results.append((g_ok, details))
+        matched = all(ok for ok, _ in group_results) if top_mode == "all" else any(ok for ok, _ in group_results)
+        failed = [d for ok, details in group_results if not ok for d in details if not d["passed"]]
+    else:
+        conds = rule.get("conditions") or []
+        if not conds:
+            return {"matched": True, "reason": None, "failed_conditions": [], "condition_results": []}
+        all_details = [evaluate_condition(vehicle, c) for c in conds]
+        matched = all(d["passed"] for d in all_details) if top_mode == "all" else any(d["passed"] for d in all_details)
+        failed = [] if matched else [d for d in all_details if not d["passed"]]
+
+    if matched:
+        return {"matched": True, "reason": None, "failed_conditions": [], "condition_results": all_details}
+
+    if top_mode == "any" and not groups and len(failed) > 1:
+        primary_reason = "未满足任一条件：" + " / ".join(d["reason"] for d in failed[:2])
+    else:
+        primary_reason = failed[0]["reason"] if failed else "未满足规则条件"
+    return {
+        "matched": False,
+        "reason": primary_reason,
+        "failed_conditions": failed,
+        "condition_results": all_details,
+    }
+
+
+def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:
+    """用车辆字段安全渲染规则消息模板。"""
+    template = str(rule.get("message_template") or DEFAULT_MESSAGE_TEMPLATE)
+    resolved_due = due_date or rule_due_date(vehicle, rule) or str(vehicle.get("due_date") or "")
+    nps_raw = _vehicle_field_value(vehicle, "aftersales_nps_score")
+    nps_str = "" if (nps_raw is None or nps_raw == "") else str(nps_raw)
+    context: dict[str, str] = {
+        "vin": str(vehicle.get("vin") or ""),
+        "delivery_date": str(vehicle.get("delivery_date") or ""),
+        "due_date": resolved_due,
+        "plate": str(vehicle.get("plate") or ""),
+        "series_name": str(vehicle.get("series_name") or vehicle.get("series") or ""),
+        "aftersales_series": str(vehicle.get("aftersales_series") or ""),
+        "model": str(vehicle.get("model") or ""),
+        "data_type": str(vehicle.get("data_type") or ""),
+        "store": str(vehicle.get("store") or ""),
+        "store_code": str(vehicle.get("store_code") or ""),
+        "delivery_store": str(vehicle.get("delivery_store") or ""),
+        "matched_store": str(vehicle.get("matched_store") or ""),
+        "region": str(vehicle.get("region") or ""),
+        "manager_name": str(vehicle.get("manager_name") or ""),
+        "survey_participation_label": str(_vehicle_field_value(vehicle, "survey_participation_label") or ""),
+        "aftersales_nps_score": nps_str,
+        "rule_name": str(rule.get("name") or ""),
+        "offset_days": str((rule.get("trigger") or {}).get("offset_days", "")),
+    }
+    def _replace_var(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key in context:
+            return context[key]
+        if is_delivery_field(key):
+            return str(_vehicle_field_value(vehicle, key) or "")
+        return match.group(0)
+
+    return PLACEHOLDER_RE.sub(_replace_var, template)
+
+
+def _infer_delivery_field_type(col: str, values: list[str]) -> str:
+    """根据表头与样本值自动推断车辆交付明细列的类型（date / number / enum）。"""
+    non_empty = [v for v in values if v]
+    if not non_empty:
+        return "date" if _DATE_HEADER_HINT_RE.search(col) else "enum"
+    sample = non_empty[:200]
+    date_hits = sum(1 for v in sample if _parse_iso_date(v) is not None)
+    if _DATE_HEADER_HINT_RE.search(col) and date_hits / len(sample) >= 0.6:
+        return "date"
+    if date_hits / len(sample) >= 0.9:
+        return "date"
+    if not _CODE_HEADER_HINT_RE.search(col):
+        num_hits = sum(1 for v in sample if _parse_number(v) is not None)
+        if num_hits / len(sample) >= 0.85:
+            return "number"
+    return "enum"
+
+
+def build_rules_schema(
+    enriched_vehicles: list[dict[str, Any]],
+    stores: list[dict[str, Any]] | None = None,
+    delivery_headers: list[str] | None = None,
+) -> dict[str, Any]:
+    """生成规则构建器元数据，聚合内置字段与「车辆交付明细」全部列的真实候选值。"""
+    facet_fields = (
+        "series_name",
+        "data_type",
+        "model",
+        "aftersales_series",
+        "region",
+        "store_code",
+        "delivery_store_code",
+        "survey_participation_label",
+    )
+    counters: dict[str, Counter[str]] = {k: Counter() for k in facet_fields}
+    store_names_by_code: dict[str, str] = {}
+
+    for store in stores or []:
+        code = normalize_text(store.get("code")).upper()
+        name = normalize_text(store.get("name"))
+        if code and name:
+            store_names_by_code[code] = name
+        region = normalize_text(store.get("region"))
+        if region:
+            counters["region"][region] += 0
+
+    ordered_delivery_cols: list[str] = []
+    seen_delivery_cols: set[str] = set()
+    for h in delivery_headers or []:
+        name = normalize_text(h)
+        if name and name not in seen_delivery_cols:
+            seen_delivery_cols.add(name)
+            ordered_delivery_cols.append(name)
+
+    delivery_counters: dict[str, Counter[str]] = {}
+    delivery_samples: dict[str, list[str]] = {}
+
+    for vehicle in enriched_vehicles:
+        for key in facet_fields:
+            raw = _vehicle_field_value(vehicle, key)
+            val = normalize_text(raw)
+            if not val:
+                continue
+            if key in CASE_INSENSITIVE_FIELDS:
+                val = val.upper()
+            counters[key][val] += 1
+        code = normalize_text(vehicle.get("store_code")).upper()
+        name = normalize_text(vehicle.get("matched_store") or vehicle.get("store"))
+        if code and name and code not in store_names_by_code:
+            store_names_by_code[code] = name
+
+        df = vehicle.get("delivery_fields")
+        if isinstance(df, dict):
+            for col_raw, val_raw in df.items():
+                col = normalize_text(col_raw)
+                if not col:
+                    continue
+                if col not in seen_delivery_cols:
+                    seen_delivery_cols.add(col)
+                    ordered_delivery_cols.append(col)
+                val = normalize_text(val_raw)
+                if val:
+                    delivery_counters.setdefault(col, Counter())[val] += 1
+                    bucket = delivery_samples.setdefault(col, [])
+                    if len(bucket) < 200:
+                        bucket.append(val)
+
+    fields_out: list[dict[str, Any]] = []
+    for fdef in FIELD_DEFS:
+        item = copy.deepcopy(fdef)
+        item["operators"] = list(fdef["operators"])
+        options: list[dict[str, Any]] = []
+        if "fixed_options" in fdef:
+            for val in fdef["fixed_options"]:
+                options.append({"value": val, "label": val, "count": counters.get(fdef["key"], Counter()).get(val, 0)})
+            item.pop("fixed_options", None)
+        elif fdef["key"] in counters:
+            for val, count in counters[fdef["key"]].most_common(200):
+                if fdef["key"] in ("store_code", "delivery_store_code") and val in store_names_by_code:
+                    lbl = f"{val} · {store_names_by_code[val]}"
+                else:
+                    lbl = val
+                options.append({"value": val, "label": lbl, "count": count})
+        item["options"] = options
+        fields_out.append(item)
+
+    date_fields_out = [dict(d) for d in DATE_FIELD_DEFS]
+    template_vars_out = [dict(v) for v in TEMPLATE_VARS]
+
+    for col in ordered_delivery_cols:
+        col_counter = delivery_counters.get(col) or Counter()
+        inferred = _infer_delivery_field_type(col, delivery_samples.get(col) or [])
+        if inferred == "date":
+            ops = list(DELIVERY_DATE_OPS)
+            if col != "交付时间":
+                date_fields_out.append({"value": f"{DELIVERY_FIELD_PREFIX}{col}", "label": f"交付明细 · {col}"})
+            # 日期列候选值归一化为 YYYY-MM-DD，确保一键填入 <input type="date"> 可直接生效
+            day_counter: Counter[str] = Counter()
+            for raw_val, cnt in col_counter.items():
+                parsed_d = _parse_iso_date(raw_val)
+                key_d = parsed_d.isoformat() if parsed_d is not None else raw_val
+                day_counter[key_d] += cnt
+            options = [
+                {"value": val, "label": val, "count": count}
+                for val, count in sorted(day_counter.items(), key=lambda kv: (-kv[1], kv[0]))[:60]
+            ]
+            distinct_cnt = len(day_counter)
+        elif inferred == "number":
+            ops = list(DELIVERY_NUMBER_OPS)
+            options = [
+                {"value": val, "label": val, "count": count}
+                for val, count in col_counter.most_common(100)
+            ]
+            distinct_cnt = len(col_counter)
+        else:
+            ops = list(ENUM_OPS)
+            options = [
+                {"value": val, "label": val, "count": count}
+                for val, count in col_counter.most_common(100)
+            ]
+            distinct_cnt = len(col_counter)
+        fields_out.append({
+            "key": f"{DELIVERY_FIELD_PREFIX}{col}",
+            "label": col,
+            "group": "车辆交付明细",
+            "type": inferred,
+            "dynamic": True,
+            "operators": ops,
+            "options": options,
+            "distinct_count": distinct_cnt,
+            "description": f"来自「车辆交付明细」Excel 原列「{col}」" + (f"（共 {distinct_cnt} 个候选值）" if distinct_cnt else "（当前档案暂无非空值）"),
+        })
+        example_val = options[0]["value"] if options else ""
+        template_vars_out.append({
+            "key": f"{DELIVERY_FIELD_PREFIX}{col}",
+            "label": f"交付明细·{col}",
+            "example": example_val,
+            "dynamic": True,
+        })
+
+    return {
+        "fields": fields_out,
+        "delivery_headers": ordered_delivery_cols,
+        "operators": [dict(op) for op in OPERATOR_DEFS],
+        "recipient_roles": [dict(r) for r in RECIPIENT_ROLE_DEFS],
+        "template_vars": template_vars_out,
+        "date_fields": date_fields_out,
+        "default_template": DEFAULT_MESSAGE_TEMPLATE,
+    }

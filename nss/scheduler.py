@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from nss.bitable import sync_all
 from nss.reminder import run_reminders
+from nss.rules import effective_rules
 from nss.settings import load_settings, save_settings, validate_weekly_report_schedule
 from nss.survey_participation import sync_survey_participation
 from nss.time_utils import beijing_now, beijing_strftime, ensure_beijing_tz
@@ -30,6 +31,16 @@ _state: dict[str, Any] = {
 
 def scheduler_status() -> dict[str, Any]:
     settings = load_settings()
+    active_rules = [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "time": r["trigger"]["time"],
+            "offset_days": r["trigger"]["offset_days"],
+        }
+        for r in effective_rules(settings)
+        if r.get("enabled", True)
+    ]
     return {
         "running": bool(_state["running"]),
         "last_sync": _state.get("last_sync") or "",
@@ -39,6 +50,7 @@ def scheduler_status() -> dict[str, Any]:
         "last_error": _state.get("last_error") or "",
         "enabled": bool(settings.get("scheduler_enabled")),
         "weekly_report_enabled": settings["weekly_report"]["enabled"],
+        "active_rules": active_rules,
     }
 
 
@@ -89,9 +101,25 @@ def _run_weekly_if_due(now: datetime, settings: dict[str, Any], fired: dict[str,
     _safe_call("weekly-report", run)
 
 
+def _run_rules_if_due(now: datetime, settings: dict[str, Any], fired_rules: dict[str, str]) -> None:
+    hm = now.strftime("%H:%M")
+    stamp = f"{now.date().isoformat()} {hm}"
+    for rule in effective_rules(settings):
+        if not rule.get("enabled", True):
+            continue
+        rid = str(rule.get("id") or "")
+        trigger_hm = str((rule.get("trigger") or {}).get("time") or "09:00")
+        if hm != trigger_hm or fired_rules.get(rid) == stamp:
+            continue
+        fired_rules[rid] = stamp
+        _safe_call(f"send:{rid}", lambda target_id=rid: run_reminders(dry_run=False, rule_id=target_id))
+        _state["last_send"] = beijing_strftime("%Y-%m-%d %H:%M:%S")
+
+
 def _loop() -> None:
-    fired = {"00:00": False, "remind": False}
-    print("[nss-scheduler] 已启动：00:00 同步门店与参与调研 · 09:00 提醒 · 周报按配置（默认关闭）")
+    fired: dict[str, Any] = {"00:00": False}
+    fired_rules: dict[str, str] = {}
+    print("[nss-scheduler] 已启动：00:00 同步门店与参与调研 · 按规则定时提醒 · 周报按配置（默认关闭）")
     while not _state["stop"]:
         now = beijing_now()
         hm = now.strftime("%H:%M")
@@ -101,18 +129,12 @@ def _loop() -> None:
             _state["last_error"] = f"settings: {exc}"
             time.sleep(1)
             continue
-        remind_hm = f"{int(settings['remind_hour']):02d}:{int(settings['remind_minute']):02d}"
         if hm == "00:00" and not fired["00:00"]:
             fired["00:00"] = True
             _safe_call("sync", _run_daily_sync)
         elif hm != "00:00":
             fired["00:00"] = False
-        if hm == remind_hm and not fired["remind"]:
-            fired["remind"] = True
-            _safe_call("send", lambda: run_reminders(dry_run=False))
-            _state["last_send"] = beijing_strftime("%Y-%m-%d %H:%M:%S")
-        elif hm != remind_hm:
-            fired["remind"] = False
+        _run_rules_if_due(now, settings, fired_rules)
         _run_weekly_if_due(now, settings, fired)
         time.sleep(1)
     _state["running"] = False

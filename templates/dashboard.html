@@ -11,18 +11,179 @@
   <meta name="theme-color" content="#ffffff">
   <style>{{ ds_css()|safe }}</style>
   <style>
-    /* ---- NSS 站点专属微调（通用样式在 design-system/antd-lite.css） ---- */
-    .ant-header .in { max-width: 1080px; }
-    .container { max-width: 1080px; }
-    .nss-meta { margin-left: auto; font-size: var(--ant-font-size-table); color: var(--ant-color-text-tertiary); white-space: nowrap; }
-    /* 顶栏说明文字与统一汉堡同一断点（<=860px）隐藏 */
-    @media (max-width: 860px) { .nss-meta { display: none; } }
-    /* ---- Spin 结构兜底：嵌套加载容器内的 .ant-spin 仅在 spinning 时显示（防常显） ---- */
+    /* ---- NSS 站点专属样式（BoardUI Token 体系） ---- */
+    .ant-header .in { max-width: 1180px; gap: 16px; align-items: center; }
+    .container { max-width: 1180px; }
+    .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
+    .ant-menu { display: flex; align-items: center; }
+    .ant-menu-item > a { display: inline-flex; align-items: center; gap: 5px; line-height: 1.25; }
+    .nss-meta { margin-left: auto; font-size: var(--ant-font-size-sm); color: var(--ant-color-text-tertiary); white-space: nowrap; line-height: 1; }
+    @media (max-width: 980px) { .nss-meta { display: none; } }
+    .rule-badge-clip { display: inline-block; max-width: 155px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+
+    /* 全局按钮 / 标签 / 表格单元格垂直居中对齐 */
+    .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; vertical-align: middle; }
+    .ant-btn .ai, .rule-meta-pill .ai, .ds-close .ai { display: block; flex: 0 0 auto; }
+    .ant-tag { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; line-height: 1.35; }
+    .ant-tag.rule-badge-clip { display: inline-block; max-width: 155px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; }
+    .ant-page-header { align-items: center; }
+    .ant-page-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ant-card-head { align-items: center; }
+    .ant-card-extra { display: flex; align-items: center; gap: 8px; }
+    .ant-segmented { display: inline-flex; align-items: center; }
+    .ant-segmented .ant-segmented-item { display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; }
+    .ds-close { display: inline-flex; align-items: center; justify-content: center; }
+
+    /* 顶栏导航徽标 */
+    .nav-pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 6px; margin-left: 2px;
+      border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1;
+      background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary);
+    }
+    .nav-pill-warn { background: var(--ant-color-warning-bg, #fff7e6); color: var(--ant-color-warning, #d46b08); }
+    .nav-pill[hidden] { display: none !important; }
+
+    /* Spin 结构兜底：嵌套加载容器内的 .ant-spin 仅在 spinning 时显示 */
     .ant-spin-nested-loading .ant-spin:not(.ant-spin-spinning) { display: none; }
-    /* ---- 双文件导入（ant-upload-drag 风格，蓝/白） ---- */
+
+    /* 分区显隐 */
+    .tab-panel[hidden] { display: none !important; }
+
+    /* KPI 卡片统一基线与垂直居中 */
+    .nss-kpi-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .nss-kpi-grid .stat {
+      margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: border-color var(--ds-motion-fast), transform var(--ds-motion-fast);
+    }
+    .nss-kpi-grid .stat .num { min-height: 36px; display: flex; align-items: center; justify-content: center; line-height: 1.15; }
+    .nss-kpi-grid .stat .label { margin-top: 4px; line-height: 1.3; }
+    .nss-kpi-grid .stat.is-clickable { cursor: pointer; }
+    @media (hover: hover) {
+      .nss-kpi-grid .stat.is-clickable:hover { border-color: var(--color-accent-400); }
+    }
+    .nss-kpi-grid .stat.is-clickable:active { transform: scale(.98); }
+    .nss-kpi-grid .stat-accent .num { color: var(--ant-primary); }
+    @media (max-width: 960px) { .nss-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .nss-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    /* 状态条（绿点与首行文字严格对齐，不单独折行） */
+    .status-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .status-strip-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 360px; }
+    .status-line-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: nowrap; font-size: var(--ant-font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
+    .status-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--color-foreground-icon-secondary); }
+    .status-dot.is-on { background: var(--ant-color-success, #22a06b); box-shadow: 0 0 0 3px rgba(34,160,107,.16); }
+
+    /* 规则卡片列表 */
+    .rules-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .rules-list { display: flex; flex-direction: column; gap: 14px; }
+    .rule-card {
+      border: 1px solid var(--color-separator-border);
+      border-radius: var(--radius-2xl);
+      background: var(--color-background-primary-default);
+      padding: 16px 18px;
+      position: relative;
+      transition: border-color var(--ds-motion-fast), box-shadow var(--ds-motion-fast);
+    }
+    .rule-card.is-enabled { border-left: 3px solid var(--ant-primary); }
+    .rule-card.is-disabled { background: var(--color-background-secondary-default); opacity: .88; }
+    .rule-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .rule-card-title-wrap { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1 1 280px; }
+    .rule-card-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+    .rule-card-title { font-size: 16px; font-weight: 600; color: var(--color-text-primary); line-height: 1.35; margin: 0; }
+    .rule-card-desc { font-size: var(--ant-font-size-sm); color: var(--color-text-secondary); margin: 4px 0 0; line-height: 1.45; }
+    .rule-meta-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+    .rule-meta-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; line-height: 1;
+      background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border);
+      color: var(--color-text-primary);
+    }
+    .rule-cond-box {
+      margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-xl);
+      background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border);
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    }
+    .rule-logic-tag {
+      display: inline-flex; align-items: center; height: 24px;
+      font-size: 11px; font-weight: 600; padding: 0 8px; border-radius: 6px; line-height: 1;
+      background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary);
+    }
+    .cond-chip {
+      display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+      min-height: 24px; padding: 2px 9px; border-radius: 8px; font-size: 12px; line-height: 1.35;
+      background: var(--color-background-primary-default);
+      border: 1px solid var(--color-border-button-default);
+    }
+    .cond-chip .cf { font-weight: 600; color: var(--color-text-primary); }
+    .cond-chip .co { color: var(--ant-primary); }
+    .cond-chip .cv { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+    .cond-group-pill {
+      display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      padding: 4px 8px; border-radius: 10px;
+      border: 1px dashed var(--color-border-button-hover);
+      background: rgba(51, 146, 255, 0.04);
+    }
+    .rule-card-foot {
+      margin-top: 14px; padding-top: 12px;
+      border-top: 1px solid var(--color-separator-border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .rule-stats { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--color-text-secondary); }
+    .rule-stats strong { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+    .rule-stats .stat-ok strong { color: var(--ant-primary); }
+    .rule-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    /* BoardUI Switch 开关（去掉硬编码 margin-top，由容器垂直居中控制） */
+    .rule-switch {
+      position: relative; width: 40px; height: 22px; flex: 0 0 auto;
+      border-radius: 999px; border: 0; padding: 0; cursor: pointer;
+      background: var(--color-border-button-hover, #cbd5e1);
+      transition: background var(--ds-motion-fast);
+    }
+    .rule-card-title-wrap > .rule-switch { margin-top: 1px; }
+    .rule-switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 18px; height: 18px; border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,.18);
+      transition: transform var(--ds-motion-fast) var(--ds-motion-ease);
+    }
+    .rule-switch[aria-checked="true"] { background: var(--ant-primary); }
+    .rule-switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .rule-switch:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* 到期表筛选区 */
+    .due-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .due-toolbar .ant-select { min-width: 190px; max-width: 280px; }
+    .due-toolbar .ant-input, .due-toolbar .ant-select, .due-toolbar .ant-btn { height: 36px; box-sizing: border-box; }
+    .due-status-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .status-chip {
+      border: 1px solid var(--color-border-button-default);
+      background: var(--color-background-primary-default);
+      color: var(--color-text-secondary);
+      border-radius: 999px; height: 30px; padding: 0 11px; font-size: 12px; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: background var(--ds-motion-fast), border-color var(--ds-motion-fast), color var(--ds-motion-fast);
+    }
+    .status-chip.is-active {
+      background: var(--color-pill-tab-blue-selected-background);
+      border-color: var(--ant-primary); color: var(--ant-primary); font-weight: 600;
+    }
+    .status-chip .cnt { font-variant-numeric: tabular-nums; opacity: .85; }
+    .sub-muted { display: block; font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+
+    /* 双文件导入 */
     .dual-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .dual-slot { border: 1px dashed var(--color-border-button-hover); border-radius: var(--radius-2xl); background: var(--color-background-secondary-default);
-      padding: 18px 12px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s; }
+    .dual-slot {
+      border: 1px dashed var(--color-border-button-hover); border-radius: var(--radius-2xl);
+      background: var(--color-background-secondary-default);
+      padding: 20px 14px; min-height: 114px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; cursor: pointer; transition: border-color .2s, background .2s;
+    }
     @media (hover: hover) {
       .dual-slot:hover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-accent-400); }
     }
@@ -30,24 +191,282 @@
     .dual-slot.dragover { border-style: solid; }
     .dual-slot .t { font: var(--type-body-medium); margin-top: 6px; color: var(--color-text-primary); }
     .dual-slot .s { font: var(--type-caption-1); margin-top: 4px; color: var(--color-text-secondary); }
-    .dual-slot-icon { width: 26px; height: 26px; font-size: 26px; color: var(--ant-primary); }
-    .dual-slot-file { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; color: var(--ant-primary); }
+    .dual-slot-icon { width: 26px; height: 26px; font-size: 26px; color: var(--ant-primary); display: block; margin: 0 auto; }
+    .dual-slot-file { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--ant-primary); }
     .dual-slot-file[hidden], .dual-zone [hidden] { display: none !important; }
-    .dual-slot-file .name { color: var(--color-text-primary); max-width: 75%;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dual-slot-rm { border: 0; background: transparent; padding: 2px; line-height: 0; cursor: pointer; color: var(--color-foreground-icon-secondary); }
+    .dual-slot-file .name { color: var(--color-text-primary); max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dual-slot-rm { border: 0; background: transparent; padding: 4px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--color-foreground-icon-secondary); }
     .dual-slot-rm:hover { color: var(--color-text-primary); }
-    .dual-sum-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 6px; font: var(--type-body-2); }
+    .dual-sum-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font: var(--type-body-2); }
     .dual-sum-label { color: var(--color-text-secondary); }
     .dual-sum-row .ant-tag { max-width: 100%; overflow-wrap: anywhere; }
     @media (max-width: 768px) { .dual-slots { grid-template-columns: 1fr; } }
+
+    /* 抽屉编辑器（规则编辑 + 实时试算） */
+    .drawer-root { position: fixed; inset: 0; z-index: 1000; display: none; }
+    .drawer-root.is-mounted { display: block; }
+    .drawer-root .ant-drawer-mask { z-index: 1; }
+    .drawer-root .ant-drawer-content {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 2;
+      width: min(820px, 100vw); display: flex; flex-direction: column;
+      border-radius: var(--radius-2xl) 0 0 var(--radius-2xl);
+    }
+    @media (max-width: 860px) { .drawer-root .ant-drawer-content { border-radius: 0; } }
+    .drawer-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--color-separator-border);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto;
+    }
+    .drawer-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--color-text-primary); }
+    .drawer-body { padding: 18px 20px 28px; overflow-y: auto; flex: 1 1 auto; display: flex; flex-direction: column; gap: 18px; }
+    .drawer-foot {
+      padding: 12px 20px; border-top: 1px solid var(--color-separator-border);
+      background: var(--color-background-primary-default);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex: 0 0 auto;
+    }
+    .ed-section {
+      border: 1px solid var(--color-separator-border);
+      border-radius: var(--radius-xl);
+      padding: 14px 16px;
+      background: var(--color-background-primary-default);
+    }
+    .ed-section-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .ed-section-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); margin: 0; display: inline-flex; align-items: center; gap: 7px; line-height: 20px; }
+    .ed-step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1;
+      background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary);
+    }
+    .ed-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .ed-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    @media (max-width: 640px) { .ed-grid-2, .ed-grid-3 { grid-template-columns: 1fr; } }
+    .ed-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .ed-field label { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); }
+    .ed-hint { font-size: 12px; color: var(--ant-color-text-tertiary); line-height: 1.5; }
+    .preset-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    .preset-btn {
+      display: inline-flex; align-items: center; height: 24px; line-height: 1;
+      border: 1px solid var(--color-border-button-default); background: var(--color-background-secondary-default);
+      color: var(--color-text-secondary); border-radius: 6px; padding: 0 8px; font-size: 11px; cursor: pointer;
+    }
+    .preset-btn:hover { border-color: var(--ant-primary); color: var(--ant-primary); }
+
+    /* 条件组与条件行 */
+    .cond-groups-wrap { display: flex; flex-direction: column; gap: 12px; }
+    .cond-group-card {
+      border: 1px solid var(--color-separator-border);
+      border-radius: var(--radius-xl);
+      background: var(--color-background-secondary-default);
+      padding: 12px;
+    }
+    .cond-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .cond-rows { display: flex; flex-direction: column; gap: 10px; }
+    .cond-row {
+      display: grid; grid-template-columns: 215px 116px minmax(0, 1fr) 36px; gap: 8px; align-items: start;
+      background: var(--color-background-primary-default);
+      border: 1px solid var(--color-separator-border);
+      border-radius: var(--radius-lg); padding: 10px;
+    }
+    .cond-row > .ant-select,
+    .cond-row .cond-val-col > .ant-input { height: 36px; box-sizing: border-box; }
+    .cond-del-btn { width: 36px; height: 36px !important; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
+
+    /* 可搜索自定义字段选择器（类似 Ant Design Select showSearch） */
+    .field-picker { position: relative; width: 100%; min-width: 0; }
+    .field-picker-btn {
+      width: 100%; height: 36px; padding: 0 10px; box-sizing: border-box;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      border: 1px solid var(--color-border-button-default);
+      border-radius: var(--ant-radius, 8px);
+      background: var(--color-background-primary-default);
+      color: var(--color-text-primary); font-size: 13px; cursor: pointer; text-align: left;
+      transition: border-color var(--ds-motion-fast), box-shadow var(--ds-motion-fast);
+    }
+    .field-picker-btn:hover { border-color: var(--color-accent-400); }
+    .field-picker.is-open .field-picker-btn,
+    .field-picker-btn:focus-visible { border-color: var(--ant-primary); box-shadow: 0 0 0 2px rgba(51,146,255,.15); outline: 0; }
+    .field-picker-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+    .field-picker-src {
+      flex: 0 0 auto; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 4px;
+      background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary); font-weight: 600;
+    }
+    .field-picker-caret { flex: 0 0 auto; width: 12px; height: 12px; color: var(--color-foreground-icon-secondary); transition: transform var(--ds-motion-fast); }
+    .field-picker.is-open .field-picker-caret { transform: rotate(180deg); }
+    .field-picker-pop {
+      position: absolute; top: calc(100% + 4px); left: 0; z-index: 40;
+      width: min(350px, 84vw);
+      background: var(--color-background-primary-default);
+      border: 1px solid var(--color-border-button-default);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden; display: none;
+    }
+    .field-picker.is-open .field-picker-pop { display: block; }
+    .field-picker-search-wrap {
+      padding: 8px 10px; border-bottom: 1px solid var(--color-separator-border);
+      display: flex; align-items: center; gap: 8px;
+      background: var(--color-background-secondary-default);
+      transition: box-shadow var(--ds-motion-fast), background var(--ds-motion-fast);
+    }
+    .field-picker-search-wrap:focus-within {
+      background: var(--color-background-primary-default);
+      box-shadow: inset 0 -2px 0 var(--ant-primary);
+    }
+    .field-picker-search-wrap .ai { color: var(--color-foreground-icon-secondary); flex: 0 0 auto; display: block; }
+    .field-picker-search {
+      width: 100%; border: 0; outline: 0; box-shadow: none; background: transparent;
+      font-size: 13px; color: var(--color-text-primary); height: 26px; line-height: 26px; padding: 0;
+    }
+    .field-picker-search:focus, .field-picker-search:focus-visible { outline: none !important; box-shadow: none !important; }
+    .field-picker-list { max-height: 290px; overflow-y: auto; padding: 6px; }
+    .field-picker-group-title {
+      padding: 6px 8px 4px; font-size: 11px; font-weight: 600;
+      color: var(--ant-color-text-tertiary); letter-spacing: .02em;
+    }
+    .field-picker-opt {
+      width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer;
+      padding: 7px 9px; border-radius: 7px; font-size: 13px; color: var(--color-text-primary);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      transition: background var(--ds-motion-fast);
+    }
+    .field-picker-opt:hover, .field-picker-opt.is-active { background: var(--color-background-secondary-default); }
+    .field-picker-opt.is-selected { background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary); font-weight: 600; }
+    .field-picker-opt-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+    .field-picker-opt-meta { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ant-color-text-tertiary); font-weight: 400; }
+    .field-picker-empty { padding: 14px 10px; text-align: center; font-size: 12px; color: var(--color-text-secondary); }
+    .field-picker-custom {
+      width: 100%; border: 0; border-top: 1px solid var(--color-separator-border);
+      background: var(--color-background-secondary-default);
+      padding: 9px 12px; text-align: left; cursor: pointer; font-size: 12px; color: var(--ant-primary); font-weight: 600;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .field-picker-custom:hover { background: var(--color-pill-tab-blue-selected-background); }
+
+    @media (max-width: 720px) {
+      .cond-row { grid-template-columns: 1fr 1fr; }
+      .cond-row .cond-val-col { grid-column: 1 / -1; }
+      .cond-row .cond-del-btn { justify-self: end; }
+    }
+    .cond-val-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .cond-range { display: flex; align-items: center; gap: 6px; }
+    .cond-range .ant-input { min-width: 0; flex: 1 1 0; height: 36px; box-sizing: border-box; }
+    .tag-editor {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      padding: 5px 8px; min-height: 36px; box-sizing: border-box;
+      border: 1px solid var(--color-border-button-default);
+      border-radius: var(--ant-radius, 8px);
+      background: var(--color-background-primary-default);
+    }
+    .tag-editor:focus-within { border-color: var(--ant-primary); box-shadow: 0 0 0 2px rgba(51,146,255,.15); }
+    .tag-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      height: 24px; padding: 0 7px; border-radius: 6px; font-size: 12px; line-height: 1;
+      background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary);
+    }
+    .tag-pill button {
+      border: 0; background: transparent; padding: 0; width: 16px; height: 16px;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; color: inherit; line-height: 1; font-size: 14px;
+    }
+    .tag-editor input {
+      border: 0; outline: 0; background: transparent; font-size: 13px; min-width: 90px; flex: 1 1 90px;
+      height: 24px; line-height: 24px; color: var(--color-text-primary); padding: 0;
+    }
+    .facet-box { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+    .facet-search { font-size: 12px !important; padding: 4px 8px !important; height: 28px !important; }
+    .facet-bar { display: flex; flex-wrap: wrap; gap: 5px; max-height: 104px; overflow-y: auto; }
+    .facet-chip {
+      display: inline-flex; align-items: center; height: 24px; line-height: 1;
+      border: 1px solid var(--color-border-button-default); background: var(--color-background-secondary-default);
+      color: var(--color-text-secondary); border-radius: 6px; padding: 0 8px; font-size: 11px; cursor: pointer;
+    }
+    .facet-chip.is-picked { background: var(--color-pill-tab-blue-selected-background); border-color: var(--ant-primary); color: var(--ant-primary); font-weight: 600; }
+    .facet-chip[hidden] { display: none !important; }
+    .custom-col-bar { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .custom-col-bar input { width: 170px; height: 28px; font-size: 12px; padding: 3px 8px; }
+    .delivery-info-bar {
+      margin-bottom: 10px; padding: 7px 10px; border-radius: var(--radius-lg);
+      background: var(--color-background-secondary-default);
+      border: 1px solid var(--color-separator-border);
+      font-size: 12px; color: var(--color-text-secondary);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .df-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; font-size: 12px; margin-top: 6px; }
+    @media (max-width: 560px) { .df-grid { grid-template-columns: 1fr; } }
+    .summary-banner {
+      margin-top: 10px; padding: 8px 12px; border-radius: var(--radius-lg);
+      background: var(--color-pill-tab-blue-selected-background);
+      color: var(--color-text-primary); font-size: 12px; line-height: 1.5;
+    }
+
+    /* 收件人与飞书消息预览 */
+    .role-picks { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .role-pick {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+      border-radius: 10px; border: 1px solid var(--color-border-button-default);
+      background: var(--color-background-secondary-default); cursor: pointer; font-size: 13px;
+    }
+    .role-pick:has(input:checked) { border-color: var(--ant-primary); background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary); font-weight: 600; }
+    .var-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
+    .var-chip {
+      display: inline-flex; align-items: center; height: 24px; line-height: 1;
+      border: 1px solid var(--color-border-button-default); background: var(--color-background-secondary-default);
+      color: var(--color-text-primary); border-radius: 6px; padding: 0 8px; font-size: 11px; cursor: pointer;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .var-chip:hover { border-color: var(--ant-primary); color: var(--ant-primary); }
+    .feishu-preview {
+      margin-top: 10px; padding: 12px 14px; border-radius: var(--radius-xl);
+      background: #f5f8ff; border: 1px solid #d6e4ff;
+      font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+      color: var(--color-text-primary);
+    }
+    .feishu-preview-head { font-size: 11px; color: var(--ant-primary); font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+
+    /* 试算结果面板 */
+    .preview-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .preview-kpi {
+      padding: 8px 10px; border-radius: var(--radius-lg); text-align: center;
+      background: var(--color-background-secondary-default); border: 1px solid var(--color-separator-border);
+    }
+    .preview-kpi .n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+    .preview-kpi .l { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; }
+    .preview-kpi.is-ok .n { color: var(--ant-primary); }
+    @media (max-width: 640px) { .preview-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .preview-sample-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+    .preview-sample-item {
+      padding: 8px 10px; border-radius: var(--radius-lg);
+      border: 1px solid var(--color-separator-border); background: var(--color-background-primary-default);
+      font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      cursor: pointer;
+    }
+    .preview-sample-item:hover { border-color: var(--ant-primary); }
+
+    /* 通用 Modal */
+    .modal-root { position: fixed; inset: 0; z-index: 1100; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-root.is-mounted { display: flex; }
+    .modal-root .ant-modal-mask { z-index: 1; }
+    .modal-root .ant-modal { position: relative; z-index: 2; width: min(560px, 100%); max-height: 90vh; display: flex; flex-direction: column; }
+    .modal-root .ant-modal-content { display: flex; flex-direction: column; max-height: 90vh; overflow: hidden; }
+    .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--color-separator-border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--color-text-primary); }
+    .modal-body { padding: 16px 18px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+    .modal-foot { padding: 12px 18px; border-top: 1px solid var(--color-separator-border); display: flex; justify-content: flex-end; gap: 8px; }
   </style>
 </head>
 <body>
   {{ ds_sprite()|safe }}
   <header class="ant-header"><div class="in">
-    <a class="brand" href="/"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
-    <span class="nss-meta">UTC+8 · 交付日 +89 天 09:00 · HeroClaw</span>
+    <a class="brand" href="/" onclick="return navTab('overview', event)"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
+    <ul class="ant-menu" aria-label="主导航">
+      <li class="ant-menu-item" data-nav="overview"><a href="/" onclick="return navTab('overview', event)">概览与发送</a></li>
+      <li class="ant-menu-item" data-nav="rules"><a href="/rules" onclick="return navTab('rules', event)">提醒规则<span class="nav-pill" id="nav-rules-count">{{ status.rules_summary.enabled }}</span></a></li>
+      <li class="ant-menu-item" data-nav="data"><a href="/data" onclick="return navTab('data', event)">数据与门店<span class="nav-pill nav-pill-warn" id="nav-unmatched-count" hidden>0</span></a></li>
+      <li class="ant-menu-item" data-nav="weekly"><a href="{{ url_for('weekly_reports') }}">周报下载</a></li>
+    </ul>
+    <span class="nss-meta" id="header-meta">UTC+8 · {{ status.rules_summary.enabled }} 条规则启用 · HeroClaw</span>
   </div></header>
 
   <div class="container">
@@ -59,158 +478,463 @@
         <div class="ant-spin-text">加载中…</div>
       </div>
       <div class="ant-spin-container ant-spin-blur">
-    <header class="ant-page-header">
-      <div class="ant-page-header-heading">
-        <h1>交付问卷提醒控制台</h1>
-        <div class="ant-page-header-sub">车辆交付 89 天后，当天 09:00 私聊门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）</div>
-      </div>
-    </header>
 
-    <div class="grid">
-      <div class="stat"><div class="num" id="s-vehicles">{{ status.vehicles.count }}</div><div class="label">车辆档案</div></div>
-      <div class="stat"><div class="num" id="s-due">{{ status.due_today }}</div><div class="label">今日到期</div></div>
-      <div class="stat"><div class="num" id="s-excluded">{{ status.due_excluded }}</div><div class="label">今日排除</div></div>
-      <div class="stat"><div class="num" id="s-sent">{{ status.sent_today }}</div><div class="label">今日已发</div></div>
-      <div class="stat"><div class="num" id="s-stores">{{ status.store_count }}</div><div class="label">门店清单</div></div>
-      <div class="stat"><div class="num" id="s-supers">{{ status.supervisor_count }}</div><div class="label">督导表</div></div>
-      <div class="stat"><div class="num" id="s-next" style="font-size:20px">{{ status.next_due_date or '—' }}</div><div class="label">下一提醒日</div></div>
-    </div>
+        <!-- ==================== 分区 1：概览与发送 ==================== -->
+        <section class="tab-panel" id="panel-overview" data-panel="overview">
+          <header class="ant-page-header">
+            <div class="ant-page-header-heading">
+              <h1>交付问卷提醒控制台</h1>
+              <div class="ant-page-header-sub" id="hero-subtitle">按自定义提醒规则在到期日自动私聊门店服务经理与对应督导</div>
+            </div>
+            <div class="ant-page-header-actions">
+              <button class="ant-btn" type="button" onclick="navTab('rules')"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg>管理规则</button>
+              <button class="ant-btn ant-btn-primary" type="button" onclick="openRuleDrawer(null)"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建规则</button>
+            </div>
+          </header>
 
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">状态</h2></div>
-      <div class="ant-card-body">
-      <p class="muted" id="status-line" data-ds-skeleton>加载中…</p>
-      <div class="ant-flex ant-mt-2">
-        <button class="ant-btn ant-btn-primary" id="btn-sync" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
-        <button class="ant-btn" id="btn-sched-start" type="button" onclick="schedStart()"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>启动定时</button>
-        <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
-        <a class="ant-btn" href="{{ url_for('weekly_reports') }}">周报下载</a>
-      </div>
-      <p class="muted ant-mt-2" id="sync-hint"></p>
-      </div>
-    </div>
-
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">导入车辆档案（双文件）</h2></div>
-      <div class="ant-card-body">
-      <p class="muted">两份导出按 VIN 关联：① 客户车辆关系（DMS 导出数据）提供所属门店/车牌/车系；② 车辆交付明细（数据门户导出数据）提供交付时间（决定 89 天到期日）。可一次拖入两份 .xlsx，未交付或仅出现在单份表的车辆不会导入；个人信息不落库。</p>
-      <div class="dual-slots" id="dual-slots">
-        <div class="dual-slot" id="slot-relation" role="button" tabindex="0" aria-label="选择①客户车辆关系文件">
-          <input type="file" id="file-relation" accept=".xlsx" hidden>
-          <div class="dual-slot-empty" id="empty-relation">
-            <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
-            <div class="t">① 客户车辆关系（DMS 导出数据）</div>
-            <div class="s">点击选择或拖入 .xlsx</div>
+          <div class="nss-kpi-grid">
+            <div class="stat"><div class="num" id="s-vehicles">{{ status.vehicles.count }}</div><div class="label">车辆档案</div></div>
+            <div class="stat"><div class="num" id="s-due">{{ status.due_today }}</div><div class="label">今日到期</div></div>
+            <div class="stat stat-accent"><div class="num" id="s-eligible">{{ status.due_eligible_today }}</div><div class="label">今日可发</div></div>
+            <div class="stat"><div class="num" id="s-excluded">{{ status.due_excluded }}</div><div class="label">今日排除</div></div>
+            <div class="stat"><div class="num" id="s-sent">{{ status.sent_today }}</div><div class="label">今日已发</div></div>
+            <div class="stat is-clickable" role="button" tabindex="0" onclick="navTab('rules')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navTab('rules');}">
+              <div class="num" id="s-rules">{{ status.rules_summary.enabled }}/{{ status.rules_summary.total }}</div>
+              <div class="label">启用规则</div>
+            </div>
+            <div class="stat"><div class="num" id="s-next" style="font-size:18px">{{ status.next_due_date or '—' }}</div><div class="label">下一提醒日</div></div>
           </div>
-          <div class="dual-slot-file" id="picked-relation" hidden>
-            <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-            <span class="name"></span>
-            <button class="dual-slot-rm" type="button" data-slot="relation" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
-          </div>
-        </div>
-        <div class="dual-slot" id="slot-delivery" role="button" tabindex="0" aria-label="选择②车辆交付明细文件">
-          <input type="file" id="file-delivery" accept=".xlsx" hidden>
-          <div class="dual-slot-empty" id="empty-delivery">
-            <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
-            <div class="t">② 车辆交付明细（数据门户导出数据）</div>
-            <div class="s">点击选择或拖入 .xlsx</div>
-          </div>
-          <div class="dual-slot-file" id="picked-delivery" hidden>
-            <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-            <span class="name"></span>
-            <button class="dual-slot-rm" type="button" data-slot="delivery" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
-          </div>
-        </div>
-      </div>
-      <div class="ant-flex ant-mt-2" style="flex-wrap:wrap">
-        <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并导入</button>
-        <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
-      </div>
-      <div id="upload-progress" class="ant-upload-list ant-upload-list-text" hidden>
-        <div class="ant-upload-list-item">
-          <div class="ant-upload-list-item-name">
-            <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-            <span id="upload-name"></span>
-          </div>
-          <div id="upload-progress-line" class="ant-progress ant-progress-line ant-progress-status-active">
-            <div class="ant-progress-outer"><div class="ant-progress-inner">
-              <div class="ant-progress-bg" id="upload-bar" style="width:0%"></div>
-            </div></div>
-            <span class="ant-progress-text" id="upload-pct">0%</span>
-          </div>
-        </div>
-      </div>
-      <div id="dual-summary" class="ant-mt-2" hidden></div>
-      <p class="muted ant-mt-2" id="upload-hint"></p>
-      </div>
-    </div>
 
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">门店 / 督导 / 区域</h2><div class="ant-card-extra"><span class="ant-card-head-sub">来自「参与考核特约店清单」</span></div></div>
-      <div class="ant-card-body">
-      <div class="tw ant-table-wrap ds-collapse" data-ds-title="门店 / 督导 / 区域"><table><thead><tr><th>店代码</th><th data-card-title>店名称</th><th>区域</th><th>督导</th><th>售后负责人</th></tr></thead>
-        <tbody id="store-body"><tr><td colspan="5" class="muted">尚未同步</td></tr></tbody>
-      </table></div>
-      </div>
-    </div>
+          <div class="ant-card">
+            <div class="ant-card-head">
+              <h2 class="ant-card-head-title">运行状态与同步</h2>
+              <div class="ant-card-extra"><span class="ant-card-head-sub">门店 <span id="s-stores">{{ status.store_count }}</span> · 督导 <span id="s-supers">{{ status.supervisor_count }}</span></span></div>
+            </div>
+            <div class="ant-card-body">
+              <div class="status-strip">
+                <div class="status-strip-main">
+                  <div class="status-line-row">
+                    <span class="status-dot" id="sched-dot" aria-hidden="true"></span>
+                    <span id="status-line" data-ds-skeleton>加载中…</span>
+                  </div>
+                  <div class="muted" id="sync-hint" style="font-size:12px"></div>
+                </div>
+                <div class="ant-flex" style="flex-wrap:wrap">
+                  <button class="ant-btn ant-btn-primary" id="btn-sync" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
+                  <button class="ant-btn" id="btn-sched-start" type="button" onclick="schedStart()"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>启动定时</button>
+                  <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
+                </div>
+              </div>
+            </div>
+          </div>
 
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">到期车辆 / 手动发送</h2></div>
-      <div class="ant-card-body">
-      <div class="ant-flex">
-        <input class="ant-input" type="date" id="due-date" style="width:auto">
-        <button class="ant-btn" id="btn-due" type="button" onclick="loadDue()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新列表</button>
-        <button class="ant-btn" id="btn-dry" type="button" onclick="runJob(true)">dry-run</button>
-        <button class="ant-btn ant-btn-primary" id="btn-send" type="button" onclick="runJob(false)"><svg class="ai" aria-hidden="true"><use href="#i-message"/></svg>立即发送</button>
-      </div>
-      <p class="muted ant-mt-2" id="run-hint"></p>
-      <div id="due-spin" class="ant-spin-nested-loading">
-        <div class="ant-spin ant-spin-show-text" role="status" aria-hidden="true">
-          <span class="ant-spin-dot ant-spin-dot-spin" aria-hidden="true">
-            <i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i>
-          </span>
-          <div class="ant-spin-text">加载中…</div>
-        </div>
-        <div class="ant-spin-container">
-      <div class="tw ant-table-wrap"><table><thead>
-          <tr><th data-card-title>VIN</th><th>交付日期</th><th>门店</th><th>服务经理</th><th>收件人</th><th>匹配</th><th>用户是否参与调研</th><th>用户打分（售后 NPS）</th></tr>
-        </thead>
-        <tbody id="due-body" data-ds-skeleton>
-          <tr><td colspan="8" class="muted">加载中…</td></tr>
-        </tbody>
-      </table></div>
-        </div>
-      </div>
-      </div>
-    </div>
+          <div class="ant-card">
+            <div class="ant-card-head">
+              <h2 class="ant-card-head-title">到期车辆 / 手动发送</h2>
+              <div class="ant-card-extra"><span class="ant-card-head-sub" id="due-count-badge">0 条记录</span></div>
+            </div>
+            <div class="ant-card-body">
+              <div class="due-toolbar">
+                <input class="ant-input" type="date" id="due-date" style="width:auto" aria-label="到期日期" onchange="loadDue()">
+                <select class="ant-select" id="due-rule-filter" aria-label="按规则筛选" onchange="loadDue()">
+                  <option value="">全部启用规则</option>
+                </select>
+                <button class="ant-btn" id="btn-due" type="button" onclick="loadDue()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新列表</button>
+                <button class="ant-btn" id="btn-dry" type="button" onclick="runJob(true)"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>dry-run</button>
+                <button class="ant-btn ant-btn-primary" id="btn-send" type="button" onclick="askSendConfirm()"><svg class="ai" aria-hidden="true"><use href="#i-message"/></svg>立即发送</button>
+              </div>
+              <p class="muted ant-mt-2" id="run-hint"></p>
 
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">未匹配门店车辆</h2><div class="ant-card-extra"><span class="ant-card-head-sub" id="unmatched-count">0 台</span></div></div>
-      <div class="ant-card-body">
-      <p class="muted" id="unmatched-summary">按 DMS 所属门店编码匹配；未匹配车辆不会发送提醒。</p>
-      <div class="tw ant-table-wrap ds-collapse" data-ds-title="未匹配门店车辆"><table><thead><tr><th data-card-title>VIN</th><th>店代码</th><th>DMS 门店</th><th>交付日期</th><th>到期日期</th></tr></thead>
-        <tbody id="unmatched-body" data-ds-skeleton><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
-      </table></div>
-      </div>
-    </div>
+              <form class="ant-filter-bar ant-mt-2" data-ds-filter-live onsubmit="return false">
+                <div class="ant-filter-item">
+                  <div class="due-status-chips" id="due-status-chips">
+                    <button type="button" class="status-chip is-active" data-status="all" onclick="setDueStatusFilter('all')">全部 <span class="cnt" id="cnt-all">0</span></button>
+                    <button type="button" class="status-chip" data-status="eligible" onclick="setDueStatusFilter('eligible')">可发送 <span class="cnt" id="cnt-eligible">0</span></button>
+                    <button type="button" class="status-chip" data-status="sent" onclick="setDueStatusFilter('sent')">已发送 <span class="cnt" id="cnt-sent">0</span></button>
+                    <button type="button" class="status-chip" data-status="excluded" onclick="setDueStatusFilter('excluded')">已排除 <span class="cnt" id="cnt-excluded">0</span></button>
+                    <button type="button" class="status-chip" data-status="unmatched" onclick="setDueStatusFilter('unmatched')">未匹配 <span class="cnt" id="cnt-unmatched">0</span></button>
+                  </div>
+                </div>
+                <div class="ant-filter-item">
+                  <label for="due-region-filter">大区</label>
+                  <select class="ant-select" id="due-region-filter" onchange="renderDueFiltered()" style="min-width:110px">
+                    <option value="">全部大区</option>
+                  </select>
+                </div>
+                <div class="ant-filter-item" style="flex:1 1 200px">
+                  <label for="due-search">搜索</label>
+                  <input class="ant-input" type="search" id="due-search" placeholder="VIN / 门店 / 车系 / 服务经理" oninput="renderDueFiltered()">
+                </div>
+              </form>
 
-    <div class="ant-card">
-      <div class="ant-card-head"><h2 class="ant-card-head-title">最近任务</h2></div>
-      <div class="ant-card-body">
-      <div class="tw ant-table-wrap ds-collapse" data-ds-title="最近任务"><table><thead><tr><th data-card-title>时间</th><th>日期</th><th>到期</th><th>已发</th><th>跳过</th><th>排除</th><th>失败</th><th>未匹配</th></tr></thead>
-        <tbody id="log-body"><tr><td colspan="8" class="muted">暂无</td></tr></tbody>
-      </table></div>
-      </div>
-    </div>
+              <div id="due-spin" class="ant-spin-nested-loading ant-mt-2">
+                <div class="ant-spin ant-spin-show-text" role="status" aria-hidden="true">
+                  <span class="ant-spin-dot ant-spin-dot-spin" aria-hidden="true">
+                    <i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i><i class="ant-spin-dot-item"></i>
+                  </span>
+                  <div class="ant-spin-text">加载中…</div>
+                </div>
+                <div class="ant-spin-container">
+                  <div class="tw ant-table-wrap"><table data-ds-primary><thead>
+                    <tr>
+                      <th data-card-title>VIN</th>
+                      <th>规则</th>
+                      <th>交付日期</th>
+                      <th>车系 / 类型</th>
+                      <th>门店</th>
+                      <th>收件人</th>
+                      <th>判定状态</th>
+                      <th>调研 / NPS</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="due-body" data-ds-skeleton>
+                    <tr><td colspan="9" class="muted">加载中…</td></tr>
+                  </tbody>
+                  </table></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-    <footer class="ant-page-footer" style="text-align:center">猛士科技 服务运营 — NSS 问卷提醒 · 端口 9005</footer>
+        <!-- ==================== 分区 2：提醒规则 ==================== -->
+        <section class="tab-panel" id="panel-rules" data-panel="rules" hidden>
+          <header class="ant-page-header">
+            <div class="ant-page-header-heading">
+              <h1>提醒规则管理</h1>
+              <div class="ant-page-header-sub">将提醒抽象为可自定义字段条件的独立规则；修改偏移天数与筛选条件即时生效，无需重新导入车辆档案</div>
+            </div>
+            <div class="ant-page-header-actions">
+              <button class="ant-btn" id="btn-refresh-rules" type="button" onclick="loadRulesSection()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新</button>
+              <button class="ant-btn ant-btn-primary" id="btn-new-rule" type="button" onclick="openRuleDrawer(null)"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建规则</button>
+            </div>
+          </header>
+
+          <div class="rules-list" id="rules-list">
+            <div class="ant-card"><div class="ant-card-body muted">加载规则中…</div></div>
+          </div>
+        </section>
+
+        <!-- ==================== 分区 3：数据与门店 ==================== -->
+        <section class="tab-panel" id="panel-data" data-panel="data" hidden>
+          <header class="ant-page-header">
+            <div class="ant-page-header-heading">
+              <h1>车辆档案与门店数据</h1>
+              <div class="ant-page-header-sub">双文件导入车辆档案，核对考核门店清单、未匹配门店车辆及历史发送任务</div>
+            </div>
+            <div class="ant-page-header-actions">
+              <button class="ant-btn" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
+            </div>
+          </header>
+
+          <div class="ant-card">
+            <div class="ant-card-head"><h2 class="ant-card-head-title">导入车辆档案（双文件）</h2></div>
+            <div class="ant-card-body">
+              <p class="muted">两份导出按 VIN 关联：① 客户车辆关系（DMS 导出数据）提供所属门店/车牌/车系/数据类型；② 车辆交付明细（数据门户导出数据）提供交付时间及全部非敏感业务列（自动进入规则自定义字段与候选值）。可一次拖入两份 .xlsx，个人敏感信息不落库。</p>
+              <div class="dual-slots" id="dual-slots">
+                <div class="dual-slot" id="slot-relation" role="button" tabindex="0" aria-label="选择①客户车辆关系文件">
+                  <input type="file" id="file-relation" accept=".xlsx" hidden>
+                  <div class="dual-slot-empty" id="empty-relation">
+                    <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                    <div class="t">① 客户车辆关系（DMS 导出数据）</div>
+                    <div class="s">点击选择或拖入 .xlsx</div>
+                  </div>
+                  <div class="dual-slot-file" id="picked-relation" hidden>
+                    <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                    <span class="name"></span>
+                    <button class="dual-slot-rm" type="button" data-slot="relation" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+                  </div>
+                </div>
+                <div class="dual-slot" id="slot-delivery" role="button" tabindex="0" aria-label="选择②车辆交付明细文件">
+                  <input type="file" id="file-delivery" accept=".xlsx" hidden>
+                  <div class="dual-slot-empty" id="empty-delivery">
+                    <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                    <div class="t">② 车辆交付明细（数据门户导出数据）</div>
+                    <div class="s">点击选择或拖入 .xlsx</div>
+                  </div>
+                  <div class="dual-slot-file" id="picked-delivery" hidden>
+                    <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                    <span class="name"></span>
+                    <button class="dual-slot-rm" type="button" data-slot="delivery" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="ant-flex ant-mt-2" style="flex-wrap:wrap">
+                <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并导入</button>
+                <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
+              </div>
+              <div id="upload-progress" class="ant-upload-list ant-upload-list-text" hidden>
+                <div class="ant-upload-list-item">
+                  <div class="ant-upload-list-item-name">
+                    <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                    <span id="upload-name"></span>
+                  </div>
+                  <div id="upload-progress-line" class="ant-progress ant-progress-line ant-progress-status-active">
+                    <div class="ant-progress-outer"><div class="ant-progress-inner">
+                      <div class="ant-progress-bg" id="upload-bar" style="width:0%"></div>
+                    </div></div>
+                    <span class="ant-progress-text" id="upload-pct">0%</span>
+                  </div>
+                </div>
+              </div>
+              <div id="dual-summary" class="ant-mt-2" hidden></div>
+              <p class="muted ant-mt-2" id="upload-hint"></p>
+            </div>
+          </div>
+
+          <div class="ant-card">
+            <div class="ant-card-head">
+              <h2 class="ant-card-head-title">门店 / 督导 / 区域</h2>
+              <div class="ant-card-extra"><span class="ant-card-head-sub">来自「参与考核特约店清单」</span></div>
+            </div>
+            <div class="ant-card-body">
+              <div class="ant-flex ant-mb-2" style="flex-wrap:wrap">
+                <input class="ant-input" type="search" id="store-search" placeholder="筛选店代码 / 店名称 / 区域 / 督导 / 服务经理" oninput="renderStoresFiltered()" style="width:100%;max-width:440px">
+              </div>
+              <div class="tw ant-table-wrap ds-collapse" data-ds-title="门店 / 督导 / 区域"><table><thead><tr><th>店代码</th><th data-card-title>店名称</th><th>区域</th><th>督导</th><th>售后负责人</th></tr></thead>
+                <tbody id="store-body"><tr><td colspan="5" class="muted">尚未同步</td></tr></tbody>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="ant-card">
+            <div class="ant-card-head"><h2 class="ant-card-head-title">未匹配门店车辆</h2><div class="ant-card-extra"><span class="ant-card-head-sub" id="unmatched-count">0 台</span></div></div>
+            <div class="ant-card-body">
+              <p class="muted" id="unmatched-summary">按 DMS 所属门店编码匹配；未匹配车辆不会发送提醒。</p>
+              <div class="tw ant-table-wrap ds-collapse" data-ds-title="未匹配门店车辆"><table><thead><tr><th data-card-title>VIN</th><th>店代码</th><th>DMS 门店</th><th>交付日期</th><th>默认到期日</th></tr></thead>
+                <tbody id="unmatched-body" data-ds-skeleton><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="ant-card">
+            <div class="ant-card-head"><h2 class="ant-card-head-title">最近任务</h2></div>
+            <div class="ant-card-body">
+              <div class="tw ant-table-wrap ds-collapse" data-ds-title="最近任务"><table><thead><tr><th data-card-title>时间</th><th>规则</th><th>日期</th><th>到期</th><th>已发</th><th>跳过</th><th>排除</th><th>失败</th><th>未匹配</th></tr></thead>
+                <tbody id="log-body"><tr><td colspan="9" class="muted">暂无</td></tr></tbody>
+              </table></div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="ant-page-footer" style="text-align:center">猛士科技 服务运营 — NSS 问卷提醒 · 端口 9005</footer>
       </div>
     </div>
   </div>
+
+  <!-- ==================== 规则编辑侧滑抽屉 ==================== -->
+  <div id="rule-drawer" class="drawer-root ant-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="ant-drawer-mask" onclick="closeRuleDrawer()"></div>
+    <div class="ant-drawer-content">
+      <div class="drawer-head">
+        <h2 class="drawer-title" id="drawer-title">新建提醒规则</h2>
+        <button class="ds-close" type="button" aria-label="关闭" onclick="closeRuleDrawer()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="drawer-body">
+        <!-- ① 基本信息 -->
+        <div class="ed-section">
+          <div class="ed-section-head">
+            <h3 class="ed-section-title"><span class="ed-step-num">1</span>基本信息</h3>
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+              <span>启用该规则</span>
+              <button type="button" class="rule-switch" id="ed-enabled" role="switch" aria-checked="true" onclick="toggleEditorEnabled()"></button>
+            </label>
+          </div>
+          <div class="ed-grid-2">
+            <div class="ed-field">
+              <label for="ed-name">规则名称 *</label>
+              <input class="ant-input" id="ed-name" type="text" maxlength="80" placeholder="例如：全新M817 · 90天NSS调研前日提醒" oninput="renderTemplatePreview()">
+            </div>
+            <div class="ed-field">
+              <label for="ed-priority">展示优先级（数值越大越靠前）</label>
+              <input class="ant-input" id="ed-priority" type="number" min="0" max="9999" value="100">
+            </div>
+          </div>
+          <div class="ed-field ant-mt-2">
+            <label for="ed-desc">规则说明</label>
+            <input class="ant-input" id="ed-desc" type="text" maxlength="240" placeholder="简要说明适用场景或业务目的">
+          </div>
+        </div>
+
+        <!-- ② 触发时机 -->
+        <div class="ed-section">
+          <div class="ed-section-head">
+            <h3 class="ed-section-title"><span class="ed-step-num">2</span>触发时机</h3>
+          </div>
+          <div class="ed-grid-3">
+            <div class="ed-field">
+              <label for="ed-date-field">基准日期字段</label>
+              <select class="ant-select" id="ed-date-field"></select>
+            </div>
+            <div class="ed-field">
+              <label for="ed-offset">偏移天数 *</label>
+              <input class="ant-input" id="ed-offset" type="number" min="0" max="3650" value="89" oninput="updateEditorDerived()">
+              <div class="preset-bar">
+                <button type="button" class="preset-btn" onclick="setOffsetPreset(29)">+29天</button>
+                <button type="button" class="preset-btn" onclick="setOffsetPreset(89)">+89天</button>
+                <button type="button" class="preset-btn" onclick="setOffsetPreset(179)">+179天</button>
+              </div>
+            </div>
+            <div class="ed-field">
+              <label for="ed-time">每日触发时间（北京时间）*</label>
+              <input class="ant-input" id="ed-time" type="time" value="09:00">
+              <span class="ed-hint">避开 00:00（每日同步时段）</span>
+            </div>
+          </div>
+          <div class="ed-hint ant-mt-2" id="ed-offset-hint"></div>
+        </div>
+
+        <!-- ③ 自定义字段条件 -->
+        <div class="ed-section">
+          <div class="ed-section-head">
+            <h3 class="ed-section-title"><span class="ed-step-num">3</span>自定义字段条件</h3>
+            <div class="ant-flex" style="gap:8px;flex-wrap:wrap">
+              <div class="ant-segmented" id="ed-top-logic" role="group" aria-label="条件组合方式">
+                <button type="button" class="ant-segmented-item ant-segmented-item-active" data-mode="all" aria-pressed="true" onclick="setTopLogic('all')">满足全部 (AND)</button>
+                <button type="button" class="ant-segmented-item" data-mode="any" aria-pressed="false" onclick="setTopLogic('any')">满足任一 (OR)</button>
+              </div>
+              <button type="button" class="ant-btn ant-btn-sm" onclick="addConditionGroup()"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>添加条件组</button>
+            </div>
+          </div>
+          <div class="delivery-info-bar" id="ed-delivery-info"></div>
+          <div class="cond-groups-wrap" id="ed-cond-groups"></div>
+          <div class="summary-banner" id="ed-cond-summary">无附加字段限制（到期即提醒）</div>
+        </div>
+
+        <!-- ④ 收件人与消息模板 -->
+        <div class="ed-section">
+          <div class="ed-section-head">
+            <h3 class="ed-section-title"><span class="ed-step-num">4</span>收件人与消息模板</h3>
+            <button type="button" class="ant-btn ant-btn-sm" onclick="resetDefaultTemplate()"><svg class="ai" aria-hidden="true"><use href="#i-undo"/></svg>恢复默认模板</button>
+          </div>
+          <div class="ed-field">
+            <label>收件人角色 *</label>
+            <div class="role-picks" id="ed-roles"></div>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:400;cursor:pointer">
+              <input type="checkbox" id="ed-require-store" checked>
+              <span>仅发送已匹配到考核门店清单的车辆（推荐开启，未匹配门店不发送）</span>
+            </label>
+          </div>
+          <div class="ed-field ant-mt-2">
+            <label for="ed-template">飞书私聊消息模板 *（点击下方变量插入光标处）</label>
+            <div class="var-chips" id="ed-var-chips"></div>
+            <details id="ed-delivery-vars-wrap" hidden style="margin-bottom:8px">
+              <summary class="ed-hint" style="cursor:pointer" id="ed-delivery-vars-summary">展开车辆交付明细变量</summary>
+              <div class="var-chips" id="ed-delivery-var-chips" style="margin-top:6px"></div>
+            </details>
+            <textarea class="ant-input" id="ed-template" rows="8" oninput="renderTemplatePreview()"></textarea>
+          </div>
+          <div class="feishu-preview">
+            <div class="feishu-preview-head">
+              <span>飞书消息效果预览</span>
+              <span id="ed-preview-source" style="font-weight:400;color:var(--color-text-secondary)">示例车辆</span>
+            </div>
+            <div id="ed-preview-text"></div>
+          </div>
+        </div>
+
+        <!-- ⑤ 实时试算预览 -->
+        <div class="ed-section">
+          <div class="ed-section-head">
+            <h3 class="ed-section-title"><span class="ed-step-num">5</span>实时试算影响（不发送消息）</h3>
+            <div class="ant-flex" style="gap:8px;flex-wrap:wrap">
+              <input class="ant-input" type="date" id="ed-preview-date" style="width:auto" aria-label="试算日期" onchange="updateEditorDerived()">
+              <button type="button" class="ant-btn" id="btn-ed-preview" onclick="runEditorPreview()"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>立即试算</button>
+            </div>
+          </div>
+          <div id="ed-preview-result" class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时验证本规则命中与排除情况。</div>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <span class="ed-hint" id="ed-error-hint" style="color:var(--ant-color-error, #cf1322)"></span>
+        <div class="ant-flex" style="gap:8px">
+          <button type="button" class="ant-btn" onclick="closeRuleDrawer()">取消</button>
+          <button type="button" class="ant-btn" id="btn-ed-preview-foot" onclick="runEditorPreview()">试算影响</button>
+          <button type="button" class="ant-btn ant-btn-primary" id="btn-ed-save" onclick="saveRuleEditor()"><svg class="ai" aria-hidden="true"><use href="#i-save"/></svg>保存规则</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 车辆消息预览弹窗 ==================== -->
+  <div id="msg-preview-modal" class="modal-root" role="dialog" aria-modal="true" aria-labelledby="msg-modal-title">
+    <div class="ant-modal-mask" onclick="closeModal('msg-preview-modal')"></div>
+    <div class="ant-modal">
+      <div class="ant-modal-content">
+        <div class="modal-head">
+          <h3 class="modal-title" id="msg-modal-title">消息与规则判定详情</h3>
+          <button class="ds-close" type="button" aria-label="关闭" onclick="closeModal('msg-preview-modal')"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal-body" id="msg-modal-body"></div>
+        <div class="modal-foot">
+          <button type="button" class="ant-btn" onclick="closeModal('msg-preview-modal')">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 通用二次确认弹窗（替代浏览器原生 confirm） ==================== -->
+  <div id="confirm-modal" class="modal-root" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="ant-modal-mask" onclick="closeModal('confirm-modal')"></div>
+    <div class="ant-modal">
+      <div class="ant-modal-content">
+        <div class="modal-head">
+          <h3 class="modal-title" id="confirm-modal-title">确认操作</h3>
+          <button class="ds-close" type="button" aria-label="关闭" onclick="closeModal('confirm-modal')"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal-body" id="confirm-modal-body"></div>
+        <div class="modal-foot">
+          <button type="button" class="ant-btn" onclick="closeModal('confirm-modal')">取消</button>
+          <button type="button" class="ant-btn ant-btn-primary" id="confirm-modal-ok">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="ant-message" class="ant-message" aria-live="polite" aria-relevant="additions"></div>
   <div id="ant-notification" class="ant-notification" aria-live="polite" aria-relevant="additions"></div>
   <script>{{ ds_cards()|safe }}</script>
   <script>
+    const INITIAL_TAB = {{ (initial_tab or 'overview')|tojson }};
+    let currentTab = INITIAL_TAB;
+    let latestStatus = null;
+    let allDueItems = [];
+    let allStores = [];
+    let dueStatusFilter = "all";
+    let rulesCache = [];
+    let schemaCache = null;
+
+    /* ---- 规则编辑器状态 ---- */
+    let edState = {
+      editingId: null,
+      groups: [],
+      topLogic: "all",
+      enabled: true,
+      previewSample: null,
+      previewData: null,
+    };
+
+    const SAMPLE_VEHICLE = {
+      vin: "LSVAA1234BC56789",
+      delivery_date: "2026-09-12",
+      due_date: "2026-12-10",
+      plate: "鄂A88888",
+      series_name: "全新M817",
+      aftersales_series: "M817",
+      model: "全新M817 HERO",
+      data_type: "客户",
+      store: "猛士汽车武汉交付中心",
+      store_code: "S001",
+      delivery_store: "猛士汽车武汉交付中心",
+      matched_store: "武汉交付中心",
+      region: "华中区",
+      manager_name: "张三",
+      survey_participation_label: "未参加",
+      aftersales_nps_score: "",
+    };
+
+    /* ==================== 通用工具与反馈组件 ==================== */
     async function api(url, opts) {
       const resp = await fetch(url, opts);
       const data = await resp.json().catch(() => ({}));
@@ -329,21 +1053,84 @@
       if (!clicked || clicked.classList.contains("ant-btn-loading")) return;
       if (other && other.classList.contains("ant-btn-loading")) return;
       if (other) other.disabled = true;
-      try {
-        await withLoading(clicked, task);
-      } finally {
-        if (other && !other.classList.contains("ant-btn-loading")) other.disabled = false;
+      try { await withLoading(clicked, task); }
+      finally { if (other && !other.classList.contains("ant-btn-loading")) other.disabled = false; }
+    }
+
+    /* ==================== 弹窗辅助 ==================== */
+    function openModal(id) {
+      const root = document.getElementById(id);
+      if (!root) return;
+      root.classList.add("is-mounted");
+      requestAnimationFrame(() => {
+        root.querySelector(".ant-modal-mask")?.classList.add("is-open");
+        root.querySelector(".ant-modal")?.classList.add("is-open");
+      });
+    }
+    function closeModal(id) {
+      const root = document.getElementById(id);
+      if (!root) return;
+      root.querySelector(".ant-modal-mask")?.classList.remove("is-open");
+      root.querySelector(".ant-modal")?.classList.remove("is-open");
+      window.setTimeout(() => { root.classList.remove("is-mounted"); }, 180);
+    }
+    let confirmAction = null;
+    function showConfirmDialog({ title, bodyHtml, okText, danger, onOk }) {
+      document.getElementById("confirm-modal-title").textContent = title || "确认操作";
+      document.getElementById("confirm-modal-body").innerHTML = bodyHtml || "";
+      const okBtn = document.getElementById("confirm-modal-ok");
+      okBtn.textContent = okText || "确认";
+      okBtn.className = danger ? "ant-btn ant-btn-danger-filled" : "ant-btn ant-btn-primary";
+      confirmAction = onOk || null;
+      openModal("confirm-modal");
+    }
+    document.getElementById("confirm-modal-ok").addEventListener("click", async function () {
+      const fn = confirmAction;
+      closeModal("confirm-modal");
+      confirmAction = null;
+      if (fn) await fn();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        if (openFieldPickerKey) { closeAllFieldPickers(); return; }
+        if (document.getElementById("confirm-modal").classList.contains("is-mounted")) closeModal("confirm-modal");
+        else if (document.getElementById("msg-preview-modal").classList.contains("is-mounted")) closeModal("msg-preview-modal");
+        else if (document.getElementById("rule-drawer").classList.contains("is-mounted")) closeRuleDrawer();
       }
+    });
+
+    /* ==================== 导航切换 ==================== */
+    const TAB_PATHS = { overview: "/", rules: "/rules", data: "/data" };
+    function navTab(tab, ev, opts) {
+      if (ev) ev.preventDefault();
+      if (!TAB_PATHS[tab]) tab = "overview";
+      currentTab = tab;
+      document.querySelectorAll(".tab-panel").forEach(el => {
+        el.hidden = el.getAttribute("data-panel") !== tab;
+      });
+      document.querySelectorAll(".ant-menu-item[data-nav]").forEach(li => {
+        const active = li.getAttribute("data-nav") === tab;
+        li.classList.toggle("ant-menu-item-selected", active);
+        const a = li.querySelector("a");
+        if (a) active ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+      });
+      const header = document.querySelector(".ant-header");
+      if (header) header.classList.remove("open");
+      if (window.location.pathname !== TAB_PATHS[tab]) {
+        try { window.history.pushState({ tab }, "", TAB_PATHS[tab]); } catch (_) {}
+      }
+      if (tab === "rules" && !(opts && opts.skipLoad)) {
+        loadRulesSection();
+      }
+      return false;
     }
-    function renderUpload(name, percent, status) {
-      const host = document.getElementById("upload-progress");
-      host.hidden = false;
-      document.getElementById("upload-name").textContent = name;
-      const pct = Math.max(0, Math.min(100, Math.round(percent)));
-      document.getElementById("upload-bar").style.width = pct + "%";
-      document.getElementById("upload-pct").textContent = status === "active" && pct >= 100 ? "导入中" : pct + "%";
-      document.getElementById("upload-progress-line").className = "ant-progress ant-progress-line ant-progress-status-" + status;
-    }
+    window.addEventListener("popstate", function () {
+      const p = window.location.pathname;
+      const tab = p === "/rules" ? "rules" : (p === "/data" ? "data" : "overview");
+      navTab(tab);
+    });
+
+    /* ==================== 状态与概览渲染 ==================== */
     function namesOf(items) {
       const roleLabel = { manager: "服务经理", supervisor: "督导" };
       return (items || []).map(p => {
@@ -355,16 +1142,33 @@
       }).filter(Boolean).join("、") || "—";
     }
     function fillStatus(s) {
+      latestStatus = s;
+      const rs = s.rules_summary || { total: 0, enabled: 0, times: [], items: [] };
       document.getElementById("s-vehicles").textContent = s.vehicles.count || 0;
       document.getElementById("s-due").textContent = s.due_today || 0;
+      document.getElementById("s-eligible").textContent = s.due_eligible_today ?? 0;
       document.getElementById("s-excluded").textContent = s.due_excluded ?? 0;
       document.getElementById("s-sent").textContent = s.sent_today || 0;
+      document.getElementById("s-rules").textContent = `${rs.enabled}/${rs.total}`;
       document.getElementById("s-stores").textContent = s.store_count || 0;
       document.getElementById("s-supers").textContent = s.supervisor_count || 0;
       document.getElementById("s-next").textContent = s.next_due_date || "—";
+      document.getElementById("nav-rules-count").textContent = String(rs.enabled ?? 0);
+
+      const timesText = (rs.times && rs.times.length) ? rs.times.join(" / ") : "未启用";
+      document.getElementById("header-meta").textContent = `UTC+8 · ${rs.enabled} 条规则启用（${timesText}）· HeroClaw`;
+
+      const enabledItems = (rs.items || []).filter(r => r.enabled);
+      document.getElementById("hero-subtitle").textContent = enabledItems.length
+        ? `当前启用 ${enabledItems.length} 条规则：` + enabledItems.slice(0, 2).map(r => `${r.name}（+${r.offset_days}天 ${r.time}）`).join("；") + (enabledItems.length > 2 ? ` 等 ${enabledItems.length} 条` : "")
+        : "当前暂无启用的提醒规则，请前往「提醒规则」启用或新建规则。";
+
       const sch = s.scheduler || {};
+      const dot = document.getElementById("sched-dot");
+      if (dot) dot.classList.toggle("is-on", !!sch.running);
       document.getElementById("status-line").textContent =
         `现在 ${s.now} · 档案 ${s.vehicles.source || "未导入"} ${s.vehicles.imported_at || ""} · 定时 ${sch.running ? "运行中" : "已停"} · 应用 ${s.app_id || ""}${sch.last_error ? " · 最近错误 " + sch.last_error : ""}`;
+
       const sync = s.sync || {};
       const sp = s.survey_participation || {};
       const spText = sp.synced_at
@@ -375,20 +1179,44 @@
       document.getElementById("sync-hint").textContent = sync.synced_at
         ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
         : `尚未同步多维表。若提示无权限，请把 HeroClaw 加为该 Base 的文档应用。 · ${spText}`;
-      renderStores(s.stores || []);
+
+      syncRuleDropdown(rs.items || []);
+      allStores = s.stores || [];
+      renderStoresFiltered();
+    }
+
+    function syncRuleDropdown(items) {
+      const sel = document.getElementById("due-rule-filter");
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = '<option value="">全部启用规则</option>' + items.map(r => {
+        const tag = r.enabled ? "" : "（已停用）";
+        return `<option value="${DS.escapeHtml(r.id)}">${DS.escapeHtml(r.name)} (+${r.offset_days}天 ${r.time})${tag}</option>`;
+      }).join("");
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    }
+
+    function renderStoresFiltered() {
+      const q = (document.getElementById("store-search")?.value || "").trim().toLowerCase();
+      const filtered = q
+        ? allStores.filter(s => [s.code, s.name, s.region, s.supervisor, s.manager].some(v => String(v || "").toLowerCase().includes(q)))
+        : allStores;
+      renderStores(filtered);
     }
     function renderStores(stores) {
       const body = document.getElementById("store-body");
       if (!stores.length) {
-        body.innerHTML = '<tr><td colspan="5" class="muted">尚未同步</td></tr>';
+        body.innerHTML = '<tr><td colspan="5" class="muted">暂无门店记录</td></tr>';
         return;
       }
       body.innerHTML = stores.map(s => `<tr>
-        <td>${s.code || ""}</td><td>${DS.noBreakTail(s.name)}</td><td>${DS.noBreakTail(s.region)}</td>
-        <td>${s.supervisor || "—"}</td>
-        <td>${s.manager_ok ? (s.manager || "已配置") : '<span class="ant-tag ant-tag-error">无联系人</span>'}</td>
+        <td>${DS.escapeHtml(s.code || "")}</td><td>${DS.noBreakTail(s.name)}</td><td>${DS.noBreakTail(s.region)}</td>
+        <td>${DS.escapeHtml(s.supervisor || "—")}</td>
+        <td>${s.manager_ok ? DS.escapeHtml(s.manager || "已配置") : '<span class="ant-tag ant-tag-error">无联系人</span>'}</td>
       </tr>`).join("");
     }
+
+    /* ==================== 到期车辆表 ==================== */
     function participationTag(v) {
       const label = v["用户是否参与调研"] || v.survey_participation_label || "未同步";
       const cls = label === "参加" ? " ant-tag-success" : (label === "未参加" ? "" : " ant-tag-warning");
@@ -399,65 +1227,191 @@
       if (score === null || score === undefined || score === "") return "";
       return String(score);
     }
+    function classifyDueItem(v) {
+      if (v.excluded_reason) return "excluded";
+      if (v.unmatched) return "unmatched";
+      if (v.already_sent) return "sent";
+      return "eligible";
+    }
+    function setDueStatusFilter(status) {
+      dueStatusFilter = status;
+      document.querySelectorAll("#due-status-chips .status-chip").forEach(btn => {
+        btn.classList.toggle("is-active", btn.getAttribute("data-status") === status);
+      });
+      renderDueFiltered();
+    }
     function fillDue(data) {
+      allDueItems = data.items || [];
+      const counts = { all: allDueItems.length, eligible: 0, sent: 0, excluded: 0, unmatched: 0 };
+      const regions = new Set();
+      for (const item of allDueItems) {
+        counts[classifyDueItem(item)]++;
+        if (item.region) regions.add(item.region);
+      }
+      for (const key of Object.keys(counts)) {
+        const el = document.getElementById("cnt-" + key);
+        if (el) el.textContent = String(counts[key]);
+      }
+      const regSel = document.getElementById("due-region-filter");
+      if (regSel) {
+        const prev = regSel.value;
+        regSel.innerHTML = '<option value="">全部大区</option>' + Array.from(regions).sort().map(r => `<option value="${DS.escapeHtml(r)}">${DS.escapeHtml(r)}</option>`).join("");
+        if (prev && regions.has(prev)) regSel.value = prev;
+      }
+      renderDueFiltered();
+    }
+    function renderDueFiltered() {
       const body = document.getElementById("due-body");
-      if (!data.items || !data.items.length) {
-        body.innerHTML = `<tr><td colspan="8" class="muted">${data.date} 无到期车辆</td></tr>`;
+      const dateVal = document.getElementById("due-date").value || "";
+      const regionVal = document.getElementById("due-region-filter")?.value || "";
+      const q = (document.getElementById("due-search")?.value || "").trim().toLowerCase();
+
+      const filtered = allDueItems.filter(v => {
+        if (dueStatusFilter !== "all" && classifyDueItem(v) !== dueStatusFilter) return false;
+        if (regionVal && (v.region || "") !== regionVal) return false;
+        if (q) {
+          const hay = [v.vin, v.store, v.store_code, v.series_name, v.model, v.data_type, v.manager_name, v.rule_name, v.region]
+            .map(x => String(x || "").toLowerCase()).join(" ");
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      document.getElementById("due-count-badge").textContent =
+        filtered.length === allDueItems.length ? `${allDueItems.length} 条记录` : `显示 ${filtered.length} / ${allDueItems.length} 条`;
+
+      if (!filtered.length) {
+        const msg = allDueItems.length ? "当前筛选条件下无匹配车辆" : `${dateVal} 无到期车辆`;
+        body.innerHTML = `<tr><td colspan="9" class="muted">${DS.escapeHtml(msg)}</td></tr>`;
         return;
       }
-      body.innerHTML = data.items.map(v => {
-        const badge = v.excluded_reason
-          ? `<span class="ant-tag ant-tag-error">排除：${v.excluded_reason}</span>`
-          : (v.unmatched
-            ? '<span class="ant-tag ant-tag-warning">未匹配门店</span>'
-            : '<span class="ant-tag ant-tag-success">已匹配（编码）</span>');
+      body.innerHTML = filtered.map((v) => {
+        const idx = allDueItems.indexOf(v);
+        const state = classifyDueItem(v);
+        let badge = '<span class="ant-tag ant-tag-success">可发送</span>';
+        if (state === "excluded") {
+          badge = `<span class="ant-tag ant-tag-error">排除：${DS.escapeHtml(v.excluded_reason)}</span>`;
+        } else if (state === "unmatched") {
+          badge = '<span class="ant-tag ant-tag-warning">未匹配门店</span>';
+        } else if (state === "sent") {
+          badge = '<span class="ant-tag ant-tag-processing">已发送</span>';
+        }
+        const seriesText = DS.escapeHtml(v.series_name || v.series || "—");
+        const dtypeText = v.data_type ? `<span class="sub-muted">${DS.escapeHtml(v.data_type)}</span>` : "";
+        const regionSub = v.region ? `<span class="sub-muted">${DS.escapeHtml(v.region)}${v.store_code ? " · " + DS.escapeHtml(v.store_code) : ""}</span>` : "";
+        const npsVal = aftersalesNpsText(v);
+        const npsSub = npsVal !== "" ? `<span class="sub-muted">售后 NPS：${DS.escapeHtml(npsVal)} 分</span>` : "";
+        const rName = v.rule_name || "默认规则";
         return `<tr>
-          <td>${v.vin || ""}</td>
-          <td>${v.delivery_date || ""}</td>
-          <td>${DS.noBreakTail(v.store)}</td>
-          <td>${v.manager_name || "—"}</td>
-          <td>${namesOf(v.recipients)}</td>
+          <td>${DS.escapeHtml(v.vin || "")}</td>
+          <td><span class="ant-tag rule-badge-clip" title="${DS.escapeHtml(rName)}">${DS.escapeHtml(rName)}</span><span class="sub-muted">+${v.rule_offset_days ?? 89}天 · ${DS.escapeHtml(v.rule_time || "09:00")}</span></td>
+          <td>${DS.escapeHtml(v.delivery_date || "")}</td>
+          <td>${seriesText}${dtypeText}</td>
+          <td>${DS.noBreakTail(v.store)}${regionSub}</td>
+          <td>${DS.escapeHtml(namesOf(v.recipients))}</td>
           <td>${badge}</td>
-          <td>${participationTag(v)}</td>
-          <td>${DS.escapeHtml(aftersalesNpsText(v))}</td>
+          <td>${participationTag(v)}${npsSub}</td>
+          <td><button type="button" class="ant-btn ant-btn-sm" onclick="openVehiclePreview(${idx})">预览</button></td>
         </tr>`;
       }).join("");
     }
+
+    function openVehiclePreview(index) {
+      const v = allDueItems[index];
+      if (!v) return;
+      const state = classifyDueItem(v);
+      const stateLabel = { eligible: "符合条件，待发送", sent: "该规则今日已发送", excluded: "已排除：" + (v.excluded_reason || ""), unmatched: "未匹配到考核门店" }[state];
+      const recHtml = (v.recipients || []).length
+        ? (v.recipients || []).map(r => {
+            const ok = r.open_id ? '<span class="ant-tag ant-tag-success">可触达</span>' : '<span class="ant-tag ant-tag-error">缺 open_id</span>';
+            const role = r.role === "manager" ? "服务经理" : "督导";
+            return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--color-separator-border)"><span>${DS.escapeHtml(r.name || "未命名")}（${role}）</span>${ok}</div>`;
+          }).join("")
+        : '<div class="muted">无发送对象</div>';
+      const failedHtml = (v.failed_conditions || []).length
+        ? `<div class="ant-mt-2"><strong>未满足的规则条件：</strong><ul style="margin:6px 0 0 18px;padding:0">${(v.failed_conditions || []).map(c => `<li>${DS.escapeHtml(c.reason)}（实际值：${DS.escapeHtml(c.actual === "" || c.actual == null ? "空" : String(c.actual))}）</li>`).join("")}</ul></div>`
+        : "";
+      const dfEntries = Object.entries(v.delivery_fields || {}).filter(([, val]) => val !== "" && val !== null && val !== undefined);
+      const dfHtml = dfEntries.length
+        ? `<details class="ant-mt-3"><summary style="cursor:pointer;font-weight:600;font-size:13px">车辆交付明细字段（${dfEntries.length} 项）</summary><div class="df-grid">${dfEntries.map(([k, val]) => `<div><span class="muted">${DS.escapeHtml(k)}：</span>${DS.escapeHtml(String(val))}</div>`).join("")}</div></details>`
+        : "";
+      document.getElementById("msg-modal-title").textContent = `${v.vin || ""} · ${v.rule_name || "规则详情"}`;
+      document.getElementById("msg-modal-body").innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+          <div><span class="muted">判定状态：</span><strong>${DS.escapeHtml(stateLabel)}</strong></div>
+          <div><span class="muted">触发规则：</span>${DS.escapeHtml(v.rule_name || "")} (+${v.rule_offset_days ?? 89}天)</div>
+          <div><span class="muted">交付日期：</span>${DS.escapeHtml(v.delivery_date || "—")}</div>
+          <div><span class="muted">提醒日期：</span>${DS.escapeHtml(v.due_date || "—")}</div>
+          <div><span class="muted">车系 / 类型：</span>${DS.escapeHtml(v.series_name || "—")} / ${DS.escapeHtml(v.data_type || "空")}</div>
+          <div><span class="muted">所属门店：</span>${DS.escapeHtml(v.store || "—")}（${DS.escapeHtml(v.region || "无区域")}）</div>
+        </div>
+        ${failedHtml}
+        ${dfHtml}
+        <div class="ant-mt-3"><strong>收件人列表</strong><div class="ant-mt-1">${recHtml}</div></div>
+        <div class="feishu-preview ant-mt-3">
+          <div class="feishu-preview-head"><span>将发送的飞书私聊原文</span></div>
+          <div>${DS.escapeHtml(v.message_preview || "")}</div>
+        </div>
+      `;
+      openModal("msg-preview-modal");
+    }
+
     function fillUnmatched(data) {
       const body = document.getElementById("unmatched-body");
       const items = data.items || [];
-      document.getElementById("unmatched-count").textContent = `${data.count || 0} 台`;
+      const count = data.count || 0;
+      document.getElementById("unmatched-count").textContent = `${count} 台`;
+      const navBadge = document.getElementById("nav-unmatched-count");
+      if (navBadge) {
+        navBadge.textContent = String(count);
+        navBadge.hidden = count === 0;
+      }
       const rawGroups = data.by_store_code || {};
       const entries = Array.isArray(rawGroups)
         ? rawGroups.map(g => [g.store_code || "", g.count || 0])
         : Object.entries(rawGroups);
-      document.getElementById("unmatched-summary").textContent = items.length
-        ? "按店代码汇总：" + entries.map(([code, count]) => `${code || "无店代码"} ×${count}`).join(" · ")
-        : "当前车辆档案中没有未匹配门店的车辆。";
       if (!items.length) {
+        document.getElementById("unmatched-summary").textContent = "当前车辆档案中没有未匹配门店的车辆。";
         body.innerHTML = '<tr><td colspan="5" class="muted">没有未匹配门店的车辆</td></tr>';
         return;
       }
-      body.innerHTML = items.map(v => `<tr>
+      if (latestStatus && (latestStatus.store_count || 0) === 0) {
+        document.getElementById("unmatched-summary").textContent =
+          `尚未同步「参与考核特约店清单」（共 ${entries.length} 个店代码待核对）；配置飞书 .env 并同步门店后将自动匹配。`;
+      } else {
+        const previewGroups = entries.slice(0, 15).map(([code, c]) => `${code || "无店代码"} ×${c}`).join(" · ");
+        const tail = entries.length > 15 ? ` 等共 ${entries.length} 个店代码` : "";
+        document.getElementById("unmatched-summary").textContent = "按店代码汇总（前 15）：" + previewGroups + tail;
+      }
+      const rowsHtml = items.map(v => `<tr>
         <td>${DS.escapeHtml(v.vin || "")}</td>
         <td>${DS.escapeHtml(v.store_code || "—")}</td>
         <td>${DS.noBreakTail(v.store_name || v.store)}</td>
         <td>${DS.escapeHtml(v.delivery_date || "")}</td>
         <td>${DS.escapeHtml(v.due_date || "")}</td>
       </tr>`).join("");
+      const moreRow = data.truncated
+        ? `<tr><td colspan="5" class="muted">仅展示前 ${items.length} 条明细，共 ${count} 台未匹配车辆（完整清单可由 /api/unmatched 获取）</td></tr>`
+        : "";
+      body.innerHTML = rowsHtml + moreRow;
     }
     function fillLogs(items) {
       const body = document.getElementById("log-body");
       if (!items.length) {
-        body.innerHTML = '<tr><td colspan="7" class="muted">暂无</td></tr>';
+        body.innerHTML = '<tr><td colspan="9" class="muted">暂无</td></tr>';
         return;
       }
-      body.innerHTML = items.map(x => `<tr>
-        <td>${x.at || ""}</td><td>${x.date || ""}${x.dry_run ? " · dry-run" : ""}</td>
-        <td>${x.due_count ?? ""}</td><td>${x.sent ?? ""}</td><td>${x.skipped ?? ""}</td>
-        <td>${x.excluded ?? ""}</td><td>${x.failed ?? ""}</td><td>${x.unmatched ?? ""}</td>
-      </tr>`).join("");
+      body.innerHTML = items.map(x => {
+        const rlabel = (x.rule_names && x.rule_names.length) ? x.rule_names.join("、") : (x.rule_id || "全部启用规则");
+        return `<tr>
+          <td>${DS.escapeHtml(x.at || "")}</td>
+          <td>${DS.escapeHtml(rlabel)}</td>
+          <td>${DS.escapeHtml(x.date || "")}${x.dry_run ? " · dry-run" : ""}</td>
+          <td>${x.due_count ?? ""}</td><td>${x.sent ?? ""}</td><td>${x.skipped ?? ""}</td>
+          <td>${x.excluded ?? ""}</td><td>${x.failed ?? ""}</td><td>${x.unmatched ?? ""}</td>
+        </tr>`;
+      }).join("");
     }
+
     async function refreshAll(opts) {
       const dueSpin = !!(opts && opts.dueSpin);
       if (dueSpin) setSpin(document.getElementById("due-spin"), true);
@@ -466,18 +1420,905 @@
         fillStatus(status);
         const date = document.getElementById("due-date").value || status.now.slice(0, 10);
         document.getElementById("due-date").value = date;
-        const due = await api("/api/due?date=" + date);
-        fillDue(due);
-        const unmatched = await api("/api/unmatched");
-        fillUnmatched(unmatched);
-        const logs = await api("/api/logs");
-        fillLogs(logs.items || []);
+        const ruleId = document.getElementById("due-rule-filter")?.value || "";
+        const qs = new URLSearchParams({ date });
+        if (ruleId) qs.set("rule_id", ruleId);
+        const tasks = [
+          api("/api/due?" + qs.toString()).then(fillDue),
+          api("/api/unmatched?limit=200").then(fillUnmatched),
+          api("/api/logs").then(logs => fillLogs(logs.items || [])),
+        ];
+        if (currentTab === "rules") {
+          tasks.push(loadRulesSection(true));
+        }
+        await Promise.all(tasks);
       } finally {
         if (dueSpin) setSpin(document.getElementById("due-spin"), false);
       }
     }
+
+    /* ==================== 规则管理页 ==================== */
+    async function ensureSchema(force) {
+      if (!schemaCache || force) {
+        schemaCache = await api("/api/rules/schema");
+      }
+      return schemaCache;
+    }
+    function fieldMeta(key) {
+      const hit = (schemaCache?.fields || []).find(f => f.key === key);
+      if (hit) return hit;
+      if (typeof key === "string" && key.startsWith("delivery:")) {
+        const col = key.slice("delivery:".length);
+        return {
+          key,
+          label: col,
+          group: "车辆交付明细",
+          type: "enum",
+          dynamic: true,
+          operators: ["in", "not_in", "eq", "neq", "contains", "not_contains", "starts_with", "gt", "gte", "lt", "lte", "between", "is_empty", "is_not_empty"],
+          options: [],
+        };
+      }
+      return { key, label: key, type: "text", operators: ["eq"], options: [] };
+    }
+    function fieldDisplayLabel(key) {
+      const fm = fieldMeta(key);
+      return fm.dynamic ? `交付明细·${fm.label}` : fm.label;
+    }
+    function opMeta(key) {
+      return (schemaCache?.operators || []).find(o => o.key === key) || { key, label: key, value_kind: "scalar" };
+    }
+    function renderCondChipHtml(cond) {
+      const fm = fieldMeta(cond.field);
+      const om = opMeta(cond.op);
+      let valHtml = "";
+      if (om.value_kind === "list") {
+        valHtml = `<span class="cv">[${DS.escapeHtml((cond.value || []).join("、"))}]</span>`;
+      } else if (om.value_kind === "range") {
+        valHtml = `<span class="cv">${DS.escapeHtml((cond.value || []).join(" ~ "))}</span>`;
+      } else if (om.value_kind !== "none") {
+        valHtml = `<span class="cv">${DS.escapeHtml(cond.value ?? "")}</span>`;
+      }
+      return `<span class="cond-chip"><span class="cf">${DS.escapeHtml(fieldDisplayLabel(cond.field))}</span><span class="co">${DS.escapeHtml(om.label)}</span>${valHtml}</span>`;
+    }
+    function renderRuleConditionsBox(rule) {
+      const groups = rule.condition_groups || [];
+      const topTag = `<span class="rule-logic-tag">${rule.match_mode === "any" ? "满足任一 (OR)" : "满足全部 (AND)"}</span>`;
+      if (groups.length) {
+        return topTag + groups.map(g => {
+          const gTag = `<span class="rule-logic-tag">${g.match_mode === "any" ? "任一" : "全部"}</span>`;
+          return `<span class="cond-group-pill">${gTag}${(g.conditions || []).map(renderCondChipHtml).join("")}</span>`;
+        }).join("");
+      }
+      const conds = rule.conditions || [];
+      if (!conds.length) {
+        return '<span class="ant-tag">无附加字段限制（到期即提醒）</span>';
+      }
+      return topTag + conds.map(renderCondChipHtml).join("");
+    }
+    function renderRulesList(rules) {
+      const host = document.getElementById("rules-list");
+      if (!rules.length) {
+        host.innerHTML = `<div class="ant-card"><div class="ant-card-body"><div class="ant-empty">
+          <div class="ant-empty-title">暂无提醒规则</div>
+          <div class="ant-empty-desc">点击右上角「新建规则」，按车辆字段自定义您的第一条提醒规则。</div>
+          <div class="ant-empty-actions"><button type="button" class="ant-btn ant-btn-primary" onclick="openRuleDrawer(null)">新建规则</button></div>
+        </div></div></div>`;
+        return;
+      }
+      const roleLabels = { manager: "门店服务经理", supervisor: "对应门店督导" };
+      host.innerHTML = rules.map(r => {
+        const enabled = !!r.enabled;
+        const roles = ((r.recipients && r.recipients.roles) || []).map(k => roleLabels[k] || k).join(" + ") || "未指定";
+        const trigger = r.trigger || {};
+        return `<article class="rule-card ${enabled ? "is-enabled" : "is-disabled"}">
+          <div class="rule-card-head">
+            <div class="rule-card-title-wrap">
+              <button type="button" class="rule-switch" role="switch" aria-checked="${enabled}" aria-label="切换启用状态：${DS.escapeHtml(r.name)}" onclick="toggleRuleCard('${DS.escapeHtml(r.id)}', ${!enabled}, this)"></button>
+              <div>
+                <div class="rule-card-title-row">
+                  <h3 class="rule-card-title">${DS.escapeHtml(r.name)}</h3>
+                  ${enabled ? '<span class="ant-tag ant-tag-success">已启用</span>' : '<span class="ant-tag">已停用</span>'}
+                  <span class="ant-tag">优先级 ${r.priority ?? 100}</span>
+                </div>
+                ${r.description ? `<p class="rule-card-desc">${DS.escapeHtml(r.description)}</p>` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="rule-meta-pills">
+            <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-clock-circle"/></svg>交付日期 +${trigger.offset_days ?? 89} 天 · 每日 ${DS.escapeHtml(trigger.time || "09:00")}</span>
+            <span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>${DS.escapeHtml(roles)}</span>
+            ${(r.recipients && r.recipients.require_matched_store !== false) ? '<span class="rule-meta-pill"><svg class="ai" aria-hidden="true"><use href="#i-shop"/></svg>仅匹配考核门店</span>' : ""}
+          </div>
+          <div class="rule-cond-box">${renderRuleConditionsBox(r)}</div>
+          <div class="rule-card-foot">
+            <div class="rule-stats">
+              <span>今日到期 <strong>${r.today_due ?? 0}</strong></span>
+              <span class="stat-ok">预计可发 <strong>${r.today_eligible ?? 0}</strong></span>
+              <span>规则排除 <strong>${r.today_excluded ?? 0}</strong></span>
+              <span>未匹配 <strong>${r.today_unmatched ?? 0}</strong></span>
+            </div>
+            <div class="rule-actions">
+              <button type="button" class="ant-btn ant-btn-sm" onclick="openRuleDrawer('${DS.escapeHtml(r.id)}', false)"><svg class="ai" aria-hidden="true"><use href="#i-edit"/></svg>编辑</button>
+              <button type="button" class="ant-btn ant-btn-sm" onclick="openRuleDrawer('${DS.escapeHtml(r.id)}', true)"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>试算</button>
+              <button type="button" class="ant-btn ant-btn-sm" onclick="duplicateRuleCard('${DS.escapeHtml(r.id)}')">复制</button>
+              <button type="button" class="ant-btn ant-btn-sm ant-btn-danger" onclick="askDeleteRule('${DS.escapeHtml(r.id)}')"><svg class="ai" aria-hidden="true"><use href="#i-delete"/></svg>删除</button>
+            </div>
+          </div>
+        </article>`;
+      }).join("");
+    }
+    async function loadRulesSection(silent) {
+      const btn = !silent ? document.getElementById("btn-refresh-rules") : null;
+      const task = async () => {
+        try {
+          await ensureSchema(false);
+          const data = await api("/api/rules");
+          rulesCache = data.rules || [];
+          renderRulesList(rulesCache);
+        } catch (e) {
+          showMessage("error", "加载规则失败：" + e.message);
+        }
+      };
+      if (btn) await withLoading(btn, task);
+      else await task();
+    }
+    async function toggleRuleCard(id, nextEnabled, sw) {
+      if (sw) sw.disabled = true;
+      try {
+        await api(`/api/rules/${encodeURIComponent(id)}/toggle`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: nextEnabled }),
+        });
+        showMessage("success", nextEnabled ? "规则已启用" : "规则已停用");
+        await loadRulesSection(true);
+        await refreshAll();
+      } catch (e) {
+        showMessage("error", e.message);
+      } finally {
+        if (sw) sw.disabled = false;
+      }
+    }
+    async function duplicateRuleCard(id) {
+      try {
+        const res = await api(`/api/rules/${encodeURIComponent(id)}/duplicate`, { method: "POST" });
+        showMessage("success", `已复制为草稿「${res.rule.name}」`);
+        await loadRulesSection(true);
+        await refreshAll();
+      } catch (e) {
+        showMessage("error", e.message);
+      }
+    }
+    function askDeleteRule(id) {
+      const rule = rulesCache.find(r => r.id === id);
+      const name = rule ? rule.name : id;
+      showConfirmDialog({
+        title: "删除提醒规则",
+        bodyHtml: `<p>确定删除规则 <strong>${DS.escapeHtml(name)}</strong> 吗？</p><p class="muted">删除后该规则不再定时触发；历史发送日志与周报数据不受影响。</p>`,
+        okText: "确认删除",
+        danger: true,
+        onOk: async () => {
+          try {
+            await api(`/api/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
+            showMessage("success", "规则已删除");
+            await loadRulesSection(true);
+            await refreshAll();
+          } catch (e) {
+            showMessage("error", e.message);
+          }
+        },
+      });
+    }
+
+    /* ==================== 规则编辑抽屉（核心可视化构建器） ==================== */
+    function initSchemaStaticControls() {
+      if (!schemaCache) return;
+      const dfSel = document.getElementById("ed-date-field");
+      dfSel.innerHTML = (schemaCache.date_fields || []).map(d => `<option value="${DS.escapeHtml(d.value)}">${DS.escapeHtml(d.label)}</option>`).join("");
+      const roleHost = document.getElementById("ed-roles");
+      roleHost.innerHTML = (schemaCache.recipient_roles || []).map(r =>
+        `<label class="role-pick"><input type="checkbox" name="ed-role" value="${DS.escapeHtml(r.value)}"><span>${DS.escapeHtml(r.label)}</span></label>`
+      ).join("");
+      const allVars = schemaCache.template_vars || [];
+      const baseVars = allVars.filter(v => !v.dynamic);
+      const dynVars = allVars.filter(v => v.dynamic);
+      const varHost = document.getElementById("ed-var-chips");
+      varHost.innerHTML = baseVars.map(v =>
+        `<button type="button" class="var-chip" title="${DS.escapeHtml(v.label)}（如 ${DS.escapeHtml(v.example)}）" onclick="insertTemplateVar('${DS.escapeHtml(v.key)}')">${DS.escapeHtml(v.label)} {${DS.escapeHtml(v.key)}}</button>`
+      ).join("");
+      const dynWrap = document.getElementById("ed-delivery-vars-wrap");
+      const dynHost = document.getElementById("ed-delivery-var-chips");
+      if (dynVars.length) {
+        dynWrap.hidden = false;
+        document.getElementById("ed-delivery-vars-summary").textContent = `展开「车辆交付明细」模板变量（${dynVars.length} 列）`;
+        dynHost.innerHTML = dynVars.map((v, i) =>
+          `<button type="button" class="var-chip" title="${DS.escapeHtml(v.label)}${v.example ? "（如 " + DS.escapeHtml(v.example) + "）" : ""}" onclick="insertDynamicTemplateVar(${i})">${DS.escapeHtml(v.label)}</button>`
+        ).join("");
+      } else {
+        dynWrap.hidden = true;
+        dynHost.innerHTML = "";
+      }
+      const dHeaders = schemaCache.delivery_headers || [];
+      const infoEl = document.getElementById("ed-delivery-info");
+      if (infoEl) {
+        infoEl.innerHTML = dHeaders.length
+          ? `<span>已自动载入「车辆交付明细」全部 <strong>${dHeaders.length}</strong> 个字段及候选值，点击下方字段框可直接搜索选用。</span>`
+          : `<span>当前尚未导入「车辆交付明细」；导入后表内全部非敏感列及候选值会自动出现，也可在字段框直接搜索输入列名预配。</span>`;
+      }
+    }
+    function insertDynamicTemplateVar(idx) {
+      const dynVars = (schemaCache?.template_vars || []).filter(v => v.dynamic);
+      if (dynVars[idx]) insertTemplateVar(dynVars[idx].key);
+    }
+    async function openRuleDrawer(ruleId, autoPreview) {
+      try {
+        await ensureSchema(true);
+        initSchemaStaticControls();
+        if (!rulesCache.length) {
+          const data = await api("/api/rules");
+          rulesCache = data.rules || [];
+        }
+      } catch (e) {
+        showMessage("error", "加载规则配置失败：" + e.message);
+        return;
+      }
+
+      const existing = ruleId ? rulesCache.find(r => r.id === ruleId) : null;
+      edState.editingId = existing ? existing.id : null;
+      edState.previewSample = null;
+      edState.previewData = null;
+
+      document.getElementById("drawer-title").textContent = existing ? `编辑规则 · ${existing.name}` : "新建提醒规则";
+      document.getElementById("ed-name").value = existing ? existing.name : "";
+      document.getElementById("ed-desc").value = existing ? (existing.description || "") : "";
+      document.getElementById("ed-priority").value = existing ? (existing.priority ?? 100) : 100;
+      edState.enabled = existing ? !!existing.enabled : true;
+      document.getElementById("ed-enabled").setAttribute("aria-checked", String(edState.enabled));
+
+      const trig = existing?.trigger || { date_field: "delivery_date", offset_days: 89, time: "09:00" };
+      const dfSel = document.getElementById("ed-date-field");
+      const dfVal = trig.date_field || "delivery_date";
+      if (!Array.from(dfSel.options).some(o => o.value === dfVal)) {
+        const opt = document.createElement("option");
+        opt.value = dfVal;
+        opt.textContent = fieldDisplayLabel(dfVal);
+        dfSel.appendChild(opt);
+      }
+      dfSel.value = dfVal;
+      document.getElementById("ed-offset").value = trig.offset_days ?? 89;
+      document.getElementById("ed-time").value = trig.time || "09:00";
+
+      edState.topLogic = existing?.match_mode || "all";
+      if (existing && Array.isArray(existing.condition_groups) && existing.condition_groups.length) {
+        edState.groups = existing.condition_groups.map(g => ({
+          match_mode: g.match_mode || "all",
+          conditions: (g.conditions || []).map(c => ({ field: c.field, op: c.op, value: Array.isArray(c.value) ? [...c.value] : c.value })),
+        }));
+      } else if (existing && Array.isArray(existing.conditions) && existing.conditions.length) {
+        edState.groups = [{
+          match_mode: existing.match_mode || "all",
+          conditions: existing.conditions.map(c => ({ field: c.field, op: c.op, value: Array.isArray(c.value) ? [...c.value] : c.value })),
+        }];
+      } else {
+        edState.groups = [{
+          match_mode: "all",
+          conditions: existing ? [] : [{ field: "series_name", op: "in", value: [] }],
+        }];
+      }
+
+      const roles = existing?.recipients?.roles || ["manager", "supervisor"];
+      document.querySelectorAll('#ed-roles input[name="ed-role"]').forEach(cb => {
+        cb.checked = roles.includes(cb.value);
+      });
+      document.getElementById("ed-require-store").checked = existing?.recipients?.require_matched_store !== false;
+      document.getElementById("ed-template").value = existing?.message_template || schemaCache.default_template || "";
+      document.getElementById("ed-preview-date").value = document.getElementById("due-date").value || (latestStatus?.now || "").slice(0, 10);
+      document.getElementById("ed-error-hint").textContent = "";
+      document.getElementById("ed-preview-result").innerHTML = '<span class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时验证本规则命中与排除情况。</span>';
+
+      syncTopLogicUI();
+      renderConditionGroupsEditor();
+      updateEditorDerived();
+      renderTemplatePreview();
+
+      const drawer = document.getElementById("rule-drawer");
+      drawer.classList.add("is-mounted");
+      requestAnimationFrame(() => {
+        drawer.querySelector(".ant-drawer-mask")?.classList.add("is-open");
+        drawer.classList.add("is-open");
+      });
+      if (autoPreview) {
+        window.setTimeout(() => runEditorPreview(), 160);
+      }
+    }
+    function closeRuleDrawer() {
+      const drawer = document.getElementById("rule-drawer");
+      drawer.classList.remove("is-open");
+      drawer.querySelector(".ant-drawer-mask")?.classList.remove("is-open");
+      window.setTimeout(() => { drawer.classList.remove("is-mounted"); }, 220);
+    }
+    function toggleEditorEnabled() {
+      edState.enabled = !edState.enabled;
+      document.getElementById("ed-enabled").setAttribute("aria-checked", String(edState.enabled));
+    }
+    function setOffsetPreset(days) {
+      document.getElementById("ed-offset").value = String(days);
+      updateEditorDerived();
+      renderTemplatePreview();
+    }
+    function updateEditorDerived() {
+      const offset = Math.max(0, parseInt(document.getElementById("ed-offset").value || "0", 10) || 0);
+      const baseStr = document.getElementById("ed-preview-date").value || (latestStatus?.now || "").slice(0, 10);
+      const hint = document.getElementById("ed-offset-hint");
+      if (baseStr && /^\d{4}-\d{2}-\d{2}$/.test(baseStr)) {
+        const d = new Date(baseStr + "T00:00:00Z");
+        d.setUTCDate(d.getUTCDate() - offset);
+        const deliv = d.toISOString().slice(0, 10);
+        hint.textContent = `日期换算：若在 ${baseStr} 触发，将匹配交付日期为 ${deliv} 的车辆（交付后第 ${offset} 天）。`;
+      } else {
+        hint.textContent = `按交付日期 + ${offset} 天计算提醒日。`;
+      }
+      renderTemplatePreview();
+    }
+    function setTopLogic(mode) {
+      edState.topLogic = mode;
+      if (edState.groups.length === 1) edState.groups[0].match_mode = mode;
+      syncTopLogicUI();
+      updateConditionSummaryBanner();
+    }
+    function syncTopLogicUI() {
+      document.querySelectorAll("#ed-top-logic .ant-segmented-item").forEach(btn => {
+        const active = btn.getAttribute("data-mode") === edState.topLogic;
+        btn.classList.toggle("ant-segmented-item-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+    }
+    function addConditionGroup() {
+      edState.groups.push({ match_mode: "all", conditions: [{ field: "series_name", op: "in", value: [] }] });
+      renderConditionGroupsEditor();
+    }
+    function removeConditionGroup(gi) {
+      edState.groups.splice(gi, 1);
+      if (!edState.groups.length) edState.groups.push({ match_mode: edState.topLogic, conditions: [] });
+      renderConditionGroupsEditor();
+    }
+    function setGroupLogic(gi, mode) {
+      edState.groups[gi].match_mode = mode;
+      if (edState.groups.length === 1) {
+        edState.topLogic = mode;
+        syncTopLogicUI();
+      }
+      renderConditionGroupsEditor();
+    }
+    function addConditionRow(gi) {
+      edState.groups[gi].conditions.push({ field: "series_name", op: "in", value: [] });
+      renderConditionGroupsEditor();
+    }
+    function removeConditionRow(gi, ci) {
+      edState.groups[gi].conditions.splice(ci, 1);
+      renderConditionGroupsEditor();
+    }
+    function defaultValueForOp(fieldKey, opKey) {
+      const kind = opMeta(opKey).value_kind;
+      if (kind === "none") return null;
+      if (kind === "list") return [];
+      if (kind === "range") return ["", ""];
+      return "";
+    }
+    function onCondFieldChange(gi, ci, newField) {
+      const cond = edState.groups[gi].conditions[ci];
+      const fm = fieldMeta(newField);
+      cond.field = newField;
+      if (!fm.operators.includes(cond.op)) {
+        cond.op = fm.operators[0] || "eq";
+      }
+      cond.value = defaultValueForOp(cond.field, cond.op);
+      renderConditionGroupsEditor();
+    }
+    function onCondOpChange(gi, ci, newOp) {
+      const cond = edState.groups[gi].conditions[ci];
+      const oldKind = opMeta(cond.op).value_kind;
+      const newKind = opMeta(newOp).value_kind;
+      cond.op = newOp;
+      if (oldKind !== newKind) {
+        if (oldKind === "scalar" && newKind === "list" && cond.value) cond.value = [String(cond.value)];
+        else if (oldKind === "list" && newKind === "scalar" && Array.isArray(cond.value) && cond.value.length) cond.value = String(cond.value[0]);
+        else cond.value = defaultValueForOp(cond.field, newOp);
+      }
+      renderConditionGroupsEditor();
+    }
+    function addListTag(gi, ci, raw) {
+      const cond = edState.groups[gi].conditions[ci];
+      if (!Array.isArray(cond.value)) cond.value = [];
+      const parts = String(raw || "").split(/[,，\n]+/).map(x => x.trim()).filter(Boolean);
+      for (const p of parts) {
+        if (!cond.value.includes(p)) cond.value.push(p);
+      }
+      renderConditionGroupsEditor();
+    }
+    function toggleListFacetIdx(gi, ci, oi) {
+      const cond = edState.groups[gi].conditions[ci];
+      const opt = (fieldMeta(cond.field).options || [])[oi];
+      if (!opt) return;
+      const val = opt.value;
+      if (!Array.isArray(cond.value)) cond.value = [];
+      const idx = cond.value.indexOf(val);
+      if (idx >= 0) cond.value.splice(idx, 1);
+      else cond.value.push(val);
+      renderConditionGroupsEditor();
+    }
+    function pickScalarFacetIdx(gi, ci, oi) {
+      const cond = edState.groups[gi].conditions[ci];
+      const opt = (fieldMeta(cond.field).options || [])[oi];
+      if (!opt) return;
+      cond.value = opt.value;
+      renderConditionGroupsEditor();
+    }
+    function removeListTag(gi, ci, vi) {
+      const cond = edState.groups[gi].conditions[ci];
+      if (Array.isArray(cond.value)) cond.value.splice(vi, 1);
+      renderConditionGroupsEditor();
+    }
+    function setScalarVal(gi, ci, val) {
+      edState.groups[gi].conditions[ci].value = val;
+      updateConditionSummaryBanner();
+    }
+    function setRangeVal(gi, ci, slot, val) {
+      const cond = edState.groups[gi].conditions[ci];
+      if (!Array.isArray(cond.value) || cond.value.length !== 2) cond.value = ["", ""];
+      cond.value[slot] = val;
+      updateConditionSummaryBanner();
+    }
+
+    function addDeliveryFieldCondition(gi) {
+      const input = document.getElementById("custom-deliv-col-" + gi);
+      const col = (input ? input.value : "").trim();
+      if (!col) {
+        showMessage("warning", "请输入「车辆交付明细」中的列名");
+        return;
+      }
+      const key = "delivery:" + col;
+      const fm = fieldMeta(key);
+      const op = fm.operators[0] || "in";
+      edState.groups[gi].conditions.push({ field: key, op, value: defaultValueForOp(key, op) });
+      renderConditionGroupsEditor();
+    }
+    function filterFacetChips(inputEl) {
+      const q = (inputEl.value || "").trim().toLowerCase();
+      const box = inputEl.closest(".facet-box");
+      if (!box) return;
+      box.querySelectorAll(".facet-chip").forEach(btn => {
+        const txt = (btn.getAttribute("data-facet-text") || "").toLowerCase();
+        btn.hidden = !!q && !txt.includes(q);
+      });
+    }
+
+    function buildFieldSelectHtml(selectedField, gi, ci) {
+      const fm = fieldMeta(selectedField);
+      const pid = `fp-${gi}-${ci}`;
+      const srcBadge = fm.dynamic ? '<span class="field-picker-src">交付明细</span>' : "";
+      return `<div class="field-picker" id="${pid}" data-gi="${gi}" data-ci="${ci}">
+        <button type="button" class="field-picker-btn" aria-haspopup="listbox" aria-expanded="false" onclick="toggleFieldPicker(${gi}, ${ci}, event)">
+          <span class="field-picker-label" title="${DS.escapeHtml(fieldDisplayLabel(selectedField))}">${srcBadge}<span>${DS.escapeHtml(fm.label)}</span></span>
+          <svg class="ai field-picker-caret" aria-hidden="true"><use href="#i-down"/></svg>
+        </button>
+        <div class="field-picker-pop" role="listbox" aria-label="搜索并选择规则字段" onclick="event.stopPropagation()">
+          <div class="field-picker-search-wrap">
+            <svg class="ai" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" class="field-picker-search" placeholder="搜索字段名 / 分组…" oninput="renderFieldPickerOptions(${gi}, ${ci}, this.value)" onkeydown="onFieldPickerKeydown(${gi}, ${ci}, event)">
+          </div>
+          <div class="field-picker-list"></div>
+          <div class="field-picker-footer"></div>
+        </div>
+      </div>`;
+    }
+    let openFieldPickerKey = null;
+    function closeAllFieldPickers() {
+      openFieldPickerKey = null;
+      document.querySelectorAll(".field-picker.is-open").forEach(el => {
+        el.classList.remove("is-open");
+        el.querySelector(".field-picker-btn")?.setAttribute("aria-expanded", "false");
+      });
+    }
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest(".field-picker")) closeAllFieldPickers();
+    });
+    function toggleFieldPicker(gi, ci, ev) {
+      if (ev) ev.stopPropagation();
+      const key = `${gi}-${ci}`;
+      const host = document.getElementById("fp-" + key);
+      if (!host) return;
+      const wasOpen = host.classList.contains("is-open");
+      closeAllFieldPickers();
+      if (wasOpen) return;
+      openFieldPickerKey = key;
+      host.classList.add("is-open");
+      host.querySelector(".field-picker-btn")?.setAttribute("aria-expanded", "true");
+      const input = host.querySelector(".field-picker-search");
+      const pop = host.querySelector(".field-picker-pop");
+      if (input) {
+        input.value = "";
+        renderFieldPickerOptions(gi, ci, "");
+        requestAnimationFrame(() => {
+          input.focus();
+          if (pop) pop.scrollIntoView({ block: "nearest" });
+        });
+      }
+    }
+    function _allSelectableFields(selectedField) {
+      const list = [...(schemaCache?.fields || [])];
+      if (selectedField && !list.some(f => f.key === selectedField)) {
+        list.push(fieldMeta(selectedField));
+      }
+      return list;
+    }
+    function renderFieldPickerOptions(gi, ci, query) {
+      const host = document.getElementById(`fp-${gi}-${ci}`);
+      if (!host) return;
+      const cond = edState.groups[gi]?.conditions?.[ci];
+      const selectedField = cond ? cond.field : "";
+      const q = String(query || "").trim().toLowerCase();
+      const allFields = _allSelectableFields(selectedField);
+      const matched = q
+        ? allFields.filter(f =>
+            String(f.label || "").toLowerCase().includes(q) ||
+            String(f.group || "").toLowerCase().includes(q) ||
+            String(f.key || "").toLowerCase().includes(q)
+          )
+        : allFields;
+
+      const byGroup = new Map();
+      for (const f of matched) {
+        const g = f.group || "其他";
+        if (!byGroup.has(g)) byGroup.set(g, []);
+        byGroup.get(g).push(f);
+      }
+      const listEl = host.querySelector(".field-picker-list");
+      const typeTagMap = { date: "日期", number: "数值", boolean: "布尔" };
+      if (!matched.length) {
+        listEl.innerHTML = '<div class="field-picker-empty">未找到匹配字段</div>';
+      } else {
+        let html = "";
+        for (const [group, items] of byGroup.entries()) {
+          const gTitle = group === "车辆交付明细" ? `车辆交付明细（${items.length} 列）` : `${group}（${items.length}）`;
+          html += `<div class="field-picker-group-title">${DS.escapeHtml(gTitle)}</div>`;
+          html += items.map(f => {
+            const isSel = f.key === selectedField;
+            const tTag = typeTagMap[f.type] ? `<span class="ant-tag" style="font-size:10px;padding:0 5px">${typeTagMap[f.type]}</span>` : "";
+            const optCnt = (f.options && f.options.length) ? `<span>${f.options.length} 候选</span>` : "";
+            const checkIcon = isSel ? '<svg class="ai" aria-hidden="true"><use href="#i-check"/></svg>' : "";
+            return `<button type="button" class="field-picker-opt ${isSel ? "is-selected" : ""}" data-field-key="${DS.escapeHtml(f.key)}" onclick="pickFieldFromPicker(${gi}, ${ci}, this.getAttribute('data-field-key'))">
+              <span class="field-picker-opt-main"><span>${DS.escapeHtml(f.label)}</span>${tTag}</span>
+              <span class="field-picker-opt-meta">${optCnt}${checkIcon}</span>
+            </button>`;
+          }).join("");
+        }
+        listEl.innerHTML = html;
+      }
+
+      const footEl = host.querySelector(".field-picker-footer");
+      const rawQuery = String(query || "").trim();
+      const exactKey = "delivery:" + rawQuery;
+      if (rawQuery && !allFields.some(f => f.key === exactKey || f.label === rawQuery)) {
+        footEl.innerHTML = `<button type="button" class="field-picker-custom" data-custom-col="${DS.escapeHtml(rawQuery)}" onclick="pickFieldFromPicker(${gi}, ${ci}, 'delivery:' + this.getAttribute('data-custom-col'))"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>使用交付明细自定义列「${DS.escapeHtml(rawQuery)}」</button>`;
+      } else {
+        footEl.innerHTML = "";
+      }
+    }
+    function pickFieldFromPicker(gi, ci, fieldKey) {
+      closeAllFieldPickers();
+      if (!fieldKey) return;
+      onCondFieldChange(gi, ci, fieldKey);
+    }
+    function onFieldPickerKeydown(gi, ci, ev) {
+      const host = document.getElementById(`fp-${gi}-${ci}`);
+      if (!host) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeAllFieldPickers();
+        host.querySelector(".field-picker-btn")?.focus();
+        return;
+      }
+      const opts = Array.from(host.querySelectorAll(".field-picker-opt"));
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        if (!opts.length) return;
+        ev.preventDefault();
+        let idx = opts.findIndex(el => el.classList.contains("is-active"));
+        opts.forEach(el => el.classList.remove("is-active"));
+        idx = ev.key === "ArrowDown" ? (idx + 1) % opts.length : (idx <= 0 ? opts.length - 1 : idx - 1);
+        opts[idx].classList.add("is-active");
+        opts[idx].scrollIntoView({ block: "nearest" });
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        const active = host.querySelector(".field-picker-opt.is-active") || opts[0];
+        if (active) {
+          pickFieldFromPicker(gi, ci, active.getAttribute("data-field-key"));
+        } else {
+          const customBtn = host.querySelector(".field-picker-custom");
+          if (customBtn) pickFieldFromPicker(gi, ci, "delivery:" + customBtn.getAttribute("data-custom-col"));
+        }
+      }
+    }
+    function renderFacetBoxHtml(opts, gi, ci, mode, currentVals) {
+      if (!opts.length) return "";
+      const searchHtml = opts.length > 8
+        ? `<input class="ant-input facet-search" type="search" placeholder="搜索 ${opts.length} 个候选值…" oninput="filterFacetChips(this)">`
+        : "";
+      const chips = opts.map((o, oi) => {
+        const picked = mode === "list"
+          ? currentVals.includes(o.value)
+          : String(currentVals ?? "") === o.value;
+        const cnt = o.count ? ` (${o.count})` : "";
+        const fn = mode === "list" ? `toggleListFacetIdx(${gi},${ci},${oi})` : `pickScalarFacetIdx(${gi},${ci},${oi})`;
+        const searchText = `${o.label} ${o.value}`;
+        return `<button type="button" class="facet-chip ${picked ? "is-picked" : ""}" data-facet-text="${DS.escapeHtml(searchText)}" onclick="${fn}">${DS.escapeHtml(o.label)}${cnt}</button>`;
+      }).join("");
+      return `<div class="facet-box">${searchHtml}<div class="facet-bar">${chips}</div></div>`;
+    }
+    function buildValueEditorHtml(cond, gi, ci) {
+      const fm = fieldMeta(cond.field);
+      const om = opMeta(cond.op);
+      const opts = fm.options || [];
+      if (om.value_kind === "none") {
+        return '<div class="ed-hint" style="padding:7px 2px">无需填写目标值</div>';
+      }
+      if (om.value_kind === "range") {
+        const inputType = fm.type === "date" ? "date" : "number";
+        const pair = Array.isArray(cond.value) ? cond.value : ["", ""];
+        return `<div class="cond-range">
+          <input class="ant-input" type="${inputType}" value="${DS.escapeHtml(pair[0] ?? "")}" placeholder="起始" oninput="setRangeVal(${gi},${ci},0,this.value)">
+          <span class="muted">~</span>
+          <input class="ant-input" type="${inputType}" value="${DS.escapeHtml(pair[1] ?? "")}" placeholder="结束" oninput="setRangeVal(${gi},${ci},1,this.value)">
+        </div>`;
+      }
+      if (om.value_kind === "list") {
+        const vals = Array.isArray(cond.value) ? cond.value : [];
+        const pills = vals.map((v, vi) =>
+          `<span class="tag-pill">${DS.escapeHtml(v)}<button type="button" aria-label="移除 ${DS.escapeHtml(v)}" onclick="removeListTag(${gi},${ci},${vi})">×</button></span>`
+        ).join("");
+        const facets = renderFacetBoxHtml(opts, gi, ci, "list", vals);
+        return `<div class="tag-editor">${pills}<input type="text" placeholder="输入值后按回车，或点下方候选" onkeydown="if(event.key==='Enter'||event.key===','){event.preventDefault();if(this.value.trim()){addListTag(${gi},${ci},this.value);}}" onblur="if(this.value.trim()){addListTag(${gi},${ci},this.value);}"></div>${facets}`;
+      }
+      // scalar（日期/数值/文本均支持下方候选值一键选用）
+      const facets = renderFacetBoxHtml(opts, gi, ci, "scalar", cond.value);
+      if (fm.type === "date") {
+        return `<input class="ant-input" type="date" value="${DS.escapeHtml(cond.value ?? "")}" oninput="setScalarVal(${gi},${ci},this.value)">${facets}`;
+      }
+      if (fm.type === "number") {
+        const ph = fm.key === "aftersales_nps_score" ? "输入 0~10 整数" : "输入数字";
+        return `<input class="ant-input" type="number" step="any" placeholder="${ph}" value="${DS.escapeHtml(cond.value ?? "")}" oninput="setScalarVal(${gi},${ci},this.value)">${facets}`;
+      }
+      return `<input class="ant-input" type="text" placeholder="输入目标值或点选下方候选" value="${DS.escapeHtml(cond.value ?? "")}" oninput="setScalarVal(${gi},${ci},this.value)">${facets}`;
+    }
+
+    function renderConditionGroupsEditor() {
+      const host = document.getElementById("ed-cond-groups");
+      const multi = edState.groups.length > 1;
+      host.innerHTML = edState.groups.map((g, gi) => {
+        const gHead = multi
+          ? `<div class="cond-group-head">
+              <div class="ant-flex" style="gap:8px;align-items:center">
+                <strong style="font-size:12px">条件组 ${gi + 1}</strong>
+                <div class="ant-segmented">
+                  <button type="button" class="ant-segmented-item ${g.match_mode === "all" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'all')">组内全部 (AND)</button>
+                  <button type="button" class="ant-segmented-item ${g.match_mode === "any" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'any')">组内任一 (OR)</button>
+                </div>
+              </div>
+              <button type="button" class="ant-btn ant-btn-sm ant-btn-danger" onclick="removeConditionGroup(${gi})">移除此组</button>
+            </div>`
+          : "";
+        const rowsHtml = (g.conditions || []).map((c, ci) => {
+          const fm = fieldMeta(c.field);
+          const opSel = `<select class="ant-select" aria-label="操作符" onchange="onCondOpChange(${gi}, ${ci}, this.value)">`
+            + (fm.operators || []).map(ok => `<option value="${DS.escapeHtml(ok)}" ${ok === c.op ? "selected" : ""}>${DS.escapeHtml(opMeta(ok).label)}</option>`).join("")
+            + "</select>";
+          return `<div class="cond-row">
+            ${buildFieldSelectHtml(c.field, gi, ci)}
+            ${opSel}
+            <div class="cond-val-col">${buildValueEditorHtml(c, gi, ci)}</div>
+            <button type="button" class="ant-btn ant-btn-sm ant-btn-text cond-del-btn" aria-label="删除条件" onclick="removeConditionRow(${gi},${ci})"><svg class="ai" aria-hidden="true"><use href="#i-delete"/></svg></button>
+          </div>`;
+        }).join("");
+        const emptyHint = !g.conditions.length ? '<div class="muted" style="font-size:12px;margin-bottom:8px">当前无筛选条件，所有到期车辆都会命中。</div>' : "";
+        return `<div class="cond-group-card">
+          ${gHead}
+          <div class="cond-rows">${rowsHtml}</div>
+          ${emptyHint}
+          <div class="ant-flex ant-mt-2" style="gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="ant-btn ant-btn-sm" onclick="addConditionRow(${gi})"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>添加字段条件</button>
+          </div>
+        </div>`;
+      }).join("");
+      updateConditionSummaryBanner();
+    }
+
+    function describeCondText(c) {
+      const lbl = fieldDisplayLabel(c.field);
+      const om = opMeta(c.op);
+      if (om.value_kind === "none") return `${lbl} ${om.label}`;
+      if (om.value_kind === "list") return `${lbl} ${om.label} [${(c.value || []).join("、") || "待填"}]`;
+      if (om.value_kind === "range") return `${lbl} ${om.label} ${(c.value || ["", ""]).join(" ~ ")}`;
+      return `${lbl} ${om.label} ${c.value || "待填"}`;
+    }
+    function updateConditionSummaryBanner() {
+      const el = document.getElementById("ed-cond-summary");
+      const topJoin = edState.topLogic === "any" ? " 或 " : " 且 ";
+      if (edState.groups.length > 1) {
+        const parts = edState.groups.map(g => {
+          const gj = g.match_mode === "any" ? " 或 " : " 且 ";
+          const inner = (g.conditions || []).map(describeCondText).join(gj) || "无条件";
+          return `(${inner})`;
+        });
+        el.textContent = "语义预览：" + parts.join(topJoin);
+      } else {
+        const conds = (edState.groups[0] && edState.groups[0].conditions) || [];
+        el.textContent = conds.length ? "语义预览：" + conds.map(describeCondText).join(topJoin) : "语义预览：无附加字段限制（到期即提醒）";
+      }
+    }
+
+    function insertTemplateVar(varKey) {
+      const ta = document.getElementById("ed-template");
+      const token = "{" + varKey + "}";
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+      ta.focus();
+      ta.setSelectionRange(start + token.length, start + token.length);
+      renderTemplatePreview();
+    }
+    function resetDefaultTemplate() {
+      if (schemaCache?.default_template) {
+        document.getElementById("ed-template").value = schemaCache.default_template;
+        renderTemplatePreview();
+      }
+    }
+    function renderTemplatePreview() {
+      const tpl = document.getElementById("ed-template").value || "";
+      const sample = edState.previewSample || SAMPLE_VEHICLE;
+      const ruleName = document.getElementById("ed-name").value.trim() || "未命名规则";
+      const offsetDays = document.getElementById("ed-offset").value || "89";
+      const ctx = {
+        ...sample,
+        series_name: sample.series_name || sample.series || "",
+        aftersales_nps_score: sample.aftersales_nps_score === null || sample.aftersales_nps_score === undefined ? "" : String(sample.aftersales_nps_score),
+        rule_name: ruleName,
+        offset_days: String(offsetDays),
+      };
+      const rendered = tpl.replace(/\{([^{}\r\n]+)\}/g, (m, k) => {
+        if (k in ctx) return String(ctx[k] ?? "");
+        if (k.startsWith("delivery:")) {
+          const col = k.slice("delivery:".length);
+          const df = sample.delivery_fields || {};
+          return String(df[col] ?? "");
+        }
+        return m;
+      });
+      document.getElementById("ed-preview-text").textContent = rendered;
+      document.getElementById("ed-preview-source").textContent = edState.previewSample ? `真实试算车辆：${sample.vin}` : "示例车辆";
+    }
+
+    function collectRulePayload() {
+      const roles = Array.from(document.querySelectorAll('#ed-roles input[name="ed-role"]:checked')).map(cb => cb.value);
+      const multi = edState.groups.length > 1;
+      const payload = {
+        name: document.getElementById("ed-name").value.trim(),
+        description: document.getElementById("ed-desc").value.trim(),
+        enabled: edState.enabled,
+        priority: parseInt(document.getElementById("ed-priority").value || "100", 10),
+        trigger: {
+          date_field: document.getElementById("ed-date-field").value || "delivery_date",
+          offset_days: parseInt(document.getElementById("ed-offset").value || "89", 10),
+          time: document.getElementById("ed-time").value || "09:00",
+        },
+        match_mode: edState.topLogic,
+        conditions: multi ? [] : (edState.groups[0]?.conditions || []),
+        condition_groups: multi ? edState.groups : [],
+        recipients: {
+          roles,
+          require_matched_store: document.getElementById("ed-require-store").checked,
+        },
+        message_template: document.getElementById("ed-template").value,
+      };
+      if (edState.editingId) payload.id = edState.editingId;
+      return payload;
+    }
+
+    async function runEditorPreview() {
+      const btn = document.getElementById("btn-ed-preview");
+      const errEl = document.getElementById("ed-error-hint");
+      const out = document.getElementById("ed-preview-result");
+      errEl.textContent = "";
+      await withLoading(btn, async () => {
+        try {
+          const payload = collectRulePayload();
+          if (!payload.name) payload.name = "草稿规则预览";
+          const date = document.getElementById("ed-preview-date").value || (latestStatus?.now || "").slice(0, 10);
+          const data = await api("/api/rules/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rule: payload, date, limit: 10 }),
+          });
+          edState.previewData = data;
+          if (data.sample_matched && data.sample_matched.length) {
+            edState.previewSample = data.sample_matched[0];
+            renderTemplatePreview();
+          }
+          const exclTags = Object.entries(data.excluded_by || {}).map(([k, v]) => `<span class="ant-tag ant-tag-error">${DS.escapeHtml(k)} ×${v}</span>`).join(" ");
+          const matchedList = (data.sample_matched || []).map((v, i) => `
+            <div class="preview-sample-item" onclick="pickPreviewSample(${i})">
+              <div><strong>${DS.escapeHtml(v.vin)}</strong> · ${DS.escapeHtml(v.series_name || "—")} · ${DS.escapeHtml(v.store || "—")}</div>
+              <div><span class="ant-tag ant-tag-success">可发 · ${(v.recipients || []).length} 人</span></div>
+            </div>`).join("");
+          const excludedList = (data.sample_excluded || []).slice(0, 5).map(v => `
+            <div class="preview-sample-item" style="cursor:default">
+              <div><strong>${DS.escapeHtml(v.vin)}</strong> · ${DS.escapeHtml(v.series_name || "—")} · ${DS.escapeHtml(v.data_type || "空")}</div>
+              <div><span class="ant-tag ant-tag-error">${DS.escapeHtml(v.excluded_reason || "已排除")}</span></div>
+            </div>`).join("");
+          out.innerHTML = `
+            <div class="ed-hint">试算日期 <strong>${DS.escapeHtml(data.date)}</strong>（对应交付日 <strong>${DS.escapeHtml(data.target_delivery_date)}</strong>），预计触达 <strong>${data.recipient_count}</strong> 人次。</div>
+            <div class="preview-kpis">
+              <div class="preview-kpi"><div class="n">${data.due_count}</div><div class="l">到期总数</div></div>
+              <div class="preview-kpi is-ok"><div class="n">${data.eligible_count}</div><div class="l">预计可发</div></div>
+              <div class="preview-kpi"><div class="n">${data.excluded_count}</div><div class="l">规则排除</div></div>
+              <div class="preview-kpi"><div class="n">${data.unmatched_count}</div><div class="l">未匹配门店</div></div>
+              <div class="preview-kpi"><div class="n">${data.already_sent_count}</div><div class="l">已发跳过</div></div>
+            </div>
+            ${exclTags ? `<div class="ant-mt-2" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="ed-hint">排除分布：</span>${exclTags}</div>` : ""}
+            ${matchedList ? `<div class="ant-mt-2"><strong style="font-size:12px">命中样本（点击可切换上方消息预览）</strong><div class="preview-sample-list">${matchedList}</div></div>` : ""}
+            ${excludedList ? `<div class="ant-mt-2"><strong style="font-size:12px">排除样本（前 5 条）</strong><div class="preview-sample-list">${excludedList}</div></div>` : ""}
+          `;
+        } catch (e) {
+          errEl.textContent = e.message;
+          showMessage("error", e.message);
+        }
+      });
+    }
+    function pickPreviewSample(idx) {
+      if (edState.previewData && edState.previewData.sample_matched && edState.previewData.sample_matched[idx]) {
+        edState.previewSample = edState.previewData.sample_matched[idx];
+        renderTemplatePreview();
+        showMessage("info", `已切换预览车辆：${edState.previewSample.vin}`);
+      }
+    }
+
+    async function saveRuleEditor() {
+      const btn = document.getElementById("btn-ed-save");
+      const errEl = document.getElementById("ed-error-hint");
+      errEl.textContent = "";
+      await withLoading(btn, async () => {
+        try {
+          const payload = collectRulePayload();
+          const isEdit = !!edState.editingId;
+          const url = isEdit ? `/api/rules/${encodeURIComponent(edState.editingId)}` : "/api/rules";
+          const res = await api(url, {
+            method: isEdit ? "PUT" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          showNotification("success", isEdit ? "规则已更新" : "规则已创建", `${res.rule.name}（交付 +${res.rule.trigger.offset_days} 天 · ${res.rule.trigger.time}）`);
+          closeRuleDrawer();
+          await loadRulesSection(true);
+          await refreshAll();
+        } catch (e) {
+          errEl.textContent = e.message;
+          showMessage("error", e.message);
+        }
+      });
+    }
+
+    /* ==================== 双文件上传 ==================== */
+    function renderUpload(name, percent, status) {
+      const host = document.getElementById("upload-progress");
+      host.hidden = false;
+      document.getElementById("upload-name").textContent = name;
+      const pct = Math.max(0, Math.min(100, Math.round(percent)));
+      document.getElementById("upload-bar").style.width = pct + "%";
+      document.getElementById("upload-pct").textContent = status === "active" && pct >= 100 ? "导入中" : pct + "%";
+      document.getElementById("upload-progress-line").className = "ant-progress ant-progress-line ant-progress-status-" + status;
+    }
     const dual = { relation: null, delivery: null };
-    const SLOT_LABEL = { relation: "① 客户车辆关系（DMS 导出数据）", delivery: "② 车辆交付明细（数据门户导出数据）" };
     function slotForName(name) {
       if (/客户车辆关系|关系/.test(name)) return "relation";
       if (/预订订单|交付|明细/.test(name)) return "delivery";
@@ -574,14 +2415,21 @@
       const unk = st.unknown_store_codes || {};
       const dc = st.date_changed || {};
       const pd = st.past_due_unsent || {};
+      const dh = st.delivery_headers || [];
+      const pii = st.skipped_pii_headers || [];
+      const noStoresSynced = latestStatus && (latestStatus.store_count || 0) === 0;
       const rows = [
         ["匹配导入", (st.matched ?? 0) + " 台", (st.matched ?? 0) > 0 ? "success" : "warning"],
+        ["交付明细字段", dh.length ? `${dh.length} 列：` + dh.slice(0, 12).join("、") + (dh.length > 12 ? ` 等 ${dh.length} 列` : "") : "0", dh.length ? "success" : "default"],
+        ...(pii.length ? [["已过滤敏感列", pii.join("、"), "default"]] : []),
         ["仅关系表（未导入）", String(st.only_in_relation ?? 0), (st.only_in_relation ?? 0) > 0 ? "warning" : "default"],
         ["仅交付明细（未导入）", String(st.only_in_delivery ?? 0), (st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
         ["重复 VIN", String(st.duplicates ?? 0), "default"],
-        ["未知门店编码", unk.count ? unk.count + "：" + (unk.examples || []).join("、") : "0", unk.count ? "error" : "default"],
+        noStoresSynced
+          ? ["未知门店编码", `尚未同步门店清单（共 ${unk.count || 0} 个店代码待同步后核对）`, "warning"]
+          : ["未知门店编码", unk.count ? unk.count + "：" + (unk.examples || []).join("、") : "0", unk.count ? "error" : "default"],
         ["交付日期变更", dc.count ? dc.count + "：" + (dc.examples || []).map(x => `${x.vin} ${x.old}→${x.new}`).join("；") : "0", dc.count ? "warning" : "default"],
-        ["已过期未发送", pd.count ? pd.count + "：" + (pd.examples || []).map(x => `${x.vin}（${x.due_date} 到期）`).join("、") : "0", pd.count ? "error" : "default"],
+        ["已过期未发送", pd.count ? pd.count + "：" + (pd.examples || []).slice(0, 5).map(x => `${x.vin}（${x.due_date} 到期）`).join("、") + (pd.count > 5 ? " 等" : "") : "0", pd.count ? "warning" : "default"],
       ];
       for (const [label, value, tone] of rows) {
         const line = document.createElement("div");
@@ -626,10 +2474,11 @@
             }
             const st = data.stats || {};
             renderUpload(label, 100, "success");
-            const text = `匹配导入 ${data.count} 台 · 仅关系表 ${st.only_in_relation ?? 0} · 仅交付明细 ${st.only_in_delivery ?? 0}`;
+            const text = `匹配导入 ${st.matched ?? 0} 台 · 仅关系表 ${st.only_in_relation ?? 0} · 仅交付明细 ${st.only_in_delivery ?? 0}`;
             hint.textContent = text;
             showNotification("success", "导入完成", text);
             renderDualSummary(st);
+            schemaCache = null;
             refreshAll().catch(function (e) { showMessage("error", e.message); }).then(resolve);
           }
           xhr.onerror = function () { finish("上传失败"); };
@@ -646,6 +2495,8 @@
         });
       });
     }
+
+    /* ==================== 同步、定时与发送动作 ==================== */
     async function syncBitable() {
       const hint = document.getElementById("sync-hint");
       await withLoading(document.getElementById("btn-sync"), async () => {
@@ -659,6 +2510,7 @@
           const text = `同步完成 ${data.synced_at} · 门店 ${data.store_count} · 督导 ${data.supervisor_count}${spText}`;
           hint.textContent = text;
           showNotification("success", "同步完成", text);
+          schemaCache = null;
           await refreshAll();
         } catch (e) {
           hint.textContent = e.message;
@@ -676,6 +2528,29 @@
         }
       });
     }
+    function askSendConfirm() {
+      const date = document.getElementById("due-date").value;
+      const sel = document.getElementById("due-rule-filter");
+      const scopeLabel = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].textContent : "全部启用规则";
+      const eligible = allDueItems.filter(v => classifyDueItem(v) === "eligible");
+      const sentCnt = allDueItems.filter(v => classifyDueItem(v) === "sent").length;
+      const recipTotal = eligible.reduce((sum, v) => sum + (v.recipients || []).filter(r => r.open_id).length, 0);
+      showConfirmDialog({
+        title: "确认立即发送飞书提醒",
+        bodyHtml: `
+          <p>将向飞书 HeroClaw 发送私聊提醒，请核对以下范围：</p>
+          <ul style="margin:8px 0 0 18px;padding:0">
+            <li>提醒日期：<strong>${DS.escapeHtml(date)}</strong></li>
+            <li>执行规则：<strong>${DS.escapeHtml(scopeLabel)}</strong></li>
+            <li>预计发送车辆：<strong>${eligible.length}</strong> 台（约 <strong>${recipTotal}</strong> 人次）</li>
+            <li>已发跳过：<strong>${sentCnt}</strong> 台（同规则同日不重复发送）</li>
+          </ul>
+        `,
+        okText: "确认发送",
+        danger: false,
+        onOk: () => runJob(false),
+      });
+    }
     async function runJob(dry) {
       const clicked = document.getElementById(dry ? "btn-dry" : "btn-send");
       const other = document.getElementById(dry ? "btn-send" : "btn-dry");
@@ -684,10 +2559,12 @@
         hint.textContent = dry ? "dry-run 中…" : "发送中…";
         try {
           const date = document.getElementById("due-date").value;
+          const ruleId = document.getElementById("due-rule-filter")?.value || "";
+          const payload = ruleId ? { date, dry_run: dry, rule_id: ruleId } : { date, dry_run: dry };
           const data = await api("/api/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ date, dry_run: dry }),
+            body: JSON.stringify(payload),
           });
           const text = `${data.date} 到期 ${data.due_count} · 发送 ${data.sent} · 跳过 ${data.skipped} · 排除 ${data.excluded ?? 0} · 失败 ${data.failed} · 未匹配 ${data.unmatched}`;
           hint.textContent = text;
@@ -721,7 +2598,9 @@
         }
       });
     }
+
     (async function boot() {
+      navTab(INITIAL_TAB, null, { skipLoad: true });
       try {
         await refreshAll();
       } catch (err) {

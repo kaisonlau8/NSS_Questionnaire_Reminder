@@ -25,6 +25,17 @@ DELIVERY_SHEET_NAME = "预订订单数据明细"
 RELATION_REQUIRED_HEADERS = ("VIN", "所属门店编码", "所属门店名称")
 DELIVERY_REQUIRED_HEADERS = ("VIN码", "交付时间")
 
+# 车辆交付明细中不落库的个人敏感信息（PII）表头匹配；业务字段（如大客户、交付城市、订单状态等）全部保留
+_DELIVERY_PII_HEADER_RE = re.compile(
+    r"(?:手机|电话|tel|phone|mobile|身份证|证件号|id[_\s-]?card|邮箱|email|微信号|openid|"
+    r"住址|家庭地址|通讯地址|车主姓名|客户姓名|用车人姓名|联系人姓名|下单人姓名|提车人姓名|"
+    r"购买人|购车人|车主id|用车人id|客户id|用户id)",
+    re.IGNORECASE,
+)
+
+# 按 (path, mtime_ns, size) 缓存 vehicles.json，避免 1 万+车辆档案在单次页面加载时重复磁盘解析
+_VEHICLES_CACHE: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+
 # 新版「客户车辆关系」导出：创建时间即交付日期；门店匹配只用「所属门店」列
 NEW_FORMAT_MARKERS = ("创建时间", "所属门店名称")
 NEW_REQUIRED_HEADERS = ("VIN", "车系名称", "创建时间", "所属门店名称")
@@ -261,11 +272,34 @@ def parse_relation_file(path: Path) -> dict[str, Any]:
     return {"records": records, "duplicates": duplicates}
 
 
+def _format_excel_value(value: Any) -> str:
+    """将 Excel 单元格格式化为干净文本，供车辆交付明细自定义字段保存与展示。"""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if isinstance(value, datetime):
+        if value.hour == 0 and value.minute == 0 and value.second == 0:
+            return value.date().isoformat()
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return f"{value:g}"
+    return str(value).strip()
+
+
+def is_delivery_pii_header(header: str) -> bool:
+    return bool(_DELIVERY_PII_HEADER_RE.search(str(header or "").strip()))
+
+
 def parse_delivery_file(path: Path) -> dict[str, Any]:
-    """解析「车辆交付明细（数据门户导出）」：VIN码 + 交付时间，只取日期部分。
+    """解析「车辆交付明细（数据门户导出）」：VIN码 + 交付时间 + 全部非敏感业务列。
 
     VIN码或交付时间为空（未交付/已取消）的行忽略；VIN 去重（首个生效）。
-    返回 {"dates": {vin: date}, "duplicates": n}。
+    返回 {"dates": {vin: date}, "fields": {vin: {col: str}}, "headers": [...], "skipped_pii_headers": [...], "duplicates": n}。
     """
     rows = _sheet_rows(path, _delivery_sheet)
     if not rows:
@@ -281,7 +315,16 @@ def parse_delivery_file(path: Path) -> dict[str, Any]:
         raise ValueError(
             f"「{DELIVERY_FILE_LABEL}」缺少列: " + "、".join(missing) + f"。当前表头: {list(idx)}"
         )
+    kept_headers: list[str] = []
+    skipped_pii_headers: list[str] = []
+    for header in idx:
+        if is_delivery_pii_header(header):
+            skipped_pii_headers.append(header)
+        else:
+            kept_headers.append(header)
+
     dates: dict[str, date] = {}
+    fields_by_vin: dict[str, dict[str, str]] = {}
     duplicates = 0
     for row in rows[1:]:
         if not row or not any(str(c or "").strip() for c in row):
@@ -296,16 +339,34 @@ def parse_delivery_file(path: Path) -> dict[str, Any]:
             duplicates += 1
             continue
         dates[vin] = day
-    return {"dates": dates, "duplicates": duplicates}
+        row_fields: dict[str, str] = {}
+        for header in kept_headers:
+            col_i = idx[header]
+            raw_val = row[col_i] if col_i < len(row) else None
+            formatted = _format_excel_value(raw_val)
+            # 仅保存非空值，大幅缩减 vehicles.json 体积；空值在规则评估时等价于 ""，表头列表仍保留全列
+            if formatted:
+                row_fields[header] = formatted
+        fields_by_vin[vin] = row_fields
+    return {
+        "dates": dates,
+        "fields": fields_by_vin,
+        "headers": kept_headers,
+        "skipped_pii_headers": skipped_pii_headers,
+        "duplicates": duplicates,
+    }
 
 
 def build_dual(relation_path: Path, delivery_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """双文件按 VIN 关联：仅在两表都出现且有交付时间的车辆进入档案。"""
+    """双文件按 VIN 关联：仅在两表都出现且有交付时间的车辆进入档案，同时保留车辆交付明细全部非敏感列。"""
     relation = parse_relation_file(Path(relation_path))
     delivery = parse_delivery_file(Path(delivery_path))
     offset_days = int(load_settings()["offset_days"])
     records = relation["records"]
     dates = delivery["dates"]
+    delivery_fields_map = delivery.get("fields") or {}
+    delivery_headers = list(delivery.get("headers") or [])
+    skipped_pii = list(delivery.get("skipped_pii_headers") or [])
     vehicles: list[dict[str, Any]] = []
     for vin, rec in records.items():
         day = dates.get(vin)
@@ -326,6 +387,7 @@ def build_dual(relation_path: Path, delivery_path: Path) -> tuple[list[dict[str,
                 "model": rec["model"],
                 "aftersales_series": rec["aftersales_series"],
                 "data_type": rec["data_type"],
+                "delivery_fields": dict(delivery_fields_map.get(vin) or {}),
             }
         )
     stats = {
@@ -335,6 +397,8 @@ def build_dual(relation_path: Path, delivery_path: Path) -> tuple[list[dict[str,
         "only_in_relation": len(records.keys() - dates.keys()),
         "only_in_delivery": len(dates.keys() - records.keys()),
         "duplicates": relation["duplicates"] + delivery["duplicates"],
+        "delivery_headers": delivery_headers,
+        "skipped_pii_headers": skipped_pii,
         "unknown_store_codes": {"count": 0, "examples": []},
         "date_changed": {"count": 0, "examples": []},
         "past_due_unsent": {"count": 0, "examples": []},
@@ -401,46 +465,153 @@ def import_dual(
     source = f"relation={Path(relation_path).name} | delivery={Path(delivery_path).name}"
     if dry_run:
         return {"dry_run": True, "source": source, "count": len(vehicles), "stats": stats}
-    payload = save_vehicles(vehicles, source=source)
+    payload = save_vehicles(
+        vehicles,
+        source=source,
+        delivery_headers=stats.get("delivery_headers") or [],
+    )
     payload.pop("vehicles", None)
     payload["stats"] = stats
     return payload
 
 
-def save_vehicles(vehicles: list[dict[str, Any]], *, source: str) -> dict[str, Any]:
+def save_vehicles(
+    vehicles: list[dict[str, Any]],
+    *,
+    source: str,
+    delivery_headers: list[str] | None = None,
+) -> dict[str, Any]:
+    headers = list(delivery_headers or [])
+    if not headers:
+        seen: list[str] = []
+        for v in vehicles:
+            df = v.get("delivery_fields")
+            if isinstance(df, dict):
+                for k in df:
+                    if k not in seen:
+                        seen.append(k)
+        headers = seen
     payload = {
         "imported_at": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "source": source,
         "count": len(vehicles),
+        "delivery_headers": headers,
         "vehicles": vehicles,
     }
     save_json(VEHICLES_PATH, payload)
+    _VEHICLES_CACHE.pop(str(VEHICLES_PATH), None)
     return payload
 
 
-def load_vehicles() -> list[dict[str, Any]]:
+def _load_vehicles_doc() -> dict[str, Any]:
+    key = str(VEHICLES_PATH)
+    try:
+        st = VEHICLES_PATH.stat()
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        _VEHICLES_CACHE.pop(key, None)
+        return {}
+    cached = _VEHICLES_CACHE.get(key)
+    if cached and cached[0] == sig:
+        return cached[1]
     data = load_json(VEHICLES_PATH, {})
-    return data.get("vehicles") or []
+    if not isinstance(data, dict):
+        data = {}
+    _VEHICLES_CACHE[key] = (sig, data)
+    return data
+
+
+def load_vehicles() -> list[dict[str, Any]]:
+    return _load_vehicles_doc().get("vehicles") or []
+
+
+def load_delivery_headers() -> list[str]:
+    data = _load_vehicles_doc()
+    headers = data.get("delivery_headers")
+    if isinstance(headers, list) and headers:
+        return [str(h).strip() for h in headers if str(h or "").strip()]
+    seen: list[str] = []
+    for v in data.get("vehicles") or []:
+        df = v.get("delivery_fields") if isinstance(v, dict) else None
+        if isinstance(df, dict):
+            for k in df:
+                name = str(k or "").strip()
+                if name and name not in seen:
+                    seen.append(name)
+    return seen
 
 
 def vehicles_meta() -> dict[str, Any]:
-    data = load_json(VEHICLES_PATH, {})
+    data = _load_vehicles_doc()
     return {
         "imported_at": data.get("imported_at") or "",
         "source": data.get("source") or "",
         "count": int(data.get("count") or len(data.get("vehicles") or [])),
+        "delivery_headers": load_delivery_headers(),
     }
 
 
-def due_on(day: date | None = None) -> list[dict[str, Any]]:
+def due_for_rule(
+    vehicles: list[dict[str, Any]],
+    rule: dict[str, Any],
+    day: date | None = None,
+) -> list[dict[str, Any]]:
+    """按规则的基准日期 + 偏移天数动态筛选指定日期到期的车辆。"""
+    from nss.rules import rule_due_date
+
     target = (day or beijing_today()).isoformat()
-    return [v for v in load_vehicles() if v.get("due_date") == target]
+    matched: list[dict[str, Any]] = []
+    for vehicle in vehicles:
+        due = rule_due_date(vehicle, rule)
+        if due == target:
+            matched.append({**vehicle, "due_date": due})
+    return matched
 
 
-def next_due_date() -> str:
+def due_on(day: date | None = None) -> list[dict[str, Any]]:
+    from nss.rules import effective_rules, rule_due_date
+
+    target = (day or beijing_today()).isoformat()
+    settings = load_settings()
+    enabled_rules = [r for r in effective_rules(settings) if r.get("enabled", True)]
+    if not enabled_rules:
+        return []
+    vehicles = load_vehicles()
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for rule in enabled_rules:
+        for vehicle in vehicles:
+            due = rule_due_date(vehicle, rule)
+            if due != target:
+                continue
+            vin = str(vehicle.get("vin") or "")
+            key = f"{vin}:{due}"
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append({**vehicle, "due_date": due})
+    return result
+
+
+def next_due_date(
+    settings: dict[str, Any] | None = None,
+    vehicles: list[dict[str, Any]] | None = None,
+) -> str:
+    from nss.rules import effective_rules, rule_due_date
+
     today = beijing_today().isoformat()
-    dates = sorted({v.get("due_date") or "" for v in load_vehicles() if (v.get("due_date") or "") >= today})
-    return dates[0] if dates else ""
+    cfg = settings if settings is not None else load_settings()
+    enabled_rules = [r for r in effective_rules(cfg) if r.get("enabled", True)]
+    if not enabled_rules:
+        return ""
+    pool = vehicles if vehicles is not None else load_vehicles()
+    dates: set[str] = set()
+    for rule in enabled_rules:
+        for vehicle in pool:
+            due = rule_due_date(vehicle, rule)
+            if due and due >= today:
+                dates.add(due)
+    return min(dates) if dates else ""
 
 
 def find_seed_excel() -> Path | None:
