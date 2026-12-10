@@ -973,9 +973,20 @@
 
     /* ==================== 通用工具与反馈组件 ==================== */
     async function api(url, opts) {
-      const resp = await fetch(url, opts);
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.ok === false) throw new Error(data.error || resp.statusText || "请求失败");
+      const mergedOpts = Object.assign({}, opts);
+      mergedOpts.headers = Object.assign({ Accept: "application/json" }, (opts && opts.headers) || {});
+      const resp = await fetch(url, mergedOpts);
+      const ct = (resp.headers.get("content-type") || "").toLowerCase();
+      let data = null;
+      if (ct.includes("application/json")) {
+        data = await resp.json().catch(() => null);
+      } else {
+        const text = await resp.text().catch(() => "");
+        try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
+      }
+      if (!resp.ok || !data || data.ok === false) {
+        throw new Error((data && data.error) || resp.statusText || "请求失败");
+      }
       return data;
     }
     const MESSAGE_ICON = {
@@ -1137,7 +1148,11 @@
     });
 
     /* ==================== 导航切换 ==================== */
-    const TAB_PATHS = { overview: "/", rules: "/rules", data: "/data" };
+    const TAB_PATHS = {
+      overview: document.querySelector('.ant-menu-item[data-nav="overview"] a')?.getAttribute("href") || "/",
+      rules: document.querySelector('.ant-menu-item[data-nav="rules"] a')?.getAttribute("href") || "/rules",
+      data: document.querySelector('.ant-menu-item[data-nav="data"] a')?.getAttribute("href") || "/data",
+    };
     function navTab(tab, ev, opts) {
       if (ev) ev.preventDefault();
       if (!TAB_PATHS[tab]) tab = "overview";
@@ -1162,8 +1177,8 @@
       return false;
     }
     window.addEventListener("popstate", function () {
-      const p = window.location.pathname;
-      const tab = p === "/rules" ? "rules" : (p === "/data" ? "data" : "overview");
+      const p = window.location.pathname.replace(/\/+$/, "");
+      const tab = p.endsWith("/rules") ? "rules" : (p.endsWith("/data") ? "data" : "overview");
       navTab(tab);
     });
 
@@ -1596,7 +1611,7 @@
     async function toggleRuleCard(id, nextEnabled, sw) {
       if (sw) sw.disabled = true;
       try {
-        await api(`/api/rules/${encodeURIComponent(id)}/toggle`, {
+        await api("/api/rules/" + encodeURIComponent(id) + "/toggle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled: nextEnabled }),
@@ -1612,8 +1627,9 @@
     }
     async function duplicateRuleCard(id) {
       try {
-        const res = await api(`/api/rules/${encodeURIComponent(id)}/duplicate`, { method: "POST" });
-        showMessage("success", `已复制为草稿「${res.rule.name}」`);
+        const res = await api("/api/rules/" + encodeURIComponent(id) + "/duplicate", { method: "POST" });
+        const copiedName = (res && res.rule && res.rule.name) ? res.rule.name : "规则副本";
+        showMessage("success", `已复制为草稿「${copiedName}」`);
         await loadRulesSection(true);
         await refreshAll();
       } catch (e) {
@@ -1630,7 +1646,7 @@
         danger: true,
         onOk: async () => {
           try {
-            await api(`/api/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
+            await api("/api/rules/" + encodeURIComponent(id), { method: "DELETE" });
             showMessage("success", "规则已删除");
             await loadRulesSection(true);
             await refreshAll();
@@ -2313,13 +2329,15 @@
         try {
           const payload = collectRulePayload();
           const isEdit = !!edState.editingId;
-          const url = isEdit ? `/api/rules/${encodeURIComponent(edState.editingId)}` : "/api/rules";
+          const url = isEdit ? ("/api/rules/" + encodeURIComponent(edState.editingId)) : "/api/rules";
           const res = await api(url, {
             method: isEdit ? "PUT" : "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-          showNotification("success", isEdit ? "规则已更新" : "规则已创建", `${res.rule.name}（交付 +${res.rule.trigger.offset_days} 天 · ${res.rule.trigger.time}）`);
+          const savedRule = (res && res.rule) || payload;
+          const savedTrig = savedRule.trigger || payload.trigger || {};
+          showNotification("success", isEdit ? "规则已更新" : "规则已创建", `${savedRule.name || "规则"}（交付 +${savedTrig.offset_days ?? 89} 天 · ${savedTrig.time || "09:00"}）`);
           closeRuleDrawer();
           await loadRulesSection(true);
           await refreshAll();

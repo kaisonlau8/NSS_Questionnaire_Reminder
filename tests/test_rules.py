@@ -418,6 +418,16 @@ def test_rules_api_crud_preview_and_pages(tmp_path, monkeypatch):
     assert due_after["count"] == 1
     assert due_after["items"][0]["vin"] == "LSVAPI0000000001"
 
+    # 复制规则：生成默认停用的副本，包含 rule.name
+    dup_resp = client.post(f"/api/rules/{new_id}/duplicate")
+    assert dup_resp.status_code == 201
+    dup_data = dup_resp.get_json()
+    assert dup_data["ok"] is True
+    assert dup_data["rule"]["enabled"] is False
+    assert "副本" in dup_data["rule"]["name"]
+    dup_id = dup_data["rule"]["id"]
+    assert client.delete(f"/api/rules/{dup_id}").status_code == 200
+
     # 删除规则
     del_resp = client.delete(f"/api/rules/{new_id}")
     assert del_resp.status_code == 200

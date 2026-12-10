@@ -107,3 +107,12 @@ def test_dashboard_results_show_only_matched_without_excluded_sections():
         assert forbidden not in HTML
     assert "今日命中" in HTML
     assert "命中总数" in HTML
+
+
+def test_dashboard_api_urls_compatible_with_nginx_prefix_sub_filter():
+    # 网关 /nss/ 使用 nginx sub_filter 重写 `"/api/` 与 `'/api/`，禁止反引号模板字面量 `\`/api/`
+    assert "`/api/" not in HTML
+    assert '"/api/rules/" + encodeURIComponent(id) + "/duplicate"' in HTML
+    assert '"/api/rules/" + encodeURIComponent(id) + "/toggle"' in HTML
+    assert '"/api/rules/" + encodeURIComponent(id)' in HTML
+    assert '.ant-menu-item[data-nav="rules"] a' in HTML
