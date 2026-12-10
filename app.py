@@ -159,6 +159,7 @@ def _rules_with_stats(
                 **rule,
                 "conditions_summary": describe_rule_conditions(rule),
                 "today_due": len(bucket),
+                "today_matched": eligible + unmatched,
                 "today_eligible": eligible,
                 "today_excluded": excluded,
                 "today_unmatched": unmatched,
@@ -195,6 +196,7 @@ def _status_payload() -> dict:
         "sync": load_sync_state(),
         "survey_participation": participation_summary(participation, vehicles),
         "due_today": len(due),
+        "due_matched_today": due_eligible + due_unmatched,
         "due_eligible_today": due_eligible,
         "due_unmatched": due_unmatched,
         "due_excluded": due_excluded,
@@ -285,6 +287,9 @@ def api_due():
         )
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
+    include_excluded = (request.args.get("include_excluded") or "").strip().lower() in ("1", "true", "yes")
+    if not include_excluded:
+        items = [i for i in items if i.get("matched")]
     return jsonify(
         {
             "ok": True,

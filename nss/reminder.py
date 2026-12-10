@@ -362,6 +362,7 @@ def preview_rule(
         "rule": candidate,
         "conditions_summary": describe_rule_conditions(candidate),
         "due_count": len(items),
+        "matched_count": len(eligible_items) + len(unmatched_items),
         "eligible_count": len(eligible_items),
         "excluded_count": len(excluded_items),
         "unmatched_count": len(unmatched_items),
@@ -525,6 +526,7 @@ def run_reminders(
             item["errors"] = errors
             results.append(item)
 
+    matched_count = max(0, due_total - excluded)
     summary = {
         "ok": True,
         "dry_run": dry_run,
@@ -532,6 +534,7 @@ def run_reminders(
         "rule_id": rule_id or "",
         "rule_names": [str(r.get("name") or "") for r in selected_rules],
         "due_count": due_total,
+        "matched_count": matched_count,
         "sent": sent,
         "skipped": skipped,
         "failed": failed,
@@ -549,6 +552,7 @@ def run_reminders(
             "rule_id": summary["rule_id"],
             "rule_names": summary["rule_names"],
             "due_count": summary["due_count"],
+            "matched_count": matched_count,
             "sent": sent,
             "skipped": skipped,
             "failed": failed,

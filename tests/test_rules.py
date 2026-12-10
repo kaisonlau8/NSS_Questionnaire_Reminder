@@ -384,6 +384,7 @@ def test_rules_api_crud_preview_and_pages(tmp_path, monkeypatch):
     pv = preview_resp.get_json()
     assert pv["target_delivery_date"] == "2026-11-10"
     assert pv["due_count"] == 1
+    assert pv["matched_count"] == 1
     assert pv["eligible_count"] == 1
     assert pv["sample_matched"][0]["vin"] == "LSVAPI0000000003"
 
@@ -397,9 +398,11 @@ def test_rules_api_crud_preview_and_pages(tmp_path, monkeypatch):
     assert create_resp.status_code == 201
     new_id = create_resp.get_json()["rule"]["id"]
 
-    # /api/due 默认返回全部启用规则的命中结果（2026-12-10 上默认规则2台 + 30天规则1台 = 3条）
+    # /api/due 默认仅返回命中规则的结果（不包含被排除的 917 试驾车：默认规则1台 + 30天规则1台 = 2条）
     due_all = client.get("/api/due?date=2026-12-10").get_json()
-    assert due_all["count"] == 3
+    assert due_all["count"] == 2
+    assert all(i["matched"] for i in due_all["items"])
+    assert {i["vin"] for i in due_all["items"]} == {"LSVAPI0000000001", "LSVAPI0000000003"}
 
     # /api/due 按单条规则过滤
     due_one = client.get(f"/api/due?date=2026-12-10&rule_id={new_id}").get_json()
@@ -407,11 +410,13 @@ def test_rules_api_crud_preview_and_pages(tmp_path, monkeypatch):
     assert due_one["items"][0]["rule_id"] == new_id
     assert due_one["items"][0]["vin"] == "LSVAPI0000000003"
 
-    # 停用后 /api/due 默认不再包含该规则
+    # 停用后 /api/due 默认不再包含该规则，且仍只返回默认规则命中的 1 台
     toggle_resp = client.post(f"/api/rules/{new_id}/toggle", json={"enabled": False})
     assert toggle_resp.status_code == 200
     assert toggle_resp.get_json()["rule"]["enabled"] is False
-    assert client.get("/api/due?date=2026-12-10").get_json()["count"] == 2
+    due_after = client.get("/api/due?date=2026-12-10").get_json()
+    assert due_after["count"] == 1
+    assert due_after["items"][0]["vin"] == "LSVAPI0000000001"
 
     # 删除规则
     del_resp = client.delete(f"/api/rules/{new_id}")

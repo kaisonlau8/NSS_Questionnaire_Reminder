@@ -52,7 +52,7 @@
     .tab-panel[hidden] { display: none !important; }
 
     /* KPI 卡片统一基线与垂直居中 */
-    .nss-kpi-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .nss-kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
     .nss-kpi-grid .stat {
       margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       transition: border-color var(--ds-motion-fast), transform var(--ds-motion-fast);
@@ -65,7 +65,7 @@
     }
     .nss-kpi-grid .stat.is-clickable:active { transform: scale(.98); }
     .nss-kpi-grid .stat-accent .num { color: var(--ant-primary); }
-    @media (max-width: 960px) { .nss-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 960px) { .nss-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     @media (max-width: 600px) { .nss-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
     /* 状态条（绿点与首行文字严格对齐，不单独折行） */
@@ -465,7 +465,7 @@
     .feishu-preview-head { font-size: 11px; color: var(--ant-primary); font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
 
     /* 试算结果面板 */
-    .preview-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .preview-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
     .preview-kpi {
       padding: 8px 10px; border-radius: var(--radius-lg); text-align: center;
       background: var(--color-background-secondary-default); border: 1px solid var(--color-separator-border);
@@ -473,7 +473,7 @@
     .preview-kpi .n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
     .preview-kpi .l { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; }
     .preview-kpi.is-ok .n { color: var(--ant-primary); }
-    @media (max-width: 640px) { .preview-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .preview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .preview-sample-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
     .preview-sample-item {
       padding: 8px 10px; border-radius: var(--radius-lg);
@@ -533,9 +533,8 @@
 
           <div class="nss-kpi-grid">
             <div class="stat"><div class="num" id="s-vehicles">{{ status.vehicles.count }}</div><div class="label">车辆档案</div></div>
-            <div class="stat"><div class="num" id="s-due">{{ status.due_today }}</div><div class="label">今日到期</div></div>
+            <div class="stat"><div class="num" id="s-due">{{ status.due_matched_today }}</div><div class="label">今日命中</div></div>
             <div class="stat stat-accent"><div class="num" id="s-eligible">{{ status.due_eligible_today }}</div><div class="label">今日可发</div></div>
-            <div class="stat"><div class="num" id="s-excluded">{{ status.due_excluded }}</div><div class="label">今日排除</div></div>
             <div class="stat"><div class="num" id="s-sent">{{ status.sent_today }}</div><div class="label">今日已发</div></div>
             <div class="stat is-clickable" role="button" tabindex="0" onclick="navTab('rules')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navTab('rules');}">
               <div class="num" id="s-rules">{{ status.rules_summary.enabled }}/{{ status.rules_summary.total }}</div>
@@ -569,7 +568,7 @@
 
           <div class="ant-card">
             <div class="ant-card-head">
-              <h2 class="ant-card-head-title">到期车辆 / 手动发送</h2>
+              <h2 class="ant-card-head-title">命中车辆 / 手动发送</h2>
               <div class="ant-card-extra"><span class="ant-card-head-sub" id="due-count-badge">0 条记录</span></div>
             </div>
             <div class="ant-card-body">
@@ -590,7 +589,6 @@
                     <button type="button" class="status-chip is-active" data-status="all" onclick="setDueStatusFilter('all')">全部 <span class="cnt" id="cnt-all">0</span></button>
                     <button type="button" class="status-chip" data-status="eligible" onclick="setDueStatusFilter('eligible')">可发送 <span class="cnt" id="cnt-eligible">0</span></button>
                     <button type="button" class="status-chip" data-status="sent" onclick="setDueStatusFilter('sent')">已发送 <span class="cnt" id="cnt-sent">0</span></button>
-                    <button type="button" class="status-chip" data-status="excluded" onclick="setDueStatusFilter('excluded')">已排除 <span class="cnt" id="cnt-excluded">0</span></button>
                     <button type="button" class="status-chip" data-status="unmatched" onclick="setDueStatusFilter('unmatched')">未匹配 <span class="cnt" id="cnt-unmatched">0</span></button>
                   </div>
                 </div>
@@ -750,8 +748,8 @@
           <div class="ant-card">
             <div class="ant-card-head"><h2 class="ant-card-head-title">最近任务</h2></div>
             <div class="ant-card-body">
-              <div class="tw ant-table-wrap ds-collapse" data-ds-title="最近任务"><table><thead><tr><th data-card-title>时间</th><th>规则</th><th>日期</th><th>到期</th><th>已发</th><th>跳过</th><th>排除</th><th>失败</th><th>未匹配</th></tr></thead>
-                <tbody id="log-body"><tr><td colspan="9" class="muted">暂无</td></tr></tbody>
+              <div class="tw ant-table-wrap ds-collapse" data-ds-title="最近任务"><table><thead><tr><th data-card-title>时间</th><th>规则</th><th>日期</th><th>命中</th><th>已发</th><th>跳过</th><th>失败</th><th>未匹配</th></tr></thead>
+                <tbody id="log-body"><tr><td colspan="8" class="muted">暂无</td></tr></tbody>
               </table></div>
             </div>
           </div>
@@ -882,7 +880,7 @@
               <button type="button" class="ant-btn" id="btn-ed-preview" onclick="runEditorPreview()"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>立即试算</button>
             </div>
           </div>
-          <div id="ed-preview-result" class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时验证本规则命中与排除情况。</div>
+          <div id="ed-preview-result" class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时查看本规则命中结果与预计触达人次。</div>
         </div>
       </div>
       <div class="drawer-foot">
@@ -1184,9 +1182,8 @@
       latestStatus = s;
       const rs = s.rules_summary || { total: 0, enabled: 0, times: [], items: [] };
       document.getElementById("s-vehicles").textContent = s.vehicles.count || 0;
-      document.getElementById("s-due").textContent = s.due_today || 0;
+      document.getElementById("s-due").textContent = s.due_matched_today ?? ((s.due_eligible_today ?? 0) + (s.due_unmatched ?? 0));
       document.getElementById("s-eligible").textContent = s.due_eligible_today ?? 0;
-      document.getElementById("s-excluded").textContent = s.due_excluded ?? 0;
       document.getElementById("s-sent").textContent = s.sent_today || 0;
       document.getElementById("s-rules").textContent = `${rs.enabled}/${rs.total}`;
       document.getElementById("s-stores").textContent = s.store_count || 0;
@@ -1267,7 +1264,6 @@
       return String(score);
     }
     function classifyDueItem(v) {
-      if (v.excluded_reason) return "excluded";
       if (v.unmatched) return "unmatched";
       if (v.already_sent) return "sent";
       return "eligible";
@@ -1280,8 +1276,8 @@
       renderDueFiltered();
     }
     function fillDue(data) {
-      allDueItems = data.items || [];
-      const counts = { all: allDueItems.length, eligible: 0, sent: 0, excluded: 0, unmatched: 0 };
+      allDueItems = (data.items || []).filter(v => v.matched !== false && !v.excluded_reason);
+      const counts = { all: allDueItems.length, eligible: 0, sent: 0, unmatched: 0 };
       const regions = new Set();
       for (const item of allDueItems) {
         counts[classifyDueItem(item)]++;
@@ -1319,7 +1315,7 @@
         filtered.length === allDueItems.length ? `${allDueItems.length} 条记录` : `显示 ${filtered.length} / ${allDueItems.length} 条`;
 
       if (!filtered.length) {
-        const msg = allDueItems.length ? "当前筛选条件下无匹配车辆" : `${dateVal} 无到期车辆`;
+        const msg = allDueItems.length ? "当前筛选条件下无匹配车辆" : `${dateVal} 无命中车辆`;
         body.innerHTML = `<tr><td colspan="9" class="muted">${DS.escapeHtml(msg)}</td></tr>`;
         return;
       }
@@ -1327,9 +1323,7 @@
         const idx = allDueItems.indexOf(v);
         const state = classifyDueItem(v);
         let badge = '<span class="ant-tag ant-tag-success">可发送</span>';
-        if (state === "excluded") {
-          badge = `<span class="ant-tag ant-tag-error">排除：${DS.escapeHtml(v.excluded_reason)}</span>`;
-        } else if (state === "unmatched") {
+        if (state === "unmatched") {
           badge = '<span class="ant-tag ant-tag-warning">未匹配门店</span>';
         } else if (state === "sent") {
           badge = '<span class="ant-tag ant-tag-processing">已发送</span>';
@@ -1358,7 +1352,7 @@
       const v = allDueItems[index];
       if (!v) return;
       const state = classifyDueItem(v);
-      const stateLabel = { eligible: "符合条件，待发送", sent: "该规则今日已发送", excluded: "已排除：" + (v.excluded_reason || ""), unmatched: "未匹配到考核门店" }[state];
+      const stateLabel = { eligible: "符合条件，待发送", sent: "该规则今日已发送", unmatched: "未匹配到考核门店" }[state];
       const recHtml = (v.recipients || []).length
         ? (v.recipients || []).map(r => {
             const ok = r.open_id ? '<span class="ant-tag ant-tag-success">可触达</span>' : '<span class="ant-tag ant-tag-error">缺 open_id</span>';
@@ -1366,9 +1360,6 @@
             return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--color-separator-border)"><span>${DS.escapeHtml(r.name || "未命名")}（${role}）</span>${ok}</div>`;
           }).join("")
         : '<div class="muted">无发送对象</div>';
-      const failedHtml = (v.failed_conditions || []).length
-        ? `<div class="ant-mt-2"><strong>未满足的规则条件：</strong><ul style="margin:6px 0 0 18px;padding:0">${(v.failed_conditions || []).map(c => `<li>${DS.escapeHtml(c.reason)}（实际值：${DS.escapeHtml(c.actual === "" || c.actual == null ? "空" : String(c.actual))}）</li>`).join("")}</ul></div>`
-        : "";
       const dfEntries = Object.entries(v.delivery_fields || {}).filter(([, val]) => val !== "" && val !== null && val !== undefined);
       const dfHtml = dfEntries.length
         ? `<details class="ant-mt-3"><summary style="cursor:pointer;font-weight:600;font-size:13px">车辆交付明细字段（${dfEntries.length} 项）</summary><div class="df-grid">${dfEntries.map(([k, val]) => `<div><span class="muted">${DS.escapeHtml(k)}：</span>${DS.escapeHtml(String(val))}</div>`).join("")}</div></details>`
@@ -1383,7 +1374,6 @@
           <div><span class="muted">车系 / 类型：</span>${DS.escapeHtml(v.series_name || "—")} / ${DS.escapeHtml(v.data_type || "空")}</div>
           <div><span class="muted">所属门店：</span>${DS.escapeHtml(v.store || "—")}（${DS.escapeHtml(v.region || "无区域")}）</div>
         </div>
-        ${failedHtml}
         ${dfHtml}
         <div class="ant-mt-3"><strong>收件人列表</strong><div class="ant-mt-1">${recHtml}</div></div>
         <div class="feishu-preview ant-mt-3">
@@ -1436,17 +1426,18 @@
     function fillLogs(items) {
       const body = document.getElementById("log-body");
       if (!items.length) {
-        body.innerHTML = '<tr><td colspan="9" class="muted">暂无</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="muted">暂无</td></tr>';
         return;
       }
       body.innerHTML = items.map(x => {
         const rlabel = (x.rule_names && x.rule_names.length) ? x.rule_names.join("、") : (x.rule_id || "全部启用规则");
+        const matchedCnt = x.matched_count ?? ((x.due_count != null && x.excluded != null) ? Math.max(0, x.due_count - x.excluded) : (x.due_count ?? ""));
         return `<tr>
           <td>${DS.escapeHtml(x.at || "")}</td>
           <td>${DS.escapeHtml(rlabel)}</td>
           <td>${DS.escapeHtml(x.date || "")}${x.dry_run ? " · dry-run" : ""}</td>
-          <td>${x.due_count ?? ""}</td><td>${x.sent ?? ""}</td><td>${x.skipped ?? ""}</td>
-          <td>${x.excluded ?? ""}</td><td>${x.failed ?? ""}</td><td>${x.unmatched ?? ""}</td>
+          <td>${matchedCnt}</td><td>${x.sent ?? ""}</td><td>${x.skipped ?? ""}</td>
+          <td>${x.failed ?? ""}</td><td>${x.unmatched ?? ""}</td>
         </tr>`;
       }).join("");
     }
@@ -1572,9 +1563,9 @@
           <div class="rule-cond-box">${renderRuleConditionsBox(r)}</div>
           <div class="rule-card-foot">
             <div class="rule-stats">
-              <span>今日到期 <strong>${r.today_due ?? 0}</strong></span>
+              <span>今日命中 <strong>${r.today_matched ?? ((r.today_eligible ?? 0) + (r.today_unmatched ?? 0))}</strong></span>
               <span class="stat-ok">预计可发 <strong>${r.today_eligible ?? 0}</strong></span>
-              <span>规则排除 <strong>${r.today_excluded ?? 0}</strong></span>
+              <span>已发 <strong>${r.today_already_sent ?? 0}</strong></span>
               <span>未匹配 <strong>${r.today_unmatched ?? 0}</strong></span>
             </div>
             <div class="rule-actions">
@@ -1754,7 +1745,7 @@
       document.getElementById("ed-template").value = existing?.message_template || schemaCache.default_template || "";
       document.getElementById("ed-preview-date").value = document.getElementById("due-date").value || (latestStatus?.now || "").slice(0, 10);
       document.getElementById("ed-error-hint").textContent = "";
-      document.getElementById("ed-preview-result").innerHTML = '<span class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时验证本规则命中与排除情况。</span>';
+      document.getElementById("ed-preview-result").innerHTML = '<span class="muted" style="font-size:12px">点击「立即试算」，按当前车辆档案实时查看本规则命中结果与预计触达人次。</span>';
 
       syncTopLogicUI();
       renderConditionGroupsEditor();
@@ -2284,29 +2275,21 @@
             edState.previewSample = data.sample_matched[0];
             renderTemplatePreview();
           }
-          const exclTags = Object.entries(data.excluded_by || {}).map(([k, v]) => `<span class="ant-tag ant-tag-error">${DS.escapeHtml(k)} ×${v}</span>`).join(" ");
+          const matchedCount = data.matched_count ?? ((data.eligible_count ?? 0) + (data.unmatched_count ?? 0));
           const matchedList = (data.sample_matched || []).map((v, i) => `
             <div class="preview-sample-item" onclick="pickPreviewSample(${i})">
               <div><strong>${DS.escapeHtml(v.vin)}</strong> · ${DS.escapeHtml(v.series_name || "—")} · ${DS.escapeHtml(v.store || "—")}</div>
               <div><span class="ant-tag ant-tag-success">可发 · ${(v.recipients || []).length} 人</span></div>
             </div>`).join("");
-          const excludedList = (data.sample_excluded || []).slice(0, 5).map(v => `
-            <div class="preview-sample-item" style="cursor:default">
-              <div><strong>${DS.escapeHtml(v.vin)}</strong> · ${DS.escapeHtml(v.series_name || "—")} · ${DS.escapeHtml(v.data_type || "空")}</div>
-              <div><span class="ant-tag ant-tag-error">${DS.escapeHtml(v.excluded_reason || "已排除")}</span></div>
-            </div>`).join("");
           out.innerHTML = `
-            <div class="ed-hint">试算日期 <strong>${DS.escapeHtml(data.date)}</strong>（对应交付日 <strong>${DS.escapeHtml(data.target_delivery_date)}</strong>），预计触达 <strong>${data.recipient_count}</strong> 人次。</div>
+            <div class="ed-hint">试算日期 <strong>${DS.escapeHtml(data.date)}</strong>（对应交付日 <strong>${DS.escapeHtml(data.target_delivery_date)}</strong>），命中 <strong>${matchedCount}</strong> 台，预计触达 <strong>${data.recipient_count}</strong> 人次。</div>
             <div class="preview-kpis">
-              <div class="preview-kpi"><div class="n">${data.due_count}</div><div class="l">到期总数</div></div>
+              <div class="preview-kpi"><div class="n">${matchedCount}</div><div class="l">命中总数</div></div>
               <div class="preview-kpi is-ok"><div class="n">${data.eligible_count}</div><div class="l">预计可发</div></div>
-              <div class="preview-kpi"><div class="n">${data.excluded_count}</div><div class="l">规则排除</div></div>
               <div class="preview-kpi"><div class="n">${data.unmatched_count}</div><div class="l">未匹配门店</div></div>
               <div class="preview-kpi"><div class="n">${data.already_sent_count}</div><div class="l">已发跳过</div></div>
             </div>
-            ${exclTags ? `<div class="ant-mt-2" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="ed-hint">排除分布：</span>${exclTags}</div>` : ""}
-            ${matchedList ? `<div class="ant-mt-2"><strong style="font-size:12px">命中样本（点击可切换上方消息预览）</strong><div class="preview-sample-list">${matchedList}</div></div>` : ""}
-            ${excludedList ? `<div class="ant-mt-2"><strong style="font-size:12px">排除样本（前 5 条）</strong><div class="preview-sample-list">${excludedList}</div></div>` : ""}
+            ${matchedList ? `<div class="ant-mt-2"><strong style="font-size:12px">命中样本（点击可切换上方消息预览）</strong><div class="preview-sample-list">${matchedList}</div></div>` : `<div class="ed-hint ant-mt-2">该日期下暂无命中本规则的可发送车辆。</div>`}
           `;
         } catch (e) {
           errEl.textContent = e.message;
@@ -2637,7 +2620,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-          const text = `${data.date} 到期 ${data.due_count} · 发送 ${data.sent} · 跳过 ${data.skipped} · 排除 ${data.excluded ?? 0} · 失败 ${data.failed} · 未匹配 ${data.unmatched}`;
+          const matchedCount = data.matched_count ?? Math.max(0, (data.due_count ?? 0) - (data.excluded ?? 0));
+          const text = `${data.date} 命中 ${matchedCount} · 发送 ${data.sent} · 跳过 ${data.skipped} · 失败 ${data.failed} · 未匹配 ${data.unmatched}`;
           hint.textContent = text;
           showNotification(data.failed ? "warning" : "success", dry ? "dry-run 完成" : "发送完成", text);
           await refreshAll();

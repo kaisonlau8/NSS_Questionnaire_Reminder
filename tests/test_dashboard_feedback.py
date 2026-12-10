@@ -100,3 +100,10 @@ def test_dual_upload_summary_wraps_long_content_without_overflow():
     assert ".dual-sum-row .ant-tag" in HTML
     assert "white-space: normal; overflow-wrap: anywhere; word-break: break-word;" in HTML
     assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in HTML
+
+
+def test_dashboard_results_show_only_matched_without_excluded_sections():
+    for forbidden in ("今日排除", "已排除", "规则排除", "排除分布", "排除样本", "未满足的规则条件"):
+        assert forbidden not in HTML
+    assert "今日命中" in HTML
+    assert "命中总数" in HTML
