@@ -176,8 +176,10 @@
     .sub-muted { display: block; font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
 
     /* 双文件导入 */
-    .dual-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .ant-card, .ant-card-body { min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .dual-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .dual-slot {
+      min-width: 0; overflow: hidden; box-sizing: border-box;
       border: 1px dashed var(--color-border-button-hover); border-radius: var(--radius-2xl);
       background: var(--color-background-secondary-default);
       padding: 20px 14px; min-height: 114px;
@@ -192,15 +194,52 @@
     .dual-slot .t { font: var(--type-body-medium); margin-top: 6px; color: var(--color-text-primary); }
     .dual-slot .s { font: var(--type-caption-1); margin-top: 4px; color: var(--color-text-secondary); }
     .dual-slot-icon { width: 26px; height: 26px; font-size: 26px; color: var(--ant-primary); display: block; margin: 0 auto; }
-    .dual-slot-file { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--ant-primary); }
+    .dual-slot-file { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; width: 100%; max-width: 100%; color: var(--ant-primary); }
     .dual-slot-file[hidden], .dual-zone [hidden] { display: none !important; }
-    .dual-slot-file .name { color: var(--color-text-primary); max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dual-slot-rm { border: 0; background: transparent; padding: 4px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--color-foreground-icon-secondary); }
+    .dual-slot-file .name { color: var(--color-text-primary); min-width: 0; flex: 0 1 auto; max-width: calc(100% - 56px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dual-slot-rm { border: 0; background: transparent; padding: 4px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--color-foreground-icon-secondary); }
     .dual-slot-rm:hover { color: var(--color-text-primary); }
-    .dual-sum-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font: var(--type-body-2); }
-    .dual-sum-label { color: var(--color-text-secondary); }
-    .dual-sum-row .ant-tag { max-width: 100%; overflow-wrap: anywhere; }
-    @media (max-width: 768px) { .dual-slots { grid-template-columns: 1fr; } }
+    #upload-progress, #upload-progress .ant-upload-list-item, #upload-progress .ant-upload-list-item-name { max-width: 100%; min-width: 0; box-sizing: border-box; }
+    #upload-progress .ant-upload-list-item-name > span { min-width: 0; flex: 1 1 auto; }
+    #upload-hint, #unmatched-summary, #status-line, #sync-hint { overflow-wrap: anywhere; word-break: break-word; }
+    #dual-summary {
+      max-width: 100%; min-width: 0; box-sizing: border-box;
+      padding: 12px 14px;
+      border: 1px solid var(--color-separator-border);
+      border-radius: var(--radius-xl);
+      background: var(--color-background-secondary-default);
+    }
+    #dual-summary[hidden] { display: none !important; }
+    .dual-sum-row {
+      display: grid; grid-template-columns: 146px minmax(0, 1fr); align-items: start; gap: 6px 12px;
+      padding: 7px 0; border-bottom: 1px solid var(--color-separator-border);
+      font: var(--type-body-2); min-width: 0; max-width: 100%;
+    }
+    .dual-sum-row:first-child { padding-top: 0; }
+    .dual-sum-row:last-child { padding-bottom: 0; border-bottom: 0; }
+    .dual-sum-label { color: var(--color-text-secondary); white-space: nowrap; line-height: 24px; }
+    .dual-sum-val {
+      display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px;
+      min-width: 0; max-width: 100%;
+    }
+    .dual-sum-row .ant-tag {
+      flex: 0 0 auto; max-width: 100%; height: auto; min-height: 24px; padding: 2px 9px;
+      white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.45;
+      box-sizing: border-box;
+    }
+    .dual-sum-detail {
+      min-width: 0; flex: 1 1 240px; max-width: 100%;
+      font-size: 12px; line-height: 20px; padding-top: 2px;
+      color: var(--color-text-secondary);
+      white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+    }
+    #ed-preview-result .ant-tag {
+      max-width: 100%; height: auto; min-height: 22px; padding: 2px 9px;
+      white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.45;
+      box-sizing: border-box;
+    }
+    @media (max-width: 768px) { .dual-slots { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) { .dual-sum-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 
     /* 抽屉编辑器（规则编辑 + 实时试算） */
     .drawer-root { position: fixed; inset: 0; z-index: 1000; display: none; }
@@ -2418,29 +2457,61 @@
       const dh = st.delivery_headers || [];
       const pii = st.skipped_pii_headers || [];
       const noStoresSynced = latestStatus && (latestStatus.store_count || 0) === 0;
+      const unkExamples = unk.examples || [];
+      const dcExamples = dc.examples || [];
+      const pdExamples = (pd.examples || []).slice(0, 5);
       const rows = [
-        ["匹配导入", (st.matched ?? 0) + " 台", (st.matched ?? 0) > 0 ? "success" : "warning"],
-        ["交付明细字段", dh.length ? `${dh.length} 列：` + dh.slice(0, 12).join("、") + (dh.length > 12 ? ` 等 ${dh.length} 列` : "") : "0", dh.length ? "success" : "default"],
-        ...(pii.length ? [["已过滤敏感列", pii.join("、"), "default"]] : []),
-        ["仅关系表（未导入）", String(st.only_in_relation ?? 0), (st.only_in_relation ?? 0) > 0 ? "warning" : "default"],
-        ["仅交付明细（未导入）", String(st.only_in_delivery ?? 0), (st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
-        ["重复 VIN", String(st.duplicates ?? 0), "default"],
+        ["匹配导入", (st.matched ?? 0) + " 台", "", (st.matched ?? 0) > 0 ? "success" : "warning"],
+        [
+          "交付明细字段",
+          dh.length ? `${dh.length} 列` : "0 列",
+          dh.length ? dh.slice(0, 12).join("、") + (dh.length > 12 ? ` 等 ${dh.length} 列` : "") : "",
+          dh.length ? "success" : "default",
+        ],
+        ...(pii.length ? [["已过滤敏感列", `${pii.length} 列`, pii.join("、"), "default"]] : []),
+        ["仅关系表（未导入）", String(st.only_in_relation ?? 0), "", (st.only_in_relation ?? 0) > 0 ? "warning" : "default"],
+        ["仅交付明细（未导入）", String(st.only_in_delivery ?? 0), "", (st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
+        ["重复 VIN", String(st.duplicates ?? 0), "", "default"],
         noStoresSynced
-          ? ["未知门店编码", `尚未同步门店清单（共 ${unk.count || 0} 个店代码待同步后核对）`, "warning"]
-          : ["未知门店编码", unk.count ? unk.count + "：" + (unk.examples || []).join("、") : "0", unk.count ? "error" : "default"],
-        ["交付日期变更", dc.count ? dc.count + "：" + (dc.examples || []).map(x => `${x.vin} ${x.old}→${x.new}`).join("；") : "0", dc.count ? "warning" : "default"],
-        ["已过期未发送", pd.count ? pd.count + "：" + (pd.examples || []).slice(0, 5).map(x => `${x.vin}（${x.due_date} 到期）`).join("、") + (pd.count > 5 ? " 等" : "") : "0", pd.count ? "warning" : "default"],
+          ? ["未知门店编码", "待同步", `尚未同步门店清单（共 ${unk.count || 0} 个店代码待同步后核对）`, "warning"]
+          : [
+              "未知门店编码",
+              String(unk.count || 0),
+              unk.count ? unkExamples.join("、") + (unk.count > unkExamples.length ? " 等" : "") : "",
+              unk.count ? "error" : "default",
+            ],
+        [
+          "交付日期变更",
+          String(dc.count || 0),
+          dc.count ? dcExamples.map(x => `${x.vin} ${x.old}→${x.new}`).join("；") + (dc.count > dcExamples.length ? " 等" : "") : "",
+          dc.count ? "warning" : "default",
+        ],
+        [
+          "已过期未发送",
+          String(pd.count || 0),
+          pd.count ? pdExamples.map(x => `${x.vin}（${x.due_date} 到期）`).join("、") + (pd.count > 5 ? " 等" : "") : "",
+          pd.count ? "warning" : "default",
+        ],
       ];
-      for (const [label, value, tone] of rows) {
+      for (const [label, badgeText, detailText, tone] of rows) {
         const line = document.createElement("div");
         line.className = "dual-sum-row";
         const name = document.createElement("span");
         name.className = "dual-sum-label";
         name.textContent = label + "：";
+        const val = document.createElement("div");
+        val.className = "dual-sum-val";
         const tag = document.createElement("span");
         tag.className = tone === "default" ? "ant-tag" : "ant-tag ant-tag-" + tone;
-        tag.textContent = value;
-        line.append(name, tag);
+        tag.textContent = badgeText;
+        val.appendChild(tag);
+        if (detailText) {
+          const detail = document.createElement("span");
+          detail.className = "dual-sum-detail";
+          detail.textContent = detailText;
+          val.appendChild(detail);
+        }
+        line.append(name, val);
         host.appendChild(line);
       }
     }

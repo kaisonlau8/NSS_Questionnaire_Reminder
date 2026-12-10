@@ -93,3 +93,10 @@ def test_weekly_reports_page_uses_boardui_back_navigation():
     assert "data-ds-back=" in WEEKLY_HTML
     assert "data-ds-primary" in WEEKLY_HTML
     assert "ds_cards()" in WEEKLY_HTML
+
+
+def test_dual_upload_summary_wraps_long_content_without_overflow():
+    assert ".dual-sum-detail" in HTML
+    assert ".dual-sum-row .ant-tag" in HTML
+    assert "white-space: normal; overflow-wrap: anywhere; word-break: break-word;" in HTML
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in HTML
