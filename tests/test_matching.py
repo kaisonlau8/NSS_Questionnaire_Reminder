@@ -191,3 +191,26 @@ def test_unmatched_no_recipients_nothing_sent(monkeypatch, tmp_path):
     assert item["status"] == "failed"
     assert any("未匹配" in error for error in item["errors"])
     assert sent == []
+
+
+def test_region_from_reportdb_maps_huazhong_aliases(monkeypatch, tmp_path):
+    db = make_region_db(tmp_path / "reportdb_hz.sqlite3", [
+        ("S1", "华中1区"),
+        ("S2", "华中2"),
+        ("S3", "华中一区"),
+        ("S4", "华中二"),
+        ("S5", "华中区"),
+        ("S6", "华中"),
+        ("S7", "华中战区"),
+        ("S8", "西北区"),
+    ])
+    monkeypatch.setenv("NSS_DMS_REGION_DB", str(db))
+    regions = matching.load_dms_regions()
+    assert regions == {
+        "S1": "华中", "S2": "华中", "S3": "华中", "S4": "华中",
+        "S5": "华中", "S6": "华中", "S7": "华中战区", "S8": "西北区",
+    }
+    for code in ("S1", "S2", "S3", "S4", "S5", "S6"):
+        assert matching.dms_region(code) == "华中"
+    assert matching.dms_region("S7") == "华中战区"
+    assert matching.dms_region("S8") == "西北区"

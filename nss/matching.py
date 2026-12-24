@@ -13,10 +13,23 @@ from nss.bitable import load_stores, load_supervisors
 
 DEFAULT_DMS_REGION_DB = "/home/ubuntu/m-hero-run/data/reportdb/reportdb.sqlite3"
 NO_REGION = "无区域"
+_HUAZHONG_ALIASES = frozenset({
+    "华中1区", "华中2区", "华中一区", "华中二区",
+    "华中1", "华中2", "华中一", "华中二",
+})
 
 
 def _norm_code(value: Any) -> str:
     return str(value or "").strip().upper()
+
+
+def normalize_region(value: Any) -> str:
+    """reportdb 区域展示：旧华中1/华中2（含带区/中文数字）和新华中区都归为「华中」。"""
+    text = str(value or "").strip()
+    key = "".join(text.split())
+    if key in _HUAZHONG_ALIASES or key == "华中区":
+        return "华中"
+    return text
 
 
 def match_store(
@@ -72,7 +85,7 @@ def _read_region_rows(path: str) -> dict[str, str]:
         return regions
     for code, region in rows:
         key = _norm_code(code)
-        value = str(region or "").strip()
+        value = normalize_region(region)
         if key and value and key not in regions:
             regions[key] = value
     return regions
@@ -100,7 +113,7 @@ def dms_region(
         return NO_REGION
     if regions is None:
         regions = load_dms_regions(db_path)
-    return str(regions.get(code) or "").strip() or NO_REGION
+    return normalize_region(regions.get(code)) or NO_REGION
 
 
 def enrich_vehicle(

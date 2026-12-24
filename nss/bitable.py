@@ -48,6 +48,36 @@ STORE_LINK_KEYS = ("门店", "负责门店", "门店名称", "交付门店")
 SUPERVISOR_PHONE_KEYS = ("督导手机号", "督导飞书电话号", "飞书电话号", "督导电话", "电话")
 
 
+_HUAZHONG_ALIASES = frozenset({
+    "华中1区", "华中2区", "华中一区", "华中二区",
+    "华中1", "华中2", "华中一", "华中二",
+})
+
+
+def normalize_region(value: Any) -> Any:
+    """目录/NSS 区域：去空白后精确匹配合并别名，写成「华中区」；其它值原样保留。"""
+    text = field_text(value)
+    if re.sub(r"\s+", "", text) in _HUAZHONG_ALIASES:
+        return "华中区"
+    return value
+
+
+def _map_record_regions(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    item = dict(item)
+    if "region" in item:
+        item["region"] = normalize_region(item.get("region"))
+    if isinstance(item.get("regions"), list):
+        regions: list[Any] = []
+        for region in item["regions"]:
+            mapped = normalize_region(region)
+            if mapped not in regions:
+                regions.append(mapped)
+        item["regions"] = regions
+    return item
+
+
 def _bitable_ids() -> dict[str, str]:
     cfg = {
         "app_token": os.getenv("BITABLE_APP_TOKEN", "").strip(),
@@ -313,7 +343,7 @@ def records_to_stores(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "name": name,
                 "aliases": aliases,
                 "code": code,
-                "region": field_text(_pick_field(fields, REGION_KEYS)),
+                "region": normalize_region(field_text(_pick_field(fields, REGION_KEYS))),
                 "managers": managers,
                 "primary_manager": primary_manager,
                 "supervisors": supervisors,
@@ -331,7 +361,7 @@ def records_to_supervisors(records: list[dict[str, Any]]) -> list[dict[str, Any]
             people = _people_from_text(_pick_field(fields, PERSON_KEYS + SUPERVISOR_KEYS))
         people = _attach_phone(people, field_text(_pick_field(fields, SUPERVISOR_PHONE_KEYS)))
         stores = field_list(_pick_field(fields, STORE_LINK_KEYS))
-        region = field_text(_pick_field(fields, REGION_KEYS))
+        region = normalize_region(field_text(_pick_field(fields, REGION_KEYS)))
         if not people and not stores and not region:
             continue
         rows.append(
@@ -347,12 +377,12 @@ def records_to_supervisors(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 def load_stores() -> list[dict[str, Any]]:
     data = load_json(STORES_PATH, {})
-    return data.get("stores") or []
+    return [_map_record_regions(item) for item in (data.get("stores") or [])]
 
 
 def load_supervisors() -> list[dict[str, Any]]:
     data = load_json(SUPERVISORS_PATH, {})
-    return data.get("supervisors") or []
+    return [_map_record_regions(item) for item in (data.get("supervisors") or [])]
 
 
 def load_sync_state() -> dict[str, Any]:
@@ -420,7 +450,7 @@ def _supervisors_from_stores(stores: list[dict[str, Any]]) -> list[dict[str, Any
                 row = {
                     "people": [person],
                     "stores": [],
-                    "region": str(store.get("region") or ""),
+                    "region": normalize_region(str(store.get("region") or "")),
                 }
                 by_key[key] = row
             name = str(store.get("name") or "").strip()

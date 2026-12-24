@@ -60,7 +60,7 @@ def test_records_collect_all_manager_slots_with_phones_and_primary():
         "13800000004",
     ]
     assert store["primary_manager"] == store["managers"][0]
-    assert store["region"] == "华中1区"
+    assert store["region"] == "华中区"
     assert store["code"] == "S001"
     assert store["name"] == "门店A"
     assert [p["name"] for p in store["supervisors"]] == ["督导A"]
@@ -161,3 +161,53 @@ def test_phone_only_manager_kept_for_open_id_resolution():
     from nss.bitable import _managers_from_fields
     managers = _managers_from_fields({"售后业务负责人手机号 1": "13700000000"})
     assert managers == [{"name": "", "open_id": "", "phone": "13700000000"}]
+
+
+def test_region_alias_mapping_and_non_aliases():
+    import nss.bitable as bitable
+
+    for alias in ("华中1区", "华中2区", "华中一区", "华中二区", "华中1", "华中2", "华中一", "华中二"):
+        store = bitable.records_to_stores([{"店代码": "X", "店名称": "店", "区域": alias}])[0]
+        assert store["region"] == "华中区"
+    records = [
+        {"店代码": "A", "店名称": "甲", "区域": "华中战区"},
+        {"店代码": "B", "店名称": "乙", "区域": "华中"},
+        {"店代码": "C", "店名称": "丙", "区域": "西北区"},
+        {"督导": "督导甲", "区域": "华中1区"},
+    ]
+    stores = bitable.records_to_stores(records[:3])
+    assert [s["region"] for s in stores] == ["华中战区", "华中", "西北区"]
+    sups = bitable.records_to_supervisors([records[3]])
+    assert sups[0]["region"] == "华中区"
+
+
+def test_load_stores_and_supervisors_map_legacy_cache(tmp_path, monkeypatch):
+    import json
+
+    stores_path = tmp_path / "stores.json"
+    sup_path = tmp_path / "supervisors.json"
+    stores_path.write_text(json.dumps({"stores": [
+        {"code": "S1", "name": "一店", "region": "华中1区"},
+        {"code": "S2", "name": "二店", "region": "华中2"},
+        {"code": "S3", "name": "三店", "region": "华中战区"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    sup_path.write_text(json.dumps({"supervisors": [
+        {"region": "华中一区", "people": [{"name": "督导甲"}], "stores": ["一店"]},
+        {"region": "华中战区", "people": [{"name": "督导乙"}], "stores": ["三店"]},
+        {"region": "华中1区", "regions": ["华中1区", "华中2区"], "people": [], "stores": []},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(bitable, "STORES_PATH", stores_path)
+    monkeypatch.setattr(bitable, "SUPERVISORS_PATH", sup_path)
+    stores = bitable.load_stores()
+    assert [s["region"] for s in stores] == ["华中区", "华中区", "华中战区"]
+    sups = bitable.load_supervisors()
+    assert [s["region"] for s in sups] == ["华中区", "华中战区", "华中区"]
+    assert sups[2]["regions"] == ["华中区"]
+    # 只影响读取返回值，不改缓存文件
+    assert json.loads(stores_path.read_text(encoding="utf-8"))["stores"][0]["region"] == "华中1区"
+
+
+def test_sync_supervisors_region_follows_mapped_store():
+    stores = bitable.records_to_stores(make_records())
+    supervisors = bitable._supervisors_from_stores(stores)
+    assert supervisors and supervisors[0]["region"] == "华中区"
