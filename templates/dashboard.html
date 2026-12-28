@@ -1060,7 +1060,7 @@
           <div class="ant-card">
             <div class="ant-card-head">
               <h2 class="ant-card-head-title">门店 / 督导 / 区域</h2>
-              <div class="ant-card-extra"><span class="ant-card-head-sub">来自「参与考核特约店清单」</span></div>
+              <div class="ant-card-extra"><span class="ant-card-head-sub">来自「猛士联络人」</span></div>
             </div>
             <div class="ant-card-body">
               <div class="ant-flex ant-mb-2" style="flex-wrap:wrap">
@@ -1818,7 +1818,7 @@
       const syncWarn = !sync.synced_at || !!sp.last_error;
       const syncText = sync.synced_at
         ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
-        : `尚未同步多维表。若提示无权限，请把 HeroClaw 加为该 Base 的文档应用。 · ${spText}`;
+        : `尚未从「猛士联络人」同步门店联系人。请点击「立即同步」。 · ${spText}`;
       syncHintEl.className = "sync-hint-row" + (syncWarn ? " is-warn" : "");
       syncHintEl.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#${syncWarn ? "i-exclamation-circle" : "i-info-circle"}"/></svg><span>${DS.escapeHtml(syncText)}</span>`;
 
@@ -2096,7 +2096,7 @@
         setBanner(
           summaryEl,
           "warning",
-          `尚未同步「参与考核特约店清单」（共 ${entries.length} 个店代码待核对）；配置飞书 .env 并同步门店后将自动匹配。`,
+          `尚未从「猛士联络人」同步门店名单（共 ${entries.length} 个店代码待核对）；同步门店后将自动匹配。`,
           { extraClass: "ant-mb-2" }
         );
       } else {

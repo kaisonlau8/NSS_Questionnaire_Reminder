@@ -1,10 +1,12 @@
-"""同步门店清单与督导表。"""
+"""同步门店清单与督导表（优先读取「猛士联络人」应用，兼容旧多维表格）。"""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -459,11 +461,109 @@ def _supervisors_from_stores(stores: list[dict[str, Any]]) -> list[dict[str, Any
     return list(by_key.values())
 
 
+def _contacts_config() -> tuple[str, str, str]:
+    url = os.getenv("MHERO_CONTACTS_URL", "").strip().rstrip("/")
+    token = os.getenv("MHERO_CONTACTS_TOKEN", "").strip()
+    export_file = os.getenv("MHERO_CONTACTS_EXPORT_PATH", "").strip()
+    return url, token, export_file
+
+
+def contacts_configured() -> bool:
+    url, _, export_file = _contacts_config()
+    return bool(url or export_file)
+
+
+def _fetch_contacts_payload() -> dict[str, Any]:
+    url, token, export_file = _contacts_config()
+    http_err: Exception | None = None
+    if url:
+        headers = {"X-MHero-Token": token} if token else {}
+        endpoint = url if url.endswith("/api/v1/directory") else f"{url}/api/v1/directory"
+        try:
+            resp = requests.get(endpoint, headers=headers, timeout=15)
+            resp.raise_for_status()
+            payload = resp.json()
+            if isinstance(payload, dict) and isinstance(payload.get("stores"), list):
+                return payload
+            raise RuntimeError("猛士联络人接口返回格式异常")
+        except Exception as exc:  # noqa: BLE001
+            http_err = exc
+    if export_file:
+        path = Path(export_file)
+        if path.exists():
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and isinstance(payload.get("stores"), list):
+                return payload
+            raise RuntimeError(f"猛士联络人导出文件格式异常: {path}")
+        if http_err is None:
+            raise RuntimeError(f"猛士联络人导出文件不存在: {path}")
+    if http_err is not None:
+        raise RuntimeError(f"从猛士联络人拉取门店失败: {http_err}") from http_err
+    raise RuntimeError("未配置 MHERO_CONTACTS_URL 或 MHERO_CONTACTS_EXPORT_PATH")
+
+
+def fetch_stores_from_contacts() -> list[dict[str, Any]]:
+    payload = _fetch_contacts_payload()
+    stores: list[dict[str, Any]] = []
+    for raw in payload.get("stores") or []:
+        if not isinstance(raw, dict):
+            continue
+        if str(raw.get("status") or "active").strip().lower() == "retired":
+            continue
+        code = field_text(raw.get("code"))
+        name = field_text(raw.get("name")) or code
+        if not name:
+            continue
+        raw_mgrs = raw.get("service_managers")
+        if not isinstance(raw_mgrs, list):
+            single = raw.get("service_manager")
+            raw_mgrs = [single] if isinstance(single, dict) else []
+        managers: list[dict[str, str]] = []
+        for item in raw_mgrs:
+            if not isinstance(item, dict):
+                continue
+            person = {
+                "name": field_text(item.get("name")),
+                "open_id": field_text(item.get("open_id")),
+                "phone": field_text(item.get("phone")),
+            }
+            if person["name"] or person["open_id"] or person["phone"]:
+                managers.append(person)
+        sup_raw = raw.get("supervisor") if isinstance(raw.get("supervisor"), dict) else {}
+        supervisors: list[dict[str, str]] = []
+        sup = {
+            "name": field_text(sup_raw.get("name")),
+            "open_id": field_text(sup_raw.get("open_id")),
+            "phone": field_text(sup_raw.get("phone")),
+        }
+        if sup["name"] or sup["open_id"] or sup["phone"]:
+            supervisors.append(sup)
+        stores.append(
+            {
+                "name": name,
+                "aliases": [],
+                "code": code,
+                "region": normalize_region(field_text(raw.get("region"))),
+                "managers": managers,
+                "primary_manager": dict(managers[0]) if managers else {},
+                "supervisors": supervisors,
+                "raw_fields": ["m-hero-contacts"],
+            }
+        )
+    return stores
+
+
 def sync_all() -> dict[str, Any]:
-    cfg = _bitable_ids()
-    store_fields = [f.get("field_name") for f in fetch_fields(cfg["table_id"])]
-    store_records = fetch_records(cfg["table_id"], cfg["view_id"])
-    stores = records_to_stores(store_records)
+    if contacts_configured():
+        stores = fetch_stores_from_contacts()
+        store_fields = ["m-hero-contacts"]
+        source = "m-hero-contacts"
+    else:
+        cfg = _bitable_ids()
+        store_fields = [f.get("field_name") for f in fetch_fields(cfg["table_id"])]
+        store_records = fetch_records(cfg["table_id"], cfg["view_id"])
+        stores = records_to_stores(store_records)
+        source = "bitable"
     supervisors = _supervisors_from_stores(stores)
     resolved = resolve_people_open_ids(stores, supervisors)
     for store in stores:  # 解析 open_id 后主负责人与 managers[0] 保持一致
@@ -478,19 +578,20 @@ def sync_all() -> dict[str, Any]:
     synced_at = beijing_strftime("%Y-%m-%d %H:%M:%S")
     save_json(
         STORES_PATH,
-        {"synced_at": synced_at, "count": len(stores), "fields": store_fields, "stores": stores},
+        {"synced_at": synced_at, "source": source, "count": len(stores), "fields": store_fields, "stores": stores},
     )
     save_json(
         SUPERVISORS_PATH,
         {
             "synced_at": synced_at,
             "count": len(supervisors),
-            "source": "store-rows",
+            "source": f"{source}:store-rows" if source == "m-hero-contacts" else "store-rows",
             "supervisors": supervisors,
         },
     )
     result = {
         "ok": True,
+        "source": source,
         "synced_at": synced_at,
         "store_count": len(stores),
         "supervisor_count": len(supervisors),

@@ -211,3 +211,46 @@ def test_sync_supervisors_region_follows_mapped_store():
     stores = bitable.records_to_stores(make_records())
     supervisors = bitable._supervisors_from_stores(stores)
     assert supervisors and supervisors[0]["region"] == "华中区"
+
+
+def test_sync_all_from_mhero_contacts_export(tmp_path, monkeypatch):
+    import json
+
+    exp = tmp_path / "contacts.json"
+    exp.write_text(json.dumps({
+        "source": "m-hero-contacts",
+        "stores": [
+            {
+                "code": "MSCHUB002",
+                "name": "武汉光谷用户中心",
+                "region": "华中1区",
+                "status": "active",
+                "supervisor": {"name": "许三林", "phone": "18100001111", "open_id": "ou_sup_1"},
+                "service_managers": [{"name": "金铃伟", "phone": "13500002222", "open_id": "ou_mgr_1"}],
+            },
+            {
+                "code": "RETIRED1",
+                "name": "已退网店",
+                "region": "华北区",
+                "status": "retired",
+                "supervisor": {"name": "张德文", "phone": "13900003333", "open_id": "ou_sup_2"},
+                "service_managers": [],
+            },
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.delenv("MHERO_CONTACTS_URL", raising=False)
+    monkeypatch.setenv("MHERO_CONTACTS_EXPORT_PATH", str(exp))
+    monkeypatch.setattr(bitable, "STORES_PATH", tmp_path / "stores.json")
+    monkeypatch.setattr(bitable, "SUPERVISORS_PATH", tmp_path / "supervisors.json")
+    monkeypatch.setattr(bitable, "SYNC_STATE_PATH", tmp_path / "sync_state.json")
+    monkeypatch.setattr(bitable, "resolve_people_open_ids", lambda stores, sups: 0)
+    monkeypatch.setattr(bitable, "fetch_records", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not hit bitable")))
+
+    res = bitable.sync_all()
+    assert res["source"] == "m-hero-contacts"
+    assert res["store_count"] == 1
+    assert res["supervisor_count"] == 1
+    saved = json.loads((tmp_path / "stores.json").read_text(encoding="utf-8"))
+    assert saved["stores"][0]["region"] == "华中区"
+    assert saved["stores"][0]["primary_manager"]["open_id"] == "ou_mgr_1"
