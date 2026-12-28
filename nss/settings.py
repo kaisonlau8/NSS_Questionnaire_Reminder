@@ -17,6 +17,52 @@ from nss.rules import (
     normalize_rules_list,
 )
 
+try:
+    from mhero_auth.feishu_todo import normalize_todo_config as _shared_normalize_todo_config
+except ImportError:  # pragma: no cover - optional shared package
+    _shared_normalize_todo_config = None  # type: ignore[assignment]
+
+
+def _parse_bool_flag(value: Any, default: bool) -> bool:
+    if value is None:
+        return bool(default)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    raw = str(value).strip().lower()
+    if raw in ("1", "true", "on", "yes", "y", "t"):
+        return True
+    if raw in ("0", "false", "off", "no", "n", "f", ""):
+        return False
+    return bool(default)
+
+
+def normalize_feishu_todo_settings(
+    raw: Any = None,
+    *,
+    default_supervisor: bool = True,
+    default_store: bool = True,
+) -> dict[str, bool]:
+    if _shared_normalize_todo_config is not None:
+        return _shared_normalize_todo_config(
+            raw,
+            default_supervisor=default_supervisor,
+            default_store=default_store,
+        )
+    src = raw if isinstance(raw, dict) else {}
+    return {
+        "todo_for_supervisor": _parse_bool_flag(src.get("todo_for_supervisor"), default_supervisor),
+        "todo_for_store": _parse_bool_flag(src.get("todo_for_store"), default_store),
+    }
+
+
+def get_todo_config(settings: dict[str, Any] | None = None) -> dict[str, bool]:
+    """获取 NSS 飞书待办创建对象配置（默认督导与门店联络人均开启）。"""
+    cfg = settings if settings is not None else load_settings()
+    raw = cfg.get("feishu_todo") if isinstance(cfg, dict) else None
+    return normalize_feishu_todo_settings(raw, default_supervisor=True, default_store=True)
+
 # 已下线的旧数据源 id → 当前 NPS调研-90天 数据源。
 # 线上 config/settings.json 可能仍残留旧 id，加载时自动迁移，避免 TableIdNotFound。
 LEGACY_SOURCE_ID_MAP = {
@@ -45,6 +91,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "rules": [build_default_rule()],
     "public_base_url": "",
+    "feishu_todo": {
+        "todo_for_supervisor": True,
+        "todo_for_store": True,
+    },
     "weekly_report": {
         "enabled": False,
         "weekday": 0,
@@ -267,6 +317,11 @@ def load_settings() -> dict[str, Any]:
             )
         ]
     data["public_base_url"] = str(os.getenv("NSS_PUBLIC_BASE_URL", data["public_base_url"]) or "").strip()
+    data["feishu_todo"] = normalize_feishu_todo_settings(
+        raw.get("feishu_todo"),
+        default_supervisor=True,
+        default_store=True,
+    )
     data["weekly_report"] = _weekly_env_overrides(normalize_weekly_report_settings(data["weekly_report"]))
     data["survey_participation"] = _survey_env_overrides(
         normalize_survey_participation_settings(
@@ -298,6 +353,29 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
                 break
     if "public_base_url" in data:
         merged["public_base_url"] = str(data["public_base_url"] or "").strip()
+    if "feishu_todo" in data or "todo_for_supervisor" in data or "todo_for_store" in data:
+        todo_merged = dict(
+            normalize_feishu_todo_settings(
+                merged.get("feishu_todo"),
+                default_supervisor=True,
+                default_store=True,
+            )
+        )
+        if "feishu_todo" in data:
+            raw_todo = data["feishu_todo"]
+            if not isinstance(raw_todo, dict):
+                raise ValueError("feishu_todo 必须是配置对象")
+            for k in ("todo_for_supervisor", "todo_for_store"):
+                if k in raw_todo:
+                    todo_merged[k] = raw_todo[k]
+        for k in ("todo_for_supervisor", "todo_for_store"):
+            if k in data:
+                todo_merged[k] = data[k]
+        merged["feishu_todo"] = normalize_feishu_todo_settings(
+            todo_merged,
+            default_supervisor=True,
+            default_store=True,
+        )
     if "weekly_report" in data:
         raw = data["weekly_report"]
         if not isinstance(raw, dict):

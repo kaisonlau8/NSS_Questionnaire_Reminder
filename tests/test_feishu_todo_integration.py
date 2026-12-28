@@ -203,3 +203,109 @@ def test_nss_graceful_fallback_when_mhero_auth_missing(monkeypatch: pytest.Monke
     assert res["sent"] == 1
     assert res["todo_created"] == 0
     assert res["todo_errors"] == 0
+
+
+@pytest.mark.parametrize(
+    ("todo_for_supervisor", "todo_for_store", "expected_assignees"),
+    [
+        (True, True, ["ou_mgr_1", "ou_sup_1"]),
+        (False, True, ["ou_mgr_1"]),
+        (True, False, ["ou_sup_1"]),
+        (False, False, []),
+    ],
+)
+def test_nss_todo_target_config_gating_keeps_im_intact(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    todo_for_supervisor: bool,
+    todo_for_store: bool,
+    expected_assignees: list[str],
+):
+    _sent_file, _job_log, im_sent = _setup_isolated_env(monkeypatch, tmp_path, [_make_vehicle()])
+    created_assignees: list[str] = []
+
+    def fake_urlopen(req, timeout=15.0):
+        body = json.loads(req.data.decode("utf-8")) if req.data else None
+        if req.full_url.endswith("/auth/v3/tenant_access_token/internal"):
+            return _FakeHTTPResponse({"code": 0, "tenant_access_token": "tok_cfg", "expire": 7200})
+        if req.get_method() == "POST" and "/task/v2/tasks" in req.full_url:
+            created_assignees.extend(m["id"] for m in body["members"])
+            return _FakeHTTPResponse({
+                "code": 0,
+                "data": {"task": {"guid": f"g_{len(created_assignees)}", "url": ""}},
+            })
+        raise AssertionError(req.full_url)
+
+    monkeypatch.setattr(feishu_todo.urllib.request, "urlopen", fake_urlopen)
+    cli = FeishuTodoClient("cli_nss_cfg", "sec")
+
+    res = reminder.run_reminders(
+        day="2026-01-01",
+        dry_run=False,
+        todo_client=cli,
+        todo_config={
+            "todo_for_supervisor": todo_for_supervisor,
+            "todo_for_store": todo_for_store,
+        },
+    )
+    # 无论待办配置如何，两位收件人的 IM 私聊都照常发送
+    assert [oid for oid, _ in im_sent] == ["ou_mgr_1", "ou_sup_1"]
+    assert res["sent"] == 1
+    assert created_assignees == expected_assignees
+    assert res["todo_created"] == len(expected_assignees)
+    assert res["todo_config"] == {
+        "todo_for_supervisor": todo_for_supervisor,
+        "todo_for_store": todo_for_store,
+    }
+
+
+def test_nss_api_settings_persists_feishu_todo_and_dashboard_renders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import app as nss_app
+    import nss.settings as settings_mod
+
+    settings_file = tmp_path / "settings.json"
+    monkeypatch.setattr(settings_mod, "SETTINGS_PATH", settings_file)
+    monkeypatch.setattr(settings_mod, "SETTINGS_EXAMPLE_PATH", tmp_path / "settings.example.json")
+
+    client = nss_app.app.test_client()
+
+    # 默认 GET /api/settings 返回两个开关均为 True
+    r_get0 = client.get("/api/settings")
+    assert r_get0.status_code == 200
+    d0 = r_get0.get_json()
+    assert d0["ok"] is True
+    assert d0["feishu_todo"] == {"todo_for_supervisor": True, "todo_for_store": True}
+    assert d0["settings"]["feishu_todo"] == {"todo_for_supervisor": True, "todo_for_store": True}
+    orig_offset = d0["settings"]["offset_days"]
+
+    # POST /api/settings（嵌套 feishu_todo）
+    r_post1 = client.post(
+        "/api/settings",
+        json={"feishu_todo": {"todo_for_supervisor": False, "todo_for_store": True}},
+    )
+    assert r_post1.status_code == 200
+    d1 = r_post1.get_json()
+    assert d1["feishu_todo"] == {"todo_for_supervisor": False, "todo_for_store": True}
+    assert d1["settings"]["offset_days"] == orig_offset
+
+    # 持久化校验
+    r_get1 = client.get("/api/settings")
+    assert r_get1.get_json()["feishu_todo"] == {"todo_for_supervisor": False, "todo_for_store": True}
+
+    # 也支持顶层字段更新
+    r_post2 = client.post(
+        "/api/settings",
+        json={"todo_for_supervisor": True, "todo_for_store": False},
+    )
+    assert r_post2.status_code == 200
+    assert r_post2.get_json()["feishu_todo"] == {"todo_for_supervisor": True, "todo_for_store": False}
+
+    # 首页渲染包含配置项
+    html = client.get("/").get_data(as_text=True)
+    assert "飞书待办创建对象" in html
+    assert "给督导创建待办" in html
+    assert "给门店联络人创建待办" in html
+    assert 'id="nss-todo-supervisor"' in html
+    assert 'id="nss-todo-store"' in html

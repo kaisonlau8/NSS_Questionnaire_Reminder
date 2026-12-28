@@ -57,6 +57,7 @@ from nss.settings import (  # noqa: E402
     create_rule,
     delete_rule,
     duplicate_rule,
+    get_todo_config,
     load_settings,
     save_settings,
     toggle_rule,
@@ -961,6 +962,12 @@ def api_sync():
     )
 
 
+@app.get("/api/settings")
+def api_settings_get():
+    settings = load_settings()
+    return jsonify({"ok": True, "settings": settings, "feishu_todo": get_todo_config(settings)})
+
+
 @app.post("/api/settings")
 def api_settings():
     body = request.get_json(silent=True) or {}
@@ -968,7 +975,7 @@ def api_settings():
         settings = save_settings(body)
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "settings": settings})
+    return jsonify({"ok": True, "settings": settings, "feishu_todo": get_todo_config(settings)})
 
 
 @app.post("/api/run")

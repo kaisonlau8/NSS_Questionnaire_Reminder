@@ -75,6 +75,15 @@
     .status-line-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: nowrap; font-size: var(--ant-font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
     .status-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--color-foreground-icon-secondary); }
     .status-dot.is-on { background: var(--ant-color-success, #22a06b); box-shadow: 0 0 0 3px rgba(34,160,107,.16); }
+    .nss-todo-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px 16px; margin-top: 14px; padding-top: 12px;
+      border-top: 1px solid var(--ant-color-split);
+    }
+    .nss-todo-bar-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-width: 0; }
+    .nss-todo-bar-title { font-size: var(--ant-font-size-sm); font-weight: 600; color: var(--ant-color-text); white-space: nowrap; }
+    .nss-todo-checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+    .nss-todo-checks .ant-checkbox { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ant-font-size-sm); color: var(--color-text-secondary); cursor: pointer; }
 
     /* 规则卡片列表 */
     .rules-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -852,6 +861,17 @@
                   <button class="ant-btn" id="btn-sched-start" type="button" onclick="schedStart()"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>启动定时</button>
                   <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
                 </div>
+              </div>
+              {% set todo_cfg = (status.settings.feishu_todo if status.settings and status.settings.feishu_todo else {}) %}
+              <div class="nss-todo-bar" id="nss-todo-settings">
+                <div class="nss-todo-bar-left">
+                  <span class="nss-todo-bar-title">飞书待办创建对象</span>
+                  <div class="nss-todo-checks">
+                    <label class="ant-checkbox"><input type="checkbox" id="nss-todo-supervisor" name="todo_for_supervisor" {{ 'checked' if todo_cfg.get('todo_for_supervisor', True) }}> 给督导创建待办</label>
+                    <label class="ant-checkbox"><input type="checkbox" id="nss-todo-store" name="todo_for_store" {{ 'checked' if todo_cfg.get('todo_for_store', True) }}> 给门店联络人创建待办</label>
+                  </div>
+                </div>
+                <button class="ant-btn ant-btn-sm" id="btn-save-todo-settings" type="button" onclick="saveTodoSettings()"><svg class="ai" aria-hidden="true"><use href="#i-save"/></svg>保存待办配置</button>
               </div>
             </div>
           </div>
@@ -1823,6 +1843,11 @@
       syncHintEl.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#${syncWarn ? "i-exclamation-circle" : "i-info-circle"}"/></svg><span>${DS.escapeHtml(syncText)}</span>`;
 
       if (s.relation_cache) relationCacheMeta = s.relation_cache;
+      const todoCfg = (s.settings && s.settings.feishu_todo) || { todo_for_supervisor: true, todo_for_store: true };
+      const todoSupEl = document.getElementById("nss-todo-supervisor");
+      const todoStoreEl = document.getElementById("nss-todo-store");
+      if (todoSupEl) todoSupEl.checked = todoCfg.todo_for_supervisor !== false;
+      if (todoStoreEl) todoStoreEl.checked = todoCfg.todo_for_store !== false;
       if (Array.isArray(s.datasets) && !datasetsCache.length) {
         datasetsCache = s.datasets;
       }
@@ -4049,6 +4074,33 @@
           showMessage("error", e.message);
         }
       });
+    }
+    async function saveTodoSettings() {
+      const btn = document.getElementById("btn-save-todo-settings");
+      const supEl = document.getElementById("nss-todo-supervisor");
+      const storeEl = document.getElementById("nss-todo-store");
+      const payload = {
+        feishu_todo: {
+          todo_for_supervisor: !!(supEl && supEl.checked),
+          todo_for_store: !!(storeEl && storeEl.checked),
+        },
+      };
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const saved = (res.settings && res.settings.feishu_todo) || res.feishu_todo || payload.feishu_todo;
+        if (supEl) supEl.checked = !!saved.todo_for_supervisor;
+        if (storeEl) storeEl.checked = !!saved.todo_for_store;
+        showMessage("success", "飞书待办创建配置已保存");
+      } catch (e) {
+        showMessage("error", e.message || "保存失败");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     (async function boot() {

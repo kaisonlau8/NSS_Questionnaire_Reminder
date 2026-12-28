@@ -27,7 +27,7 @@ from nss.rules import (
     render_rule_message,
     rule_due_date,
 )
-from nss.settings import load_settings
+from nss.settings import get_todo_config, load_settings, normalize_feishu_todo_settings
 from nss.survey_participation import (
     apply_participation,
     load_survey_participation,
@@ -38,10 +38,29 @@ from nss.time_utils import beijing_iso, beijing_strftime, beijing_today
 from nss.vehicles import due_on, load_vehicles
 
 try:
-    from mhero_auth.feishu_todo import FeishuTodoClient, from_env as _feishu_todo_from_env
+    from mhero_auth.feishu_todo import (
+        FeishuTodoClient,
+        from_env as _feishu_todo_from_env,
+        should_create_todo as _shared_should_create_todo,
+    )
 except ImportError:  # pragma: no cover - optional shared package outside dfms
     FeishuTodoClient = None  # type: ignore[assignment]
     _feishu_todo_from_env = None  # type: ignore[assignment]
+    _shared_should_create_todo = None  # type: ignore[assignment]
+
+
+def _should_create_todo(role: str, config: dict[str, bool] | None) -> bool:
+    if _shared_should_create_todo is not None:
+        return _shared_should_create_todo(role, config)
+    if config is None:
+        return True
+    cfg = normalize_feishu_todo_settings(config, default_supervisor=True, default_store=True)
+    norm = str(role or "").strip().lower()
+    if norm in ("store", "service_manager", "manager"):
+        return cfg["todo_for_store"]
+    if norm in ("supervisor", "admin", "national"):
+        return cfg["todo_for_supervisor"]
+    return bool(cfg["todo_for_supervisor"] or cfg["todo_for_store"])
 
 
 def get_todo_client(*, dry_run: bool = False) -> Any:
@@ -523,12 +542,18 @@ def run_reminders(
     rule_id: str | None = None,
     dataset_id: str | None = None,
     todo_client: Any = None,
+    todo_config: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
     target = parse_day(day)
     target_iso = target.isoformat()
     settings = load_settings()
     all_rules = effective_rules(settings)
     public_base_url = str(settings.get("public_base_url") or "").strip()
+    active_todo_config = (
+        normalize_feishu_todo_settings(todo_config, default_supervisor=True, default_store=True)
+        if todo_config is not None
+        else get_todo_config(settings)
+    )
     active_todo_client = None if dry_run else (todo_client if todo_client is not None else get_todo_client(dry_run=False))
 
     if rule_id:
@@ -678,36 +703,39 @@ def run_reminders(
                     rec_saved = dict(rec)
                     action_entry: dict[str, Any] = {"name": rec["name"], "ok": True}
                     if active_todo_client is not None:
-                        try:
-                            oid = rec["open_id"]
-                            dedup = f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{oid}"
-                            todo_res = active_todo_client.upsert_todo(
-                                prior_guids.get(oid, ""),
-                                summary=todo_summary,
-                                assignee_open_ids=[oid],
-                                description=text,
-                                due_at=v_due,
-                                origin_name="NSS 问卷提醒",
-                                origin_url=public_base_url,
-                                origin_title="查看 NSS 提醒",
-                                system="NSS_Questionnaire_Reminder",
-                                dedup_key=dedup,
-                            )
-                            action_entry["todo_action"] = todo_res.action
-                            if todo_res.ok and todo_res.task_guid:
-                                rec_saved["task_guid"] = todo_res.task_guid
-                                feishu_tasks[oid] = todo_res.task_guid
-                                action_entry["task_guid"] = todo_res.task_guid
-                                if todo_res.action == "created":
-                                    todo_created += 1
-                                elif todo_res.action == "updated":
-                                    todo_updated += 1
-                            elif todo_res.permission_missing:
-                                todo_permission_missing = True
-                            elif not todo_res.ok and todo_res.action == "error":
+                        if not _should_create_todo(rec.get("role") or "", active_todo_config):
+                            action_entry["todo_action"] = "skipped_by_config"
+                        else:
+                            try:
+                                oid = rec["open_id"]
+                                dedup = f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{oid}"
+                                todo_res = active_todo_client.upsert_todo(
+                                    prior_guids.get(oid, ""),
+                                    summary=todo_summary,
+                                    assignee_open_ids=[oid],
+                                    description=text,
+                                    due_at=v_due,
+                                    origin_name="NSS 问卷提醒",
+                                    origin_url=public_base_url,
+                                    origin_title="查看 NSS 提醒",
+                                    system="NSS_Questionnaire_Reminder",
+                                    dedup_key=dedup,
+                                )
+                                action_entry["todo_action"] = todo_res.action
+                                if todo_res.ok and todo_res.task_guid:
+                                    rec_saved["task_guid"] = todo_res.task_guid
+                                    feishu_tasks[oid] = todo_res.task_guid
+                                    action_entry["task_guid"] = todo_res.task_guid
+                                    if todo_res.action == "created":
+                                        todo_created += 1
+                                    elif todo_res.action == "updated":
+                                        todo_updated += 1
+                                elif todo_res.permission_missing:
+                                    todo_permission_missing = True
+                                elif not todo_res.ok and todo_res.action == "error":
+                                    todo_errors += 1
+                            except Exception:  # noqa: BLE001
                                 todo_errors += 1
-                        except Exception:  # noqa: BLE001
-                            todo_errors += 1
                     delivered.append(rec_saved)
                     item["actions"].append(action_entry)
                 except Exception as exc:  # noqa: BLE001
@@ -749,6 +777,7 @@ def run_reminders(
         "unmatched": unmatched,
         "excluded": excluded,
         "excluded_by": excluded_by,
+        "todo_config": dict(active_todo_config),
         "todo_created": todo_created,
         "todo_updated": todo_updated,
         "todo_permission_missing": todo_permission_missing,
@@ -771,7 +800,8 @@ def run_reminders(
             "unmatched": unmatched,
             "excluded": excluded,
             "excluded_by": excluded_by,
-            "todo_created": todo_created,
+            "todo_config": dict(active_todo_config),
+        "todo_created": todo_created,
             "todo_updated": todo_updated,
             "todo_permission_missing": todo_permission_missing,
             "todo_errors": todo_errors,
