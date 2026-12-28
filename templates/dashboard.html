@@ -804,7 +804,7 @@
       <li class="ant-menu-item" data-nav="data"><a href="/data" onclick="return navTab('data', event)">数据与门店<span class="nav-pill nav-pill-warn" id="nav-unmatched-count" hidden>0</span></a></li>
       <li class="ant-menu-item" data-nav="weekly"><a href="{{ url_for('weekly_reports') }}">周报下载</a></li>
     </ul>
-    <span class="nss-meta" id="header-meta">UTC+8 · {{ status.rules_summary.enabled }} 条规则启用 · HeroClaw</span>
+    <span class="nss-meta" id="header-meta">{{ status.rules_summary.enabled }} 条规则启用</span>
   </div></header>
 
   <div class="container">
@@ -822,7 +822,6 @@
           <header class="ant-page-header">
             <div class="ant-page-header-heading">
               <h1>交付问卷提醒控制台</h1>
-              <div class="ant-page-header-sub" id="hero-subtitle">按自定义提醒规则在到期日自动私聊门店服务经理与对应督导</div>
             </div>
             <div class="ant-page-header-actions">
               <button class="ant-btn" type="button" onclick="navTab('rules')"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg>管理规则</button>
@@ -891,7 +890,7 @@
                   <option value="">全部启用规则</option>
                 </select>
                 <button class="ant-btn" id="btn-due" type="button" onclick="loadDue()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新列表</button>
-                <button class="ant-btn" id="btn-dry" type="button" onclick="runJob(true)"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>dry-run</button>
+                <button class="ant-btn" id="btn-dry" type="button" onclick="runJob(true)"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>试算预览</button>
                 <button class="ant-btn ant-btn-primary" id="btn-send" type="button" onclick="askSendConfirm()"><svg class="ai" aria-hidden="true"><use href="#i-message"/></svg>立即发送</button>
               </div>
               <div id="run-hint" class="nss-banner ant-mt-2" hidden></div>
@@ -953,7 +952,6 @@
           <header class="ant-page-header">
             <div class="ant-page-header-heading">
               <h1>提醒规则管理</h1>
-              <div class="ant-page-header-sub">将提醒抽象为可自定义字段条件的独立规则；修改偏移天数与筛选条件即时生效，无需重新导入车辆档案</div>
             </div>
             <div class="ant-page-header-actions">
               <select class="ant-select" id="rules-dataset-filter" aria-label="按数据集筛选规则" onchange="onRulesDatasetFilterChange()" style="height:36px;min-width:170px;max-width:240px">
@@ -974,7 +972,6 @@
           <header class="ant-page-header">
             <div class="ant-page-header-heading">
               <h1>数据集与门店管理</h1>
-              <div class="ant-page-header-sub">管理多业务数据集（客户车辆关系 × 自定义数据表，首次上传即锁定模板），核对考核门店与任务日志</div>
             </div>
             <div class="ant-page-header-actions">
               <button class="ant-btn" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
@@ -1005,7 +1002,7 @@
             <div class="ant-card-body">
               <div class="nss-banner is-info ant-mb-2" id="import-template-banner">
                 <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">两份导出按 <strong>VIN</strong> 关联：<strong>① 客户车辆关系</strong>（DMS 导出数据）提供所属门店 / 车牌 / 车系 / 数据类型；<strong>② 自定义数据表 / 车辆交付明细</strong>提供基准日期及全部非敏感业务列（自动进入规则自定义字段与候选值）。个人敏感信息不落库。</div>
+                <div class="nss-banner-body">按 <strong>VIN</strong> 关联两份 Excel：<strong>① 客户车辆关系</strong>（DMS 导出）与 <strong>② 业务明细表</strong>；系统将自动过滤个人敏感信息。</div>
               </div>
               <div class="reuse-rel-bar" id="reuse-relation-bar" hidden>
                 <label>
@@ -1129,7 +1126,6 @@
           <span class="modal-icon-badge" aria-hidden="true"><svg class="ai"><use href="#i-control"/></svg></span>
           <div class="modal-title-group">
             <h2 class="drawer-title" id="drawer-title">新建提醒规则</h2>
-            <div class="modal-sub" id="drawer-subtitle">配置触发时机、自定义字段条件与飞书私聊消息模板</div>
           </div>
         </div>
         <button class="ds-close" type="button" aria-label="关闭" onclick="closeRuleDrawer()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
@@ -1226,7 +1222,7 @@
             </label>
           </div>
           <div class="ed-field ant-mt-2">
-            <label for="ed-template">飞书私聊消息模板 *（点击下方变量插入光标处）</label>
+            <label for="ed-template">飞书消息模板 *（点击下方变量插入光标处）</label>
             <div class="var-chips" id="ed-var-chips"></div>
             <details id="ed-delivery-vars-wrap" hidden style="margin-bottom:8px">
               <summary class="ed-hint" style="cursor:pointer" id="ed-delivery-vars-summary">展开车辆交付明细变量</summary>
@@ -1238,7 +1234,7 @@
             <div class="feishu-preview-head">
               <span class="feishu-bot-badge">
                 <span class="feishu-bot-dot" aria-hidden="true"><svg class="ai"><use href="#i-robot"/></svg></span>
-                <span>HeroClaw · 飞书私聊效果预览</span>
+                <span>飞书消息预览</span>
               </span>
               <span class="ant-tag" id="ed-preview-source">示例车辆</span>
             </div>
@@ -1284,7 +1280,6 @@
             <span class="modal-icon-badge" aria-hidden="true"><svg class="ai"><use href="#i-database"/></svg></span>
             <div class="modal-title-group">
               <h3 class="modal-title" id="nds-modal-title">新建数据集</h3>
-              <div class="modal-sub">首次上传的自定义数据表将自动解析并固化为该数据集的模板</div>
             </div>
           </div>
           <button class="ds-close" type="button" aria-label="关闭" onclick="closeModal('dataset-create-modal')"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
@@ -1382,7 +1377,7 @@
             <div class="ant-mt-2" id="nds-cols-preview"></div>
             <div id="nds-pii-banner" class="nss-banner is-info is-compact ant-mt-2" hidden></div>
             <div class="ant-mt-2" id="nds-sample-wrap" hidden>
-              <div class="modal-section-title" style="margin-top:6px"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>数据样例预览（前 3 行，已自动脱敏）</div>
+              <div class="modal-section-title" style="margin-top:6px"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>数据样例预览（前 3 行）</div>
               <div class="tw" style="max-height:160px;overflow:auto;border:1px solid var(--color-separator-border);border-radius:10px" id="nds-sample-table"></div>
             </div>
             <div id="nds-err-2" class="nss-banner is-error is-compact ant-mt-2" hidden></div>
@@ -1814,18 +1809,13 @@
       document.getElementById("nav-rules-count").textContent = String(rs.enabled ?? 0);
 
       const timesText = (rs.times && rs.times.length) ? rs.times.join(" / ") : "未启用";
-      document.getElementById("header-meta").textContent = `UTC+8 · ${rs.enabled} 条规则启用（${timesText}）· HeroClaw`;
-
-      const enabledItems = (rs.items || []).filter(r => r.enabled);
-      document.getElementById("hero-subtitle").textContent = enabledItems.length
-        ? `当前启用 ${enabledItems.length} 条规则：` + enabledItems.slice(0, 2).map(r => `${r.name}（+${r.offset_days}天 ${r.time}）`).join("；") + (enabledItems.length > 2 ? ` 等 ${enabledItems.length} 条` : "")
-        : "当前暂无启用的提醒规则，请前往「提醒规则」启用或新建规则。";
+      document.getElementById("header-meta").textContent = `${rs.enabled} 条规则启用（${timesText}）`;
 
       const sch = s.scheduler || {};
       const dot = document.getElementById("sched-dot");
       if (dot) dot.classList.toggle("is-on", !!sch.running);
       document.getElementById("status-line").textContent =
-        `现在 ${s.now} · 档案 ${s.vehicles.source || "未导入"} ${s.vehicles.imported_at || ""} · 定时 ${sch.running ? "运行中" : "已停"} · 应用 ${s.app_id || ""}${sch.last_error ? " · 最近错误 " + sch.last_error : ""}`;
+        `现在 ${s.now} · 档案 ${s.vehicles.source || "未导入"} ${s.vehicles.imported_at || ""} · 定时 ${sch.running ? "运行中" : "已停"}${sch.last_error ? " · 最近错误 " + sch.last_error : ""}`;
 
       const sync = s.sync || {};
       const sp = s.survey_participation || {};
@@ -1838,7 +1828,7 @@
       const syncWarn = !sync.synced_at || !!sp.last_error;
       const syncText = sync.synced_at
         ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
-        : `尚未从「猛士联络人」同步门店联系人。请点击「立即同步」。 · ${spText}`;
+        : `尚未从「猛士联络人」同步门店联系人，请点击「同步门店 / 调研」。 · ${spText}`;
       syncHintEl.className = "sync-hint-row" + (syncWarn ? " is-warn" : "");
       syncHintEl.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#${syncWarn ? "i-exclamation-circle" : "i-info-circle"}"/></svg><span>${DS.escapeHtml(syncText)}</span>`;
 
@@ -2044,7 +2034,7 @@
       }[state] || { label: "待判定", tagCls: "ant-tag", tagText: "未知" };
       const recHtml = (v.recipients || []).length
         ? `<div class="recip-card-list">${(v.recipients || []).map(r => {
-            const ok = r.open_id ? '<span class="ant-tag ant-tag-success">可触达</span>' : '<span class="ant-tag ant-tag-error">缺 open_id</span>';
+            const ok = r.open_id ? '<span class="ant-tag ant-tag-success">可触达</span>' : '<span class="ant-tag ant-tag-error">未匹配飞书账号</span>';
             const role = r.role === "manager" ? "服务经理" : "督导";
             const nm = String(r.name || "未命名");
             const initial = nm.trim().slice(0, 1) || "联";
@@ -2086,7 +2076,7 @@
           <div class="feishu-preview-head">
             <span class="feishu-bot-badge">
               <span class="feishu-bot-dot" aria-hidden="true"><svg class="ai"><use href="#i-robot"/></svg></span>
-              <span>HeroClaw · 飞书私聊原文</span>
+              <span>飞书消息原文</span>
             </span>
             <button type="button" class="ant-btn ant-btn-sm" onclick="copyPreviewMessage()">复制正文</button>
           </div>
@@ -2144,7 +2134,7 @@
         <td>${DS.escapeHtml(v.due_date || "")}</td>
       </tr>`).join("");
       const moreRow = data.truncated
-        ? `<tr><td colspan="5" class="muted">仅展示前 ${items.length} 条明细，共 ${count} 台未匹配车辆（完整清单可由 /api/unmatched 获取）</td></tr>`
+        ? `<tr><td colspan="5" class="muted">仅展示前 ${items.length} 条明细，共 ${count} 台未匹配车辆</td></tr>`
         : "";
       body.innerHTML = rowsHtml + moreRow;
     }
@@ -2160,7 +2150,7 @@
         return `<tr>
           <td>${DS.escapeHtml(x.at || "")}</td>
           <td>${DS.escapeHtml(rlabel)}</td>
-          <td>${DS.escapeHtml(x.date || "")}${x.dry_run ? " · dry-run" : ""}</td>
+          <td>${DS.escapeHtml(x.date || "")}${x.dry_run ? " · 试算" : ""}</td>
           <td>${matchedCnt}</td><td>${x.sent ?? ""}</td><td>${x.skipped ?? ""}</td>
           <td>${x.failed ?? ""}</td><td>${x.unmatched ?? ""}</td>
         </tr>`;
@@ -3270,7 +3260,7 @@
             "info",
             `当前数据集已锁定模板：工作表 <strong>${DS.escapeHtml(tpl.sheet_name || "默认首个")}</strong> · VIN 关联列 <strong>${DS.escapeHtml(tpl.vin_column || "VIN码")}</strong>` +
             (tpl.default_date_column ? ` · 主日期列 <strong>${DS.escapeHtml(tpl.default_date_column)}</strong>` : "") +
-            ` · 业务列 <strong>${(tpl.columns || []).length}</strong> 列 · ${DS.escapeHtml(dedupeDesc)}。个人敏感信息自动过滤不落库。`,
+            ` · 业务列 <strong>${(tpl.columns || []).length}</strong> 列 · ${DS.escapeHtml(dedupeDesc)}。个人敏感信息已自动过滤。`,
             { html: true, extraClass: "ant-mb-2" }
           );
         }
@@ -3340,7 +3330,7 @@
           }).join("")}</div>`
         : '<div class="muted" style="font-size:12px">尚未锁定业务列（首次上传自定义数据表后自动生成）</div>';
       const piiHtml = pii.length
-        ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-safety"/></svg></span><div class="nss-banner-body">已自动过滤个人敏感列（不落库）：<strong>${DS.escapeHtml(pii.join("、"))}</strong></div></div>`
+        ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-safety"/></svg></span><div class="nss-banner-body">已自动过滤个人敏感列：<strong>${DS.escapeHtml(pii.join("、"))}</strong></div></div>`
         : "";
       const rulesHtml = (ds.rule_names && ds.rule_names.length)
         ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg></span><div class="nss-banner-body">当前绑定提醒规则（${ds.rule_names.length} 条）：${DS.escapeHtml(ds.rule_names.join("、"))}</div></div>`
@@ -3575,7 +3565,7 @@
       const pii = data.skipped_pii_columns || [];
       const piiEl = document.getElementById("nds-pii-banner");
       if (pii.length) {
-        setBanner(piiEl, "info", `已自动识别并过滤 ${pii.length} 个敏感列（绝不落库）：${pii.join("、")}`, { compact: true, icon: "i-safety", extraClass: "ant-mt-2" });
+        setBanner(piiEl, "info", `已自动过滤 ${pii.length} 个个人敏感列：${pii.join("、")}`, { compact: true, icon: "i-safety", extraClass: "ant-mt-2" });
       } else {
         clearBanner(piiEl);
       }
@@ -4005,7 +3995,7 @@
       const recipTotal = eligible.reduce((sum, v) => sum + (v.recipients || []).filter(r => r.open_id).length, 0);
       showConfirmDialog({
         title: "确认立即发送飞书提醒",
-        subtitle: "将通过飞书 HeroClaw 私聊通知门店服务经理与督导",
+        subtitle: "将通过飞书消息通知门店服务经理与督导",
         icon: "i-message",
         tone: "primary",
         bodyHtml: `
@@ -4030,7 +4020,7 @@
       const other = document.getElementById(dry ? "btn-send" : "btn-dry");
       const hint = document.getElementById("run-hint");
       await withPair(clicked, other, async () => {
-        setBanner(hint, "info", dry ? "正在执行 dry-run 试算（不实际发送消息）…" : "正在发送飞书提醒…", { icon: "i-clock-circle", extraClass: "ant-mt-2" });
+        setBanner(hint, "info", dry ? "正在执行试算（不实际发送消息）…" : "正在发送飞书提醒…", { icon: "i-clock-circle", extraClass: "ant-mt-2" });
         try {
           const date = document.getElementById("due-date").value;
           const dsId = document.getElementById("due-dataset-filter")?.value || "";
@@ -4044,8 +4034,8 @@
           });
           const matchedCount = data.matched_count ?? Math.max(0, (data.due_count ?? 0) - (data.excluded ?? 0));
           const text = `${data.date} 命中 ${matchedCount} · 发送 ${data.sent} · 跳过 ${data.skipped} · 失败 ${data.failed} · 未匹配 ${data.unmatched}`;
-          setBanner(hint, data.failed ? "warning" : "success", (dry ? "dry-run 结果：" : "发送结果：") + text, { extraClass: "ant-mt-2" });
-          showNotification(data.failed ? "warning" : "success", dry ? "dry-run 完成" : "发送完成", text);
+          setBanner(hint, data.failed ? "warning" : "success", (dry ? "试算结果：" : "发送结果：") + text, { extraClass: "ant-mt-2" });
+          showNotification(data.failed ? "warning" : "success", dry ? "试算完成" : "发送完成", text);
           await refreshAll();
         } catch (e) {
           setBanner(hint, "error", e.message, { extraClass: "ant-mt-2" });
