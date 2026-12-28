@@ -199,7 +199,7 @@
     @media (hover: hover) {
       .dual-slot:hover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-accent-400); }
     }
-    .dual-slot:focus-visible, .dual-slot.dragover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-border-focus-ring); }
+    .dual-slot.dragover { background: var(--color-pill-tab-blue-selected-background); border-color: var(--color-accent-400); }
     .dual-slot.dragover { border-style: solid; }
     .dual-slot .t { font: var(--type-body-medium); margin-top: 6px; color: var(--color-text-primary); }
     .dual-slot .s { font: var(--type-caption-1); margin-top: 4px; color: var(--color-text-secondary); }
@@ -341,8 +341,8 @@
       transition: border-color var(--ds-motion-fast), box-shadow var(--ds-motion-fast);
     }
     .field-picker-btn:hover { border-color: var(--color-accent-400); }
-    .field-picker.is-open .field-picker-btn,
-    .field-picker-btn:focus-visible { border-color: var(--ant-primary); box-shadow: 0 0 0 2px rgba(51,146,255,.15); outline: 0; }
+    .field-picker.is-open .field-picker-btn { border-color: var(--color-border-button-hover); }
+    .field-picker-btn:focus, .field-picker-btn:focus-visible { outline: none; box-shadow: none; }
     .field-picker-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
     .field-picker-src {
       flex: 0 0 auto; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 4px;
@@ -368,7 +368,6 @@
     }
     .field-picker-search-wrap:focus-within {
       background: var(--color-background-primary-default);
-      box-shadow: inset 0 -2px 0 var(--ant-primary);
     }
     .field-picker-search-wrap .ai { color: var(--color-foreground-icon-secondary); flex: 0 0 auto; display: block; }
     .field-picker-search {
@@ -415,7 +414,6 @@
       border-radius: var(--ant-radius, 8px);
       background: var(--color-background-primary-default);
     }
-    .tag-editor:focus-within { border-color: var(--ant-primary); box-shadow: 0 0 0 2px rgba(51,146,255,.15); }
     .tag-pill {
       display: inline-flex; align-items: center; gap: 4px;
       height: 24px; padding: 0 7px; border-radius: 6px; font-size: 12px; line-height: 1;
