@@ -696,7 +696,7 @@ def run_reminders(
             todo_summary = _build_todo_summary(vehicle, rule)
             for rec in recs:
                 if not rec.get("open_id"):
-                    errors.append(f"{rec.get('name') or '未命名'} 无 open_id")
+                    errors.append(f"{rec.get('name') or '未命名'} 未匹配飞书账号")
                     continue
                 try:
                     send_text_message(rec["open_id"], text)

@@ -149,7 +149,7 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
         "group": "门店与区域",
         "type": "enum",
         "operators": ENUM_OPS,
-        "description": "按所属门店编码从 DMS reportdb 读取的大区",
+        "description": "按所属门店编码对应的所属大区",
     },
     {
         "key": "store_code",
@@ -189,7 +189,7 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
         "group": "门店与区域",
         "type": "text",
         "operators": TEXT_OPS,
-        "description": "飞书考核门店清单中匹配到的门店名称",
+        "description": "考核门店清单中匹配到的门店名称",
     },
     {
         "key": "unmatched",
@@ -197,7 +197,7 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
         "group": "门店与区域",
         "type": "boolean",
         "operators": BOOL_OPS,
-        "description": "按所属门店编码在飞书清单中是否未找到门店",
+        "description": "按所属门店编码是否未匹配到考核门店",
     },
     {
         "key": "survey_participation_label",
@@ -206,7 +206,7 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
         "type": "enum",
         "operators": ("eq", "neq", "in", "not_in"),
         "fixed_options": ("参加", "未参加", "未同步"),
-        "description": "同步自飞书「NPS调研-90天」表的参与状态",
+        "description": "NPS 90 天调研参与状态",
     },
     {
         "key": "aftersales_nps_score",
@@ -549,13 +549,13 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         if allow_generate_id:
             rule_id = generate_rule_id(name)
         else:
-            raise ValueError("规则 id 不能为空")
+            raise ValueError("规则编号不能为空")
     if not RULE_ID_RE.fullmatch(rule_id):
-        raise ValueError("规则 id 仅支持字母、数字、短横线和下划线（最多 64 位）")
+        raise ValueError("规则编号仅支持字母、数字、短横线和下划线（最多 64 位）")
 
     dataset_id = str(raw.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if not DATASET_ID_RE.fullmatch(dataset_id):
-        raise ValueError("数据集 id 仅支持字母、数字、短横线和下划线（最多 64 位）")
+        raise ValueError("数据集编号仅支持字母、数字、短横线和下划线（最多 64 位）")
 
     description = normalize_text(raw.get("description"))[:240]
     enabled = bool(raw.get("enabled", True))
@@ -566,7 +566,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
 
     raw_trigger = raw.get("trigger")
     if not isinstance(raw_trigger, dict):
-        raise ValueError("trigger 必须是配置对象")
+        raise ValueError("触发配置格式不正确")
     date_field = str(raw_trigger.get("date_field") or "delivery_date").strip()
     if date_field not in VALID_DATE_FIELDS and not (is_dynamic_field(date_field) and delivery_field_name(date_field)):
         raise ValueError(f"不支持的触发基准日期字段: {date_field}")
@@ -580,11 +580,11 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if not TIME_RE.fullmatch(trigger_time):
         raise ValueError("触发时间格式应为 HH:MM（如 09:00）")
     if trigger_time == "00:00":
-        raise ValueError("触发时间不能设为 00:00（该时段预留给每日多维表同步）")
+        raise ValueError("触发时间不能设为 00:00（该时段预留给每日数据同步）")
 
     match_mode = str(raw.get("match_mode") or "all").strip().lower()
     if match_mode not in ("all", "any"):
-        raise ValueError("match_mode 必须是 all 或 any")
+        raise ValueError("条件组合方式无效")
 
     raw_groups = raw.get("condition_groups")
     condition_groups: list[dict[str, Any]] = []
@@ -592,10 +592,10 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if isinstance(raw_groups, list) and raw_groups:
         for group in raw_groups:
             if not isinstance(group, dict):
-                raise ValueError("condition_groups 成员必须是对象")
+                raise ValueError("条件组配置格式不正确")
             g_mode = str(group.get("match_mode") or "all").strip().lower()
             if g_mode not in ("all", "any"):
-                raise ValueError("条件组 match_mode 必须是 all 或 any")
+                raise ValueError("条件组组合方式无效")
             g_conds = group.get("conditions")
             if not isinstance(g_conds, list) or not g_conds:
                 raise ValueError("每个条件组至少需要 1 条条件")
@@ -609,14 +609,14 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         if raw_conditions is None:
             raw_conditions = []
         if not isinstance(raw_conditions, list):
-            raise ValueError("conditions 必须是列表")
+            raise ValueError("字段条件格式不正确")
         conditions = [normalize_condition(c) for c in raw_conditions]
 
     raw_recipients = raw.get("recipients")
     if raw_recipients is None:
         raw_recipients = {"roles": ["manager", "supervisor"], "require_matched_store": True}
     if not isinstance(raw_recipients, dict):
-        raise ValueError("recipients 必须是配置对象")
+        raise ValueError("收件人配置格式不正确")
     raw_roles = raw_recipients.get("roles")
     if not isinstance(raw_roles, list) or not raw_roles:
         raise ValueError("请至少选择 1 个收件人角色")
@@ -633,7 +633,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if template is None:
         template = DEFAULT_MESSAGE_TEMPLATE
     if not isinstance(template, str):
-        raise ValueError("message_template 必须是文本")
+        raise ValueError("消息模板必须为文本")
     validate_template(template)
 
     return {
@@ -662,13 +662,13 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
 
 def normalize_rules_list(raw_rules: Any) -> list[dict[str, Any]]:
     if not isinstance(raw_rules, list):
-        raise ValueError("rules 必须是规则列表")
+        raise ValueError("规则列表格式不正确")
     rules: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for item in raw_rules:
         rule = normalize_rule(item, allow_generate_id=False)
         if rule["id"] in seen_ids:
-            raise ValueError(f"存在重复的规则 id: {rule['id']}")
+            raise ValueError(f"存在重复的规则编号: {rule['id']}")
         seen_ids.add(rule["id"])
         rules.append(rule)
     rules.sort(key=lambda r: (-int(r.get("priority") or 0), str(r.get("id") or "")))

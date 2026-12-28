@@ -1013,7 +1013,7 @@
             <div class="ant-card-body">
               <div class="nss-banner is-info ant-mb-2" id="import-template-banner">
                 <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">按 <strong>VIN</strong> 关联两份 Excel：<strong>① 客户车辆关系</strong>（DMS 导出）与 <strong>② 业务明细表</strong>；系统将自动过滤个人敏感信息。</div>
+                <div class="nss-banner-body">按 <strong>VIN</strong> 关联两份 Excel：<strong>① 客户车辆关系</strong>（DMS 导出）与 <strong>② 业务明细表</strong>。</div>
               </div>
               <div class="reuse-rel-bar" id="reuse-relation-bar" hidden>
                 <label>
@@ -1207,8 +1207,8 @@
             <h3 class="ed-section-title"><span class="ed-step-num">3</span>自定义字段条件</h3>
             <div class="ant-flex" style="gap:8px;flex-wrap:wrap">
               <div class="ant-segmented" id="ed-top-logic" role="group" aria-label="条件组合方式">
-                <button type="button" class="ant-segmented-item ant-segmented-item-active" data-mode="all" aria-pressed="true" onclick="setTopLogic('all')">满足全部 (AND)</button>
-                <button type="button" class="ant-segmented-item" data-mode="any" aria-pressed="false" onclick="setTopLogic('any')">满足任一 (OR)</button>
+                <button type="button" class="ant-segmented-item ant-segmented-item-active" data-mode="all" aria-pressed="true" onclick="setTopLogic('all')">满足全部条件</button>
+                <button type="button" class="ant-segmented-item" data-mode="any" aria-pressed="false" onclick="setTopLogic('any')">满足任一条件</button>
               </div>
               <button type="button" class="ant-btn ant-btn-sm" onclick="addConditionGroup()"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>添加条件组</button>
             </div>
@@ -1800,7 +1800,7 @@
       const roleLabel = { manager: "服务经理", supervisor: "督导" };
       return (items || []).map(p => {
         if (!p) return "";
-        const base = p.name || p.open_id || "";
+        const base = p.name || (p.open_id ? "飞书联系人" : "");
         if (!base) return "";
         const label = roleLabel[p.role];
         return label ? `${base}（${label}）` : base;
@@ -2006,7 +2006,7 @@
           ? `<span class="sub-muted">${DS.escapeHtml(v.dataset_name)}</span>`
           : "";
         const recKeySub = (v.record_key && v.record_key !== v.vin)
-          ? `<span class="sub-muted">记录键：${DS.escapeHtml(v.record_key)}</span>`
+          ? `<span class="sub-muted">业务单号：${DS.escapeHtml(v.record_key)}</span>`
           : "";
         return `<tr>
           <td>${DS.escapeHtml(v.vin || "")}${recKeySub}</td>
@@ -2069,7 +2069,7 @@
       document.getElementById("msg-modal-sub").textContent = `${v.rule_name || "默认规则"} · ${dsDisplayName} · +${v.rule_offset_days ?? 89} 天 · ${v.rule_time || "09:00"}`;
       document.getElementById("msg-modal-badge").innerHTML = `<span class="${stateMeta.tagCls}">${stateMeta.tagText}</span>`;
       const recKeyCell = (v.record_key && v.record_key !== v.vin)
-        ? `<div class="kv-cell"><span class="kv-label">记录唯一键</span><span class="kv-value">${DS.escapeHtml(v.record_key)}</span></div>`
+        ? `<div class="kv-cell"><span class="kv-label">业务单号</span><span class="kv-value">${DS.escapeHtml(v.record_key)}</span></div>`
         : "";
       document.getElementById("msg-modal-body").innerHTML = `
         <div class="detail-kv-grid">
@@ -2155,8 +2155,14 @@
         body.innerHTML = '<tr><td colspan="8" class="muted">暂无</td></tr>';
         return;
       }
+      const ruleNameById = new Map((rulesCache || []).map(r => [r.id, r.name]));
+      for (const r of (latestStatus?.rules_summary?.items || [])) {
+        if (r && r.id && r.name && !ruleNameById.has(r.id)) ruleNameById.set(r.id, r.name);
+      }
       body.innerHTML = items.map(x => {
-        const rlabel = (x.rule_names && x.rule_names.length) ? x.rule_names.join("、") : (x.rule_id || "全部启用规则");
+        const rlabel = (x.rule_names && x.rule_names.length)
+          ? x.rule_names.join("、")
+          : ((x.rule_id && ruleNameById.get(x.rule_id)) || "全部启用规则");
         const matchedCnt = x.matched_count ?? ((x.due_count != null && x.excluded != null) ? Math.max(0, x.due_count - x.excluded) : (x.due_count ?? ""));
         return `<tr>
           <td>${DS.escapeHtml(x.at || "")}</td>
@@ -2253,7 +2259,7 @@
     }
     function renderRuleConditionsBox(rule) {
       const groups = rule.condition_groups || [];
-      const topTag = `<span class="rule-logic-tag">${rule.match_mode === "any" ? "满足任一 (OR)" : "满足全部 (AND)"}</span>`;
+      const topTag = `<span class="rule-logic-tag">${rule.match_mode === "any" ? "满足任一" : "满足全部"}</span>`;
       if (groups.length) {
         return topTag + groups.map(g => {
           const gTag = `<span class="rule-logic-tag">${g.match_mode === "any" ? "任一" : "全部"}</span>`;
@@ -2438,8 +2444,8 @@
       if (infoEl) {
         infoEl.className = "delivery-info-bar" + (dHeaders.length ? "" : " is-warn");
         infoEl.innerHTML = dHeaders.length
-          ? `<svg class="ai" aria-hidden="true"><use href="#i-database"/></svg><span>已自动载入数据集「<strong>${DS.escapeHtml(dsName)}</strong>」全部 <strong>${dHeaders.length}</strong> 个非敏感自定义列及真实候选值，点击下方字段框可直接搜索选用。</span>`
-          : `<svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg><span>当前数据集「${DS.escapeHtml(dsName)}」尚未导入自定义列；导入后表内全部非敏感列及候选值会自动出现。</span>`;
+          ? `<svg class="ai" aria-hidden="true"><use href="#i-database"/></svg><span>已载入数据集「<strong>${DS.escapeHtml(dsName)}</strong>」的 <strong>${dHeaders.length}</strong> 个业务字段及候选值，点击下方字段框可直接搜索选用。</span>`
+          : `<svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg><span>当前数据集「${DS.escapeHtml(dsName)}」尚未导入业务数据；导入后表内字段及候选值会自动出现。</span>`;
       }
     }
     function populateEditorDatasetSelect(selectedDsId) {
@@ -2963,8 +2969,8 @@
               <div class="ant-flex" style="gap:8px;align-items:center">
                 <strong style="font-size:12px">条件组 ${gi + 1}</strong>
                 <div class="ant-segmented">
-                  <button type="button" class="ant-segmented-item ${g.match_mode === "all" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'all')">组内全部 (AND)</button>
-                  <button type="button" class="ant-segmented-item ${g.match_mode === "any" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'any')">组内任一 (OR)</button>
+                  <button type="button" class="ant-segmented-item ${g.match_mode === "all" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'all')">组内全部</button>
+                  <button type="button" class="ant-segmented-item ${g.match_mode === "any" ? "ant-segmented-item-active" : ""}" onclick="setGroupLogic(${gi},'any')">组内任一</button>
                 </div>
               </div>
               <button type="button" class="ant-btn ant-btn-sm ant-btn-danger" onclick="removeConditionGroup(${gi})">移除此组</button>
@@ -3271,7 +3277,7 @@
             "info",
             `当前数据集已锁定模板：工作表 <strong>${DS.escapeHtml(tpl.sheet_name || "默认首个")}</strong> · VIN 关联列 <strong>${DS.escapeHtml(tpl.vin_column || "VIN码")}</strong>` +
             (tpl.default_date_column ? ` · 主日期列 <strong>${DS.escapeHtml(tpl.default_date_column)}</strong>` : "") +
-            ` · 业务列 <strong>${(tpl.columns || []).length}</strong> 列 · ${DS.escapeHtml(dedupeDesc)}。个人敏感信息已自动过滤。`,
+            ` · 业务列 <strong>${(tpl.columns || []).length}</strong> 列 · ${DS.escapeHtml(dedupeDesc)}。`,
             { html: true, extraClass: "ant-mb-2" }
           );
         }
@@ -3327,7 +3333,6 @@
       const cols = tpl.columns || [];
       const dateSet = new Set(tpl.date_columns || []);
       const colTypes = tpl.column_types || {};
-      const pii = tpl.skipped_pii_columns || [];
       const typeLabel = { date: "日期", number: "数值", enum: "文本" };
       document.getElementById("dstpl-modal-title").textContent = `${ds.name} · 模板详情`;
       document.getElementById("dstpl-modal-sub").textContent = tpl.locked_at ? `模板锁定于 ${tpl.locked_at}` : "首次导入即锁定模板";
@@ -3340,9 +3345,6 @@
             return `<span class="ds-col-chip ${isDate ? "is-date" : ""}">${DS.escapeHtml(c)}<span class="t">${tl}</span></span>`;
           }).join("")}</div>`
         : '<div class="muted" style="font-size:12px">尚未锁定业务列（首次上传自定义数据表后自动生成）</div>';
-      const piiHtml = pii.length
-        ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-safety"/></svg></span><div class="nss-banner-body">已自动过滤个人敏感列：<strong>${DS.escapeHtml(pii.join("、"))}</strong></div></div>`
-        : "";
       const rulesHtml = (ds.rule_names && ds.rule_names.length)
         ? `<div class="nss-banner is-info is-compact ant-mt-2"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg></span><div class="nss-banner-body">当前绑定提醒规则（${ds.rule_names.length} 条）：${DS.escapeHtml(ds.rule_names.join("、"))}</div></div>`
         : "";
@@ -3357,7 +3359,6 @@
         </div>
         <div class="modal-section-title"><svg class="ai" aria-hidden="true"><use href="#i-table"/></svg>模板保留业务列（${cols.length} 列）</div>
         ${colsHtml}
-        ${piiHtml}
         ${rulesHtml}
       `;
       openModal("dataset-template-modal");
@@ -3559,7 +3560,7 @@
       setBanner(
         document.getElementById("nds-match-banner"),
         mp.matched > 0 ? "success" : "warning",
-        `已识别 <strong>${data.total_rows}</strong> 行、<strong>${(data.columns || []).length}</strong> 个非敏感业务列；与「${DS.escapeHtml(mp.relation_source || "客户车辆关系")}」按 VIN 试匹配命中 <strong>${mp.matched ?? 0}</strong> 条（唯一 VIN <strong>${mp.matched_unique_vins ?? 0}</strong> 台）${dupTip}`,
+        `已识别 <strong>${data.total_rows}</strong> 行、<strong>${(data.columns || []).length}</strong> 个业务列；与「${DS.escapeHtml(mp.relation_source || "客户车辆关系")}」按 VIN 试匹配命中 <strong>${mp.matched ?? 0}</strong> 条（唯一 VIN <strong>${mp.matched_unique_vins ?? 0}</strong> 台）${dupTip}`,
         { html: true, extraClass: "ant-mb-2" }
       );
 
@@ -3573,13 +3574,8 @@
         }).join("")}</div>
       `;
 
-      const pii = data.skipped_pii_columns || [];
       const piiEl = document.getElementById("nds-pii-banner");
-      if (pii.length) {
-        setBanner(piiEl, "info", `已自动过滤 ${pii.length} 个个人敏感列：${pii.join("、")}`, { compact: true, icon: "i-safety", extraClass: "ant-mt-2" });
-      } else {
-        clearBanner(piiEl);
-      }
+      clearBanner(piiEl);
 
       const sampleWrap = document.getElementById("nds-sample-wrap");
       const sampleCols = data.sample_columns || [];
@@ -3819,7 +3815,6 @@
       const dc = st.date_changed || {};
       const pd = st.past_due_unsent || {};
       const dh = st.custom_headers || st.delivery_headers || [];
-      const pii = st.skipped_pii_headers || [];
       const missingCols = st.missing_columns || [];
       const expandedCols = st.expanded_columns || [];
       const newCols = st.new_columns || [];
@@ -3837,7 +3832,6 @@
         ],
         ...(expandedCols.length ? [["已追加模板新列", `${expandedCols.length} 列`, expandedCols.join("、"), "success"]] : []),
         ...(missingCols.length ? [["模板缺失列（非关键）", `${missingCols.length} 列`, missingCols.join("、"), "warning"]] : []),
-        ...(pii.length ? [["已过滤敏感列", `${pii.length} 列`, pii.join("、"), "default"]] : []),
         ["仅关系表（未导入）", String(st.only_in_relation ?? 0), "", (st.only_in_relation ?? 0) > 0 ? "warning" : "default"],
         ["仅自定义表（未导入）", String(st.only_in_custom ?? st.only_in_delivery ?? 0), "", (st.only_in_custom ?? st.only_in_delivery ?? 0) > 0 ? "warning" : "default"],
         ["重复记录", String(st.duplicates ?? 0), "", "default"],

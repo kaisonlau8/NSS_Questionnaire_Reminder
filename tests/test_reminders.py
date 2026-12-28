@@ -241,7 +241,7 @@ def test_manager_without_open_id_fails(patched):
     assert result["sent"] == 0
     item = result["items"][0]
     assert item["status"] == "failed"
-    assert any("无 open_id" in e for e in item["errors"])
+    assert any("未匹配飞书账号" in e for e in item["errors"])
 
 
 def test_dedup_skip_and_force(patched, monkeypatch):

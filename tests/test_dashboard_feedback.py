@@ -147,3 +147,22 @@ def test_dashboard_has_dataset_management_and_rule_binding_ui():
     ):
         assert marker in HTML
     assert "`/api/" not in HTML
+
+
+def test_dashboard_and_rules_copy_avoid_internal_jargon():
+    rules_py = (ROOT / "nss" / "rules.py").read_text(encoding="utf-8")
+    for forbidden in (
+        "系统将自动过滤个人敏感信息",
+        "个人敏感信息已自动过滤",
+        "已自动过滤个人敏感列",
+        "已过滤敏感列",
+        "非敏感自定义列",
+        "非敏感业务列",
+        "记录唯一键",
+        "p.name || p.open_id",
+        "▼",
+        "▾",
+    ):
+        assert forbidden not in HTML
+        assert forbidden not in WEEKLY_HTML
+    assert "DMS reportdb" not in rules_py

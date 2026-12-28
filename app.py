@@ -398,7 +398,7 @@ def api_rules_schema():
     ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     ds = get_dataset(ds_id)
     if ds is None:
-        return jsonify({"ok": False, "error": f"未找到数据集: {ds_id}"}), 404
+        return jsonify({"ok": False, "error": "未找到所选数据集"}), 404
     vehicles = _vehicles_for_app(ds_id)
     stores = load_stores()
     participation = load_survey_participation()
@@ -448,7 +448,7 @@ def api_rules_create():
     body = request.get_json(silent=True) or {}
     ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
+        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
     try:
         rule, rules = create_rule(body)
     except (ValueError, TypeError) as exc:
@@ -461,7 +461,7 @@ def api_rules_update(rule_id: str):
     body = request.get_json(silent=True) or {}
     ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
+        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
     try:
         rule, rules = update_rule(rule_id, body)
     except KeyError as exc:
@@ -514,7 +514,7 @@ def api_rules_preview():
     limit = body.get("limit", 20)
     ds_id = str(rule_payload.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": f"所选数据集不存在: {ds_id}"}), 400
+        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
     try:
         result = preview_rule(
             rule_payload,
@@ -537,10 +537,10 @@ def api_unmatched():
         try:
             limit = max(1, int(raw_limit))
         except ValueError:
-            return jsonify({"ok": False, "error": "limit 应为正整数"}), 400
+            return jsonify({"ok": False, "error": "查询条数限制应为正整数"}), 400
     ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": f"未找到数据集: {ds_id}"}), 404
+        return jsonify({"ok": False, "error": "未找到所选数据集"}), 404
     items: list[dict] = []
     groups: dict[str, dict] = {}
     total_count = 0
