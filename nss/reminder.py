@@ -37,6 +37,60 @@ from nss.survey_participation import (
 from nss.time_utils import beijing_iso, beijing_strftime, beijing_today
 from nss.vehicles import due_on, load_vehicles
 
+try:
+    from mhero_auth.feishu_todo import FeishuTodoClient, from_env as _feishu_todo_from_env
+except ImportError:  # pragma: no cover - optional shared package outside dfms
+    FeishuTodoClient = None  # type: ignore[assignment]
+    _feishu_todo_from_env = None  # type: ignore[assignment]
+
+
+def get_todo_client(*, dry_run: bool = False) -> Any:
+    """按环境变量获取共享飞书 Todo 客户端；未安装 mhero_auth 或未配置凭据时返回 None。"""
+    if _feishu_todo_from_env is None:
+        return None
+    return _feishu_todo_from_env(dry_run=dry_run)
+
+
+def _build_todo_summary(vehicle: dict[str, Any], rule: dict[str, Any]) -> str:
+    rule_name = str(rule.get("name") or "NSS 问卷提醒").strip()
+    store = str(vehicle.get("store") or "").strip()
+    vin = str(vehicle.get("vin") or "").strip()
+    tail = vin[-6:] if len(vin) >= 6 else (vin or str(vehicle.get("record_key") or "").strip())
+    parts = [p for p in (store, tail) if p]
+    return f"[{rule_name}] {' '.join(parts)}" if parts else f"[{rule_name}] 问卷跟进提醒"
+
+
+def _existing_task_guids(
+    vin: str,
+    due_date: str,
+    rule: dict[str, Any],
+    *,
+    record_key: str | None = None,
+    sent_data: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """从 sent_log.json 查找同规则+同记录+同到期日已记录的 {open_id: task_guid}。"""
+    rid = str(rule.get("id") or "")
+    key_id = str(record_key or vin)
+    is_legacy = bool(rule.get("is_legacy_default") or rid == DEFAULT_RULE_ID) and key_id == vin
+    target_keys = {_sent_key(key_id, due_date, rid or None)}
+    if is_legacy:
+        target_keys.add(_sent_key(key_id, due_date))
+
+    data = sent_data if sent_data is not None else load_sent()
+    guids: dict[str, str] = {}
+    for item in data.get("items") or []:
+        if str(item.get("key") or "") not in target_keys:
+            continue
+        ft = item.get("feishu_tasks")
+        if isinstance(ft, dict):
+            for oid, g in ft.items():
+                if oid and g:
+                    guids[str(oid)] = str(g)
+        for rec in item.get("recipients") or []:
+            if isinstance(rec, dict) and rec.get("open_id") and rec.get("task_guid"):
+                guids[str(rec["open_id"])] = str(rec["task_guid"])
+    return guids
+
 
 def build_message(vehicle: dict[str, Any], rule: dict[str, Any] | None = None) -> str:
     if rule is not None:
@@ -136,6 +190,7 @@ def _mark_sent(
     rule_name: str = "",
     record_key: str | None = None,
     dataset_id: str | None = None,
+    feishu_tasks: dict[str, str] | None = None,
 ) -> None:
     data = load_sent()
     key_id = str(record_key or vin)
@@ -154,6 +209,8 @@ def _mark_sent(
         entry["rule_name"] = rule_name
     if dataset_id:
         entry["dataset_id"] = dataset_id
+    if feishu_tasks:
+        entry["feishu_tasks"] = dict(feishu_tasks)
     data["items"].append(entry)
     data["updated_at"] = beijing_iso()
     save_json(SENT_PATH, data)
@@ -201,6 +258,7 @@ def _record_sent(
     rule: dict[str, Any],
     *,
     record_key: str | None = None,
+    feishu_tasks: dict[str, str] | None = None,
 ) -> None:
     rid = str(rule.get("id") or "")
     rname = str(rule.get("name") or "")
@@ -214,6 +272,7 @@ def _record_sent(
             rule_name=rname,
             record_key=record_key,
             dataset_id=ds_id,
+            feishu_tasks=feishu_tasks,
         )
     else:
         _mark_sent(vin, due_date, recipients)
@@ -463,11 +522,14 @@ def run_reminders(
     force: bool = False,
     rule_id: str | None = None,
     dataset_id: str | None = None,
+    todo_client: Any = None,
 ) -> dict[str, Any]:
     target = parse_day(day)
     target_iso = target.isoformat()
     settings = load_settings()
     all_rules = effective_rules(settings)
+    public_base_url = str(settings.get("public_base_url") or "").strip()
+    active_todo_client = None if dry_run else (todo_client if todo_client is not None else get_todo_client(dry_run=False))
 
     if rule_id:
         selected_rules = [r for r in all_rules if r.get("id") == rule_id]
@@ -519,6 +581,10 @@ def run_reminders(
     unmatched = 0
     excluded = 0
     excluded_by: dict[str, int] = {}
+    todo_created = 0
+    todo_updated = 0
+    todo_permission_missing = False
+    todo_errors = 0
 
     for rule, vehicles in per_rule_vehicles:
         rid = str(rule.get("id") or "")
@@ -596,22 +662,71 @@ def run_reminders(
 
             delivered: list[dict[str, str]] = []
             errors: list[str] = []
+            feishu_tasks: dict[str, str] = {}
+            prior_guids = (
+                _existing_task_guids(vin_str, v_due, rule, record_key=rec_key)
+                if active_todo_client is not None
+                else {}
+            )
+            todo_summary = _build_todo_summary(vehicle, rule)
             for rec in recs:
                 if not rec.get("open_id"):
                     errors.append(f"{rec.get('name') or '未命名'} 无 open_id")
                     continue
                 try:
                     send_text_message(rec["open_id"], text)
-                    delivered.append(rec)
-                    item["actions"].append({"name": rec["name"], "ok": True})
+                    rec_saved = dict(rec)
+                    action_entry: dict[str, Any] = {"name": rec["name"], "ok": True}
+                    if active_todo_client is not None:
+                        try:
+                            oid = rec["open_id"]
+                            dedup = f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{oid}"
+                            todo_res = active_todo_client.upsert_todo(
+                                prior_guids.get(oid, ""),
+                                summary=todo_summary,
+                                assignee_open_ids=[oid],
+                                description=text,
+                                due_at=v_due,
+                                origin_name="NSS 问卷提醒",
+                                origin_url=public_base_url,
+                                origin_title="查看 NSS 提醒",
+                                system="NSS_Questionnaire_Reminder",
+                                dedup_key=dedup,
+                            )
+                            action_entry["todo_action"] = todo_res.action
+                            if todo_res.ok and todo_res.task_guid:
+                                rec_saved["task_guid"] = todo_res.task_guid
+                                feishu_tasks[oid] = todo_res.task_guid
+                                action_entry["task_guid"] = todo_res.task_guid
+                                if todo_res.action == "created":
+                                    todo_created += 1
+                                elif todo_res.action == "updated":
+                                    todo_updated += 1
+                            elif todo_res.permission_missing:
+                                todo_permission_missing = True
+                            elif not todo_res.ok and todo_res.action == "error":
+                                todo_errors += 1
+                        except Exception:  # noqa: BLE001
+                            todo_errors += 1
+                    delivered.append(rec_saved)
+                    item["actions"].append(action_entry)
                 except Exception as exc:  # noqa: BLE001
                     failed += 1
                     errors.append(f"{rec.get('name')}: {exc}")
                     item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
             if delivered:
-                _record_sent(vin_str, v_due, delivered, rule, record_key=rec_key)
+                _record_sent(
+                    vin_str,
+                    v_due,
+                    delivered,
+                    rule,
+                    record_key=rec_key,
+                    feishu_tasks=feishu_tasks or None,
+                )
                 sent += 1
                 item["status"] = "sent" if not errors else "partial"
+                if feishu_tasks:
+                    item["feishu_tasks"] = dict(feishu_tasks)
             else:
                 item["status"] = "failed"
                 if not errors:
@@ -634,6 +749,10 @@ def run_reminders(
         "unmatched": unmatched,
         "excluded": excluded,
         "excluded_by": excluded_by,
+        "todo_created": todo_created,
+        "todo_updated": todo_updated,
+        "todo_permission_missing": todo_permission_missing,
+        "todo_errors": todo_errors,
         "at": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "items": results,
     }
@@ -652,6 +771,10 @@ def run_reminders(
             "unmatched": unmatched,
             "excluded": excluded,
             "excluded_by": excluded_by,
+            "todo_created": todo_created,
+            "todo_updated": todo_updated,
+            "todo_permission_missing": todo_permission_missing,
+            "todo_errors": todo_errors,
         }
     )
     return summary
