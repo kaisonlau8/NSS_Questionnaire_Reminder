@@ -502,8 +502,42 @@ def _fetch_contacts_payload() -> dict[str, Any]:
     raise RuntimeError("未配置 MHERO_CONTACTS_URL 或 MHERO_CONTACTS_EXPORT_PATH")
 
 
+def _load_groups_snapshot() -> dict[str, Any]:
+    """可选读取「门店与用户分群（m-hero-groups）」快照，为门店补充统一分群与旧店别名。"""
+    export_file = os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip()
+    if export_file:
+        path = Path(export_file).expanduser()
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("stores"), list):
+                    return data
+            except Exception:  # noqa: BLE001
+                pass
+    url = os.getenv("MHERO_GROUPS_URL", "").strip().rstrip("/")
+    if url:
+        endpoint = url if url.endswith("/api/v1/export") else f"{url}/api/v1/export"
+        token = os.getenv("MHERO_GROUPS_TOKEN", "").strip()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            resp = requests.get(endpoint, headers=headers, timeout=8)
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, dict) and isinstance(data.get("stores"), list):
+                return data
+        except Exception:  # noqa: BLE001
+            pass
+    return {}
+
+
 def fetch_stores_from_contacts() -> list[dict[str, Any]]:
     payload = _fetch_contacts_payload()
+    groups_snap = _load_groups_snapshot()
+    groups_by_code = {
+        field_text(s.get("code")): s
+        for s in (groups_snap.get("stores") or [])
+        if isinstance(s, dict) and field_text(s.get("code"))
+    }
     stores: list[dict[str, Any]] = []
     for raw in payload.get("stores") or []:
         if not isinstance(raw, dict):
@@ -538,10 +572,12 @@ def fetch_stores_from_contacts() -> list[dict[str, Any]]:
         }
         if sup["name"] or sup["open_id"] or sup["phone"]:
             supervisors.append(sup)
+        g_meta = groups_by_code.get(code) or {}
         stores.append(
             {
                 "name": name,
-                "aliases": [],
+                "aliases": list(g_meta.get("aliases") or []),
+                "segments": list(g_meta.get("segments") or []),
                 "code": code,
                 "region": normalize_region(field_text(raw.get("region"))),
                 "managers": managers,
@@ -576,10 +612,17 @@ def sync_all() -> dict[str, Any]:
     for label in missing_managers:
         print(f"[nss-sync] 无售后负责人，该店到期车不发给服务经理: {label}")
     synced_at = beijing_strftime("%Y-%m-%d %H:%M:%S")
-    save_json(
-        STORES_PATH,
-        {"synced_at": synced_at, "source": source, "count": len(stores), "fields": store_fields, "stores": stores},
-    )
+    groups_snap = _load_groups_snapshot()
+    stores_payload: dict[str, Any] = {
+        "synced_at": synced_at,
+        "source": source,
+        "count": len(stores),
+        "fields": store_fields,
+        "stores": stores,
+    }
+    if groups_snap:
+        stores_payload["segments"] = groups_snap.get("segments") or []
+    save_json(STORES_PATH, stores_payload)
     save_json(
         SUPERVISORS_PATH,
         {

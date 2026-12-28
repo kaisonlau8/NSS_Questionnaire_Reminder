@@ -32,12 +32,39 @@ def normalize_region(value: Any) -> str:
     return text
 
 
+def _load_groups_code_map() -> dict[str, str]:
+    """当配置 MHERO_GROUPS_EXPORT_PATH 时，读取旧店/销售店编码 → 110 家标准在网店编码映射。"""
+    raw = os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip()
+    if not raw:
+        return {}
+    path = Path(raw).expanduser()
+    if not path.is_file():
+        return {}
+    try:
+        import json
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, str] = {}
+    mappings = data.get("store_mappings") if isinstance(data, dict) else None
+    if isinstance(mappings, dict):
+        for rec in mappings.values():
+            if not isinstance(rec, dict) or rec.get("status") != "mapped":
+                continue
+            rc = _norm_code(rec.get("raw_code"))
+            tc = _norm_code(rec.get("target_code"))
+            if rc and tc and rc != tc and rc not in out:
+                out[rc] = tc
+    return out
+
+
 def match_store(
     store_name: str,
     stores: list[dict[str, Any]] | None = None,
     store_code: str = "",
 ) -> dict[str, Any] | None:
-    """只按店代码匹配；store_name 参数保留兼容，不参与匹配。"""
+    """按店代码匹配；若未直接命中且已接入 m-hero-groups，按旧店映射编码回退至在网门店。"""
     code = _norm_code(store_code)
     if not code:
         return None
@@ -45,6 +72,11 @@ def match_store(
     for store in stores:
         if _norm_code(store.get("code")) == code:
             return store
+    mapped_code = _load_groups_code_map().get(code)
+    if mapped_code:
+        for store in stores:
+            if _norm_code(store.get("code")) == mapped_code:
+                return store
     return None
 
 
