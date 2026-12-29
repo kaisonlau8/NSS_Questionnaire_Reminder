@@ -337,7 +337,7 @@
       border: 1px solid var(--color-border-button-default);
       border-radius: var(--ant-radius-md, 10px);
       background: var(--color-background-primary-default);
-      color: var(--color-text-primary); font-size: 13px; line-height: 1; cursor: pointer; text-align: left;
+      color: var(--color-text-primary); font-size: 13px; line-height: 20px; cursor: pointer; text-align: left;
       transition: border-color var(--ds-motion-fast), box-shadow var(--ds-motion-fast);
     }
     .field-picker-btn:hover { border-color: var(--color-border-button-hover); }
@@ -509,11 +509,19 @@
     }
     .df-details summary::-webkit-details-marker { display: none; }
     .df-details summary::after {
-      content: ""; width: 20px; height: 20px; flex: none;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 22 22'%3E%3Crect x='0.5' y='0.5' width='21' height='21' rx='6' fill='%23f5f5f5' stroke='%23e8e8e8'/%3E%3Cpath d='M7.25 9.5 11 13.25 14.75 9.5' fill='none' stroke='%23525252' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 20px 20px;
+      content: ""; width: 22px; height: 22px; flex: none;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='0.5' y='0.5' width='21' height='21' rx='6' fill='%23f5f5f5' stroke='%23e8e8e8'/%3E%3Cpath d='M7.25 9.5 11 13.25 14.75 9.5' fill='none' stroke='%23525252' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 22px 22px;
       transition: transform var(--ds-motion-mid) var(--ds-motion-ease);
     }
-    .df-details[open] summary::after { transform: rotate(180deg); }
+    @media (hover: hover) {
+      .df-details summary:hover::after {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='0.5' y='0.5' width='21' height='21' rx='6' fill='%23eff6ff' stroke='%23bedbff'/%3E%3Cpath d='M7.25 9.5 11 13.25 14.75 9.5' fill='none' stroke='%23155dfb' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      }
+    }
+    .df-details[open] summary::after {
+      transform: rotate(180deg);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='0.5' y='0.5' width='21' height='21' rx='6' fill='%23eff6ff' stroke='%23bedbff'/%3E%3Cpath d='M7.25 9.5 11 13.25 14.75 9.5' fill='none' stroke='%23155dfb' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
     .df-details[open] summary { border-bottom: 1px solid var(--color-separator-border); background: var(--color-background-primary-default); }
     .df-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px;
@@ -1235,8 +1243,8 @@
           <div class="ed-field ant-mt-2">
             <label for="ed-template">飞书消息模板 *（点击下方变量插入光标处）</label>
             <div class="var-chips" id="ed-var-chips"></div>
-            <details id="ed-delivery-vars-wrap" hidden style="margin-bottom:8px">
-              <summary class="ed-hint" style="cursor:pointer" id="ed-delivery-vars-summary">展开车辆交付明细变量</summary>
+            <details id="ed-delivery-vars-wrap" class="ant-collapse ant-collapse-ghost" hidden style="margin-bottom:8px">
+              <summary class="ed-hint" style="cursor:pointer; min-height:30px; padding:4px 0; font-size:12px; font-weight:500; color:var(--color-text-secondary)" id="ed-delivery-vars-summary">展开车辆交付明细变量</summary>
               <div class="var-chips" id="ed-delivery-var-chips" style="margin-top:6px"></div>
             </details>
             <textarea class="ant-input" id="ed-template" rows="8" oninput="renderTemplatePreview()"></textarea>
@@ -2076,7 +2084,7 @@
           <div class="kv-cell"><span class="kv-label">判定状态</span><span class="kv-value">${DS.escapeHtml(stateMeta.label)}</span></div>
           <div class="kv-cell"><span class="kv-label">所属数据集</span><span class="kv-value">${DS.escapeHtml(dsDisplayName)}</span></div>
           <div class="kv-cell"><span class="kv-label">触发规则</span><span class="kv-value">${DS.escapeHtml(v.rule_name || "默认规则")} (+${v.rule_offset_days ?? 89}天)</span></div>
-          <div class="kv-cell"><span class="kv-label">基准 / 提醒日期</span><span class="kv-value">${DS.escapeHtml(v.delivery_date || "—")} → ${DS.escapeHtml(v.due_date || "—")}</span></div>
+          <div class="kv-cell"><span class="kv-label">基准 / 提醒日期</span><span class="kv-value">${DS.escapeHtml(v.delivery_date || "—")} 至 ${DS.escapeHtml(v.due_date || "—")}</span></div>
           <div class="kv-cell"><span class="kv-label">车系 / 类型</span><span class="kv-value">${DS.escapeHtml(v.series_name || "—")} / ${DS.escapeHtml(v.data_type || "空")}</span></div>
           <div class="kv-cell"><span class="kv-label">所属门店</span><span class="kv-value">${DS.escapeHtml(v.store || "—")}（${DS.escapeHtml(v.region || "无区域")}）</span></div>
           ${recKeyCell}
@@ -2766,7 +2774,7 @@
       return `<div class="field-picker" id="${pid}" data-gi="${gi}" data-ci="${ci}">
         <button type="button" class="field-picker-btn" aria-haspopup="listbox" aria-expanded="false" onclick="toggleFieldPicker(${gi}, ${ci}, event)">
           <span class="field-picker-label" title="${DS.escapeHtml(fieldDisplayLabel(selectedField))}">${srcBadge}<span>${DS.escapeHtml(fm.label)}</span></span>
-          <svg class="ai field-picker-caret" aria-hidden="true"><use href="#i-caret-down"/></svg>
+          <svg class="ai field-picker-caret" aria-hidden="true"><use href="#i-down"/></svg>
         </button>
         <div class="field-picker-pop" role="listbox" aria-label="搜索并选择规则字段" onclick="event.stopPropagation()">
           <div class="field-picker-search-wrap">
@@ -3846,7 +3854,7 @@
         [
           "基准日期变更",
           String(dc.count || 0),
-          dc.count ? dcExamples.map(x => `${x.vin} ${x.old}→${x.new}`).join("；") + (dc.count > dcExamples.length ? " 等" : "") : "",
+          dc.count ? dcExamples.map(x => `${x.vin}（${x.old} 改为 ${x.new}）`).join("；") + (dc.count > dcExamples.length ? " 等" : "") : "",
           dc.count ? "warning" : "default",
         ],
         ...(pd.count ? [[

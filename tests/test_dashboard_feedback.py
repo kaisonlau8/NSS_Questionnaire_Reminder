@@ -160,9 +160,12 @@ def test_dashboard_and_rules_copy_avoid_internal_jargon():
         "非敏感业务列",
         "记录唯一键",
         "p.name || p.open_id",
+        "i-caret-down",
+        "→",
         "▼",
         "▾",
     ):
         assert forbidden not in HTML
         assert forbidden not in WEEKLY_HTML
+    assert 'href="#i-down"' in HTML
     assert "DMS reportdb" not in rules_py
