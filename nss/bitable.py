@@ -377,19 +377,144 @@ def records_to_supervisors(records: list[dict[str, Any]]) -> list[dict[str, Any]
     return rows
 
 
+_LIVE_CONTACTS_CACHE: dict[str, Any] = {"sig": None, "stores": [], "supervisors": [], "meta": {}}
+
+
+def _file_sig(raw_path: str) -> tuple[str, int, int] | None:
+    p = str(raw_path or "").strip()
+    if not p:
+        return None
+    try:
+        fp = Path(p).expanduser()
+        st = fp.stat()
+        if not fp.is_file():
+            return None
+        return (str(fp), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _load_live_contacts_bundle() -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]] | None:
+    """当 MHERO_CONTACTS_EXPORT_PATH 存在时，按文件 mtime 实时热读猛士联络人共享快照（并融合分群快照）。"""
+    export_file = os.getenv("MHERO_CONTACTS_EXPORT_PATH", "").strip()
+    c_sig = _file_sig(export_file)
+    if c_sig is None:
+        return None
+    g_sig = _file_sig(os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip())
+    sig = (c_sig, g_sig)
+    if _LIVE_CONTACTS_CACHE.get("sig") == sig and _LIVE_CONTACTS_CACHE.get("stores"):
+        return (
+            [_map_record_regions(dict(item)) for item in _LIVE_CONTACTS_CACHE["stores"]],
+            [_map_record_regions(dict(item)) for item in _LIVE_CONTACTS_CACHE["supervisors"]],
+            dict(_LIVE_CONTACTS_CACHE["meta"]),
+        )
+    try:
+        payload = json.loads(Path(c_sig[0]).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or not isinstance(payload.get("stores"), list):
+            return None
+        groups_snap = _load_groups_snapshot()
+        groups_by_code = {
+            str(item.get("code") or "").strip(): item
+            for item in (groups_snap.get("stores") or [])
+            if isinstance(item, dict) and str(item.get("code") or "").strip()
+        }
+        stores: list[dict[str, Any]] = []
+        for raw in payload.get("stores") or []:
+            if not isinstance(raw, dict):
+                continue
+            if str(raw.get("status") or "active").strip().lower() == "retired":
+                continue
+            code = field_text(raw.get("code"))
+            name = field_text(raw.get("name")) or code
+            if not name:
+                continue
+            raw_mgrs = raw.get("service_managers")
+            if not isinstance(raw_mgrs, list):
+                single = raw.get("service_manager")
+                raw_mgrs = [single] if isinstance(single, dict) else []
+            managers: list[dict[str, str]] = []
+            for item in raw_mgrs:
+                if not isinstance(item, dict):
+                    continue
+                person = {
+                    "name": field_text(item.get("name")),
+                    "open_id": field_text(item.get("open_id")),
+                    "phone": field_text(item.get("phone")),
+                }
+                if person["name"] or person["open_id"] or person["phone"]:
+                    managers.append(person)
+            sup_raw = raw.get("supervisor") if isinstance(raw.get("supervisor"), dict) else {}
+            supervisors_list: list[dict[str, str]] = []
+            sup = {
+                "name": field_text(sup_raw.get("name")),
+                "open_id": field_text(sup_raw.get("open_id")),
+                "phone": field_text(sup_raw.get("phone")),
+            }
+            if sup["name"] or sup["open_id"] or sup["phone"]:
+                supervisors_list.append(sup)
+            g_meta = groups_by_code.get(code) or {}
+            stores.append(
+                {
+                    "name": name,
+                    "aliases": list(g_meta.get("aliases") or []),
+                    "segments": list(g_meta.get("segments") or []),
+                    "code": code,
+                    "region": normalize_region(field_text(raw.get("region"))),
+                    "managers": managers,
+                    "primary_manager": dict(managers[0]) if managers else {},
+                    "supervisors": supervisors_list,
+                    "raw_fields": ["m-hero-contacts"],
+                }
+            )
+        if not stores:
+            return None
+        sup_rows = _supervisors_from_stores(stores)
+        meta = {
+            "ok": True,
+            "source": "m-hero-contacts",
+            "synced_at": str(payload.get("synced_at") or ""),
+            "store_count": len(stores),
+            "supervisor_count": len(sup_rows),
+            "live": True,
+        }
+        _LIVE_CONTACTS_CACHE["sig"] = sig
+        _LIVE_CONTACTS_CACHE["stores"] = stores
+        _LIVE_CONTACTS_CACHE["supervisors"] = sup_rows
+        _LIVE_CONTACTS_CACHE["meta"] = meta
+        return (
+            [_map_record_regions(dict(item)) for item in stores],
+            [_map_record_regions(dict(item)) for item in sup_rows],
+            dict(meta),
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def load_stores() -> list[dict[str, Any]]:
+    live = _load_live_contacts_bundle()
+    if live is not None:
+        return live[0]
     data = load_json(STORES_PATH, {})
     return [_map_record_regions(item) for item in (data.get("stores") or [])]
 
 
 def load_supervisors() -> list[dict[str, Any]]:
+    live = _load_live_contacts_bundle()
+    if live is not None:
+        return live[1]
     data = load_json(SUPERVISORS_PATH, {})
     return [_map_record_regions(item) for item in (data.get("supervisors") or [])]
 
 
 def load_sync_state() -> dict[str, Any]:
     data = load_json(SYNC_STATE_PATH, {})
-    return data if isinstance(data, dict) else {}
+    state = dict(data) if isinstance(data, dict) else {}
+    live = _load_live_contacts_bundle()
+    if live is not None:
+        meta = live[2]
+        if not state or (meta.get("synced_at") and meta["synced_at"] >= str(state.get("synced_at") or "")):
+            state.update(meta)
+    return state
 
 
 def _iter_people(stores: list[dict[str, Any]], supervisors: list[dict[str, Any]]):
