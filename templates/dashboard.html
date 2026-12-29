@@ -274,7 +274,7 @@
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto;
     }
     .drawer-title { margin: 0; font-size: 16.5px; font-weight: 650; color: var(--color-text-primary); line-height: 1.35; }
-    .drawer-body { padding: 20px 24px 28px; overflow-y: auto; flex: 1 1 auto; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-body { padding: 24px; overflow-y: auto; flex: 1 1 auto; display: flex; flex-direction: column; gap: 16px; }
     .drawer-foot {
       padding: 14px 24px; border-top: 1px solid var(--color-separator-border);
       background: var(--color-background-secondary-default);
@@ -633,7 +633,7 @@
     .modal-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--color-text-primary); line-height: 1.35; overflow-wrap: anywhere; }
     .modal-sub { font-size: 12px; color: var(--color-text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
     .modal-head-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-    .modal-body { padding: 20px 24px; overflow-y: auto; font-size: 13.5px; line-height: 1.6; }
+    .modal-body { padding: 24px; overflow-y: auto; font-size: 13.5px; line-height: 1.6; }
     .modal-foot {
       padding: 14px 24px; border-top: 1px solid var(--color-separator-border);
       background: var(--color-background-secondary-default);
@@ -825,6 +825,7 @@
       <li class="ant-menu-item" data-nav="rules"><a href="/rules" onclick="return navTab('rules', event)">提醒规则<span class="nav-pill" id="nav-rules-count">{{ status.rules_summary.enabled }}</span></a></li>
       <li class="ant-menu-item" data-nav="data"><a href="/data" onclick="return navTab('data', event)">数据与门店<span class="nav-pill nav-pill-warn" id="nav-unmatched-count" hidden>0</span></a></li>
       <li class="ant-menu-item" data-nav="weekly"><a href="{{ url_for('weekly_reports') }}">周报下载</a></li>
+      <li class="ant-menu-item" data-nav="notifications"><a href="/notifications">通知管理</a></li>
     </ul>
     <span class="nss-meta" id="header-meta">{{ status.rules_summary.enabled }} 条规则启用</span>
   </div></header>

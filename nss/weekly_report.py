@@ -521,10 +521,65 @@ def run_weekly_report(
                 record("dry_run")
             return result
 
+        w_store = None
+        w_rule = None
+        w_configured = False
+        try:
+            import os as _os
+            from mhero_auth.heroclaw import NotifyConfigStore as _NotifyStore
+
+            _rf = Path(_os.environ.get("NSS_NOTIFY_RULES_FILE") or (DATA_DIR / "heroclaw_notify_rules.json"))
+            if _rf.is_file():
+                w_store = _NotifyStore("nss", _rf)
+                w_configured = w_store.has_trigger_configured("weekly_nss_report")
+                w_rule = w_store.primary_rule_for_trigger("weekly_nss_report")
+        except Exception:  # noqa: BLE001
+            w_store = None
+            w_rule = None
+        if w_configured and w_rule is None and not force:
+            return skipped("rule_disabled")
+
+        target_chat_id = (str(w_rule.get("group_target") or "").strip() if w_rule else "") or cfg["chat_id"]
+        delivery_mode = (w_rule.get("delivery_mode") if w_rule else None) or "notify"
+
         # 发送前必须成功落盘；进程中断或发送成功后落盘失败时保留 sending。
         record("sending")
         try:
-            message = send_chat_text(cfg["chat_id"], result["brief"])
+            message = {}
+            if delivery_mode in ("notify", "both"):
+                try:
+                    from mhero_auth.heroclaw import heroclaw_context as _hc_ctx
+                except Exception:  # noqa: BLE001
+                    _hc_ctx = None
+                if _hc_ctx is not None:
+                    with _hc_ctx(
+                        rule_id=str((w_rule or {}).get("id") or "nss_weekly_report"),
+                        scene=str((w_rule or {}).get("name") or "NSS 问卷填写率周报推送"),
+                        biz_key=f"nss-weekly-{week}",
+                    ):
+                        message = send_chat_text(target_chat_id, result["brief"])
+                else:
+                    message = send_chat_text(target_chat_id, result["brief"])
+            if w_store is not None and w_rule and (w_rule.get("custom_recipients") or []):
+                try:
+                    from mhero_auth.heroclaw import dispatch_rule_to_recipients, is_heroclaw_enabled
+
+                    if is_heroclaw_enabled():
+                        rep = result.get("report") or {}
+                        dispatch_rule_to_recipients(
+                            w_store,
+                            {**w_rule, "group_target": ""},
+                            recipients=[],
+                            context={
+                                "周期起止": f"{rep.get('week_start', week)} ~ {rep.get('week_end', '')}",
+                                "提醒台数": str(rep.get("reminder_count", 0)),
+                                "已填台数": str(rep.get("filled_count", 0)),
+                                "填写率": f"{float(rep.get('fill_rate', 0.0)) * 100:.1f}%",
+                            },
+                            biz_key=f"nss-weekly-{week}",
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception:
             if protected:
                 # 强制重发失败不能抹掉以前已发送 / 结果不确定的记录。

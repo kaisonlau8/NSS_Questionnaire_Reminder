@@ -174,3 +174,63 @@ def test_dashboard_and_rules_copy_avoid_internal_jargon():
 def test_topbar_meta_yields_space_to_docked_userbar():
     assert ".nss-meta { margin-left: 0; flex: none;" in HTML
     assert "@media (max-width: 1200px) { .nss-meta { display: none; } }" in HTML
+
+
+def test_nss_heroclaw_notifications_and_routing(tmp_path, monkeypatch):
+    import io
+    import json
+    import app as nss_app
+    from nss import feishu_client as nss_fc
+
+    rules_file = tmp_path / "nss_notify_rules.json"
+    monkeypatch.setenv("NSS_NOTIFY_RULES_FILE", str(rules_file))
+    monkeypatch.setattr(nss_app, "save_settings", lambda cfg: None)
+    if nss_app._nss_notify_store is not None:
+        monkeypatch.setattr(nss_app._nss_notify_store, "path", rules_file)
+
+    client = nss_app.app.test_client()
+    r = client.get("/notifications")
+    assert r.status_code == 200
+    page_html = r.get_data(as_text=True)
+    assert "通知管理" in page_html
+    assert "车辆交付满指定偏移天数" in page_html
+    assert "▼" not in page_html and "▾" not in page_html
+    assert '"/api/notifications/rules"' in page_html
+
+    r_save = client.post(
+        "/api/notifications/rules",
+        json={
+            "name": "NSS 交付满89天提醒与待办",
+            "trigger_type": "delivery_offset_due",
+            "delivery_mode": "both",
+            "msg_format": "card",
+            "recipient_roles": ["store", "supervisor"],
+            "title_template": "NSS调研回访 · {门店名称}",
+            "body_template": "车架号：{车架号}",
+            "todo_summary_template": "跟进NSS回访：{门店名称}",
+        },
+    )
+    assert r_save.status_code == 200
+    rid = r_save.get_json()["rule"]["id"]
+    r_test = client.post("/api/notifications/test", json={"rule_id": rid, "dry_run": True})
+    assert r_test.status_code == 200 and r_test.get_json()["ok"] is True
+
+    # 启用 MHERO_HEROCLAW_URL 时，私聊、群聊与手机号解析均统一走 HeroClaw 接口
+    monkeypatch.setenv("MHERO_HEROCLAW_URL", "http://127.0.0.1:9017")
+    monkeypatch.setenv("MHERO_HEROCLAW_TOKEN", "test-hc-token")
+    monkeypatch.setattr(nss_fc, "_PHONE_CACHE", tmp_path / "phone_cache.json")
+    hc_calls = []
+
+    def fake_hc_open(req, timeout=15):
+        url = req.full_url
+        body = json.loads(req.data.decode("utf-8")) if req.data else {}
+        hc_calls.append((url, body))
+        if url.endswith("/api/v1/notify/resolve-phones"):
+            return io.BytesIO(json.dumps({"ok": True, "resolved": {"13800138000": "ou_nss_138"}}).encode())
+        return io.BytesIO(json.dumps({"ok": True, "external_id": "om_nss_1"}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_hc_open)
+    assert nss_fc.resolve_phone_to_open_id("13800138000") == "ou_nss_138"
+    assert nss_fc.send_text_message("ou_nss_138", "您好") == {"message_id": "om_nss_1"}
+    assert nss_fc.send_chat_text("oc_nss_group", "周报") == {"message_id": "om_nss_1"}
+    assert len(hc_calls) == 3

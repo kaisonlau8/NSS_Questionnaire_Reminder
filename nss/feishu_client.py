@@ -50,7 +50,24 @@ def auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {get_tenant_token()}"}
 
 
+def _heroclaw():
+    try:
+        from mhero_auth.heroclaw import HeroClawClient, is_heroclaw_enabled
+
+        if is_heroclaw_enabled():
+            return HeroClawClient("nss")
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def send_text_message(open_id: str, text: str) -> dict:
+    hc = _heroclaw()
+    if hc is not None:
+        res = hc.send_text(open_id, text)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("error") or "飞书消息发送失败")
+        return {"message_id": res.get("external_id") or res.get("message_id") or ""}
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=open_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
@@ -67,6 +84,12 @@ def send_text_message(open_id: str, text: str) -> dict:
 def send_chat_text(chat_id: str, text: str) -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
+    hc = _heroclaw()
+    if hc is not None:
+        res = hc.send_chat_text(chat_id.strip(), text)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("error") or "群消息发送失败")
+        return {"message_id": res.get("external_id") or res.get("message_id") or ""}
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=chat_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
@@ -116,6 +139,15 @@ def resolve_phone_to_open_id(phone: str) -> str | None:
     cache = _load_phone_cache()
     if phone in cache:
         return cache[phone]
+    hc = _heroclaw()
+    if hc is not None:
+        resolved = hc.resolve_phones([phone])
+        open_id_hc = resolved.get(phone) or ""
+        if open_id_hc:
+            cache[phone] = open_id_hc
+            _save_phone_cache(cache)
+            return open_id_hc
+        return None
     resp = requests.post(
         f"{BASE_URL}/contact/v3/users/batch_get_id?user_id_type=open_id",
         headers=auth_headers(),

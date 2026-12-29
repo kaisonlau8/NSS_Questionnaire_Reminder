@@ -1016,6 +1016,49 @@ def api_logs():
     return jsonify({"ok": True, "items": recent_logs()})
 
 
+# --- HeroClaw 统一通知管理（/notifications） ---
+try:
+    from flask import g as _flask_g
+    from mhero_auth.heroclaw import NotifyConfigStore as _HcNotifyStore
+    from mhero_auth.notify_ui import register_flask_notify_routes as _hc_register_routes
+
+    def _sync_nss_todo_from_notify(rules: list[dict]) -> None:
+        try:
+            flags = _nss_notify_store.derive_todo_flags("delivery_offset_due")
+            cfg = load_settings()
+            cfg["feishu_todo"] = flags
+            save_settings(cfg)
+        except Exception:  # noqa: BLE001
+            pass
+
+    _nss_notify_store = _HcNotifyStore(
+        "nss",
+        Path(os.getenv("NSS_NOTIFY_RULES_FILE") or (ROOT / "data" / "heroclaw_notify_rules.json")),
+        on_change=_sync_nss_todo_from_notify,
+    )
+
+    def _can_edit_nss_notify() -> bool:
+        s = getattr(_flask_g, "mhero_session", None)
+        if s is not None:
+            return getattr(s, "role", "") == "admin" or bool(getattr(s, "ga", False))
+        mode = os.getenv("MHERO_AUTH_NSS", os.getenv("MHERO_AUTH", "off")).strip().lower()
+        return mode in ("", "0", "off", "false")
+
+    def _nss_actor() -> str:
+        s = getattr(_flask_g, "mhero_session", None)
+        return (getattr(s, "dn", "") or getattr(s, "name", "") or "管理员") if s else "管理员"
+
+    _hc_register_routes(
+        app,
+        _nss_notify_store,
+        render_page=lambda panel_html: render_template("notifications.html", notify_panel_html=panel_html),
+        can_edit_fn=_can_edit_nss_notify,
+        actor_fn=_nss_actor,
+    )
+except Exception:  # noqa: BLE001
+    _nss_notify_store = None
+
+
 def _bootstrap() -> None:
     if not load_vehicles():
         seed = find_seed_excel()

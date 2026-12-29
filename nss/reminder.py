@@ -688,22 +688,77 @@ def run_reminders(
             delivered: list[dict[str, str]] = []
             errors: list[str] = []
             feishu_tasks: dict[str, str] = {}
+            hc_store = None
+            hc_rule = None
+            try:
+                import os as _os
+                from pathlib import Path as _Path
+                from mhero_auth.heroclaw import NotifyConfigStore as _NotifyStore, heroclaw_context as _hc_ctx, render_template_text as _hc_render
+
+                _rf = _Path(_os.environ.get("NSS_NOTIFY_RULES_FILE") or (SENT_PATH.parent / "heroclaw_notify_rules.json"))
+                if _rf.is_file():
+                    hc_store = _NotifyStore("nss", _rf)
+                    if hc_store.has_trigger_configured("delivery_offset_due"):
+                        hc_rule = hc_store.primary_rule_for_trigger("delivery_offset_due")
+                        if hc_rule is None and not force:
+                            item["status"] = "skipped"
+                            skipped += 1
+                            results.append(item)
+                            continue
+            except Exception:  # noqa: BLE001
+                _hc_ctx = None
+                _hc_render = None
+
+            delivery_mode = (hc_rule.get("delivery_mode") if hc_rule else None) or "both"
+            do_notify = delivery_mode in ("notify", "both")
+            do_todo = delivery_mode in ("todo", "both")
+
             prior_guids = (
                 _existing_task_guids(vin_str, v_due, rule, record_key=rec_key)
-                if active_todo_client is not None
+                if active_todo_client is not None and do_todo
                 else {}
             )
             todo_summary = _build_todo_summary(vehicle, rule)
+            if hc_rule and hc_rule.get("todo_summary_template") and _hc_render is not None:
+                todo_summary = _hc_render(
+                    hc_rule["todo_summary_template"],
+                    {
+                        "车架号": vin_str,
+                        "车架号后6位": vin_str[-6:] if len(vin_str) >= 6 else vin_str,
+                        "交付日期": str(vehicle.get("delivery_date") or ""),
+                        "车牌号": str(vehicle.get("plate") or ""),
+                        "车系": str(vehicle.get("series_name") or vehicle.get("series") or ""),
+                        "车型": str(vehicle.get("model") or ""),
+                        "门店名称": str(vehicle.get("store") or ""),
+                        "区域": str(vehicle.get("region") or ""),
+                        "售后负责人": str(vehicle.get("manager_name") or ""),
+                    },
+                    system_id="nss",
+                )
             for rec in recs:
                 if not rec.get("open_id"):
                     errors.append(f"{rec.get('name') or '未命名'} 未匹配飞书账号")
                     continue
                 try:
-                    send_text_message(rec["open_id"], text)
+                    if do_notify:
+                        if _hc_ctx is not None:
+                            with _hc_ctx(
+                                rule_id=str((hc_rule or {}).get("id") or rid or DEFAULT_RULE_ID),
+                                scene=str((hc_rule or {}).get("name") or rname or "NSS 问卷提醒"),
+                                recipient_name=str(rec.get("name") or ""),
+                                recipient_role=str(rec.get("role") or ""),
+                                region=str(vehicle.get("region") or ""),
+                                store_code=str(vehicle.get("store_code") or ""),
+                                store_name=str(vehicle.get("store") or ""),
+                                biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
+                            ):
+                                send_text_message(rec["open_id"], text)
+                        else:
+                            send_text_message(rec["open_id"], text)
                     rec_saved = dict(rec)
                     action_entry: dict[str, Any] = {"name": rec["name"], "ok": True}
                     if active_todo_client is not None:
-                        if not _should_create_todo(rec.get("role") or "", active_todo_config):
+                        if not do_todo or not _should_create_todo(rec.get("role") or "", active_todo_config):
                             action_entry["todo_action"] = "skipped_by_config"
                         else:
                             try:
@@ -742,6 +797,30 @@ def run_reminders(
                     failed += 1
                     errors.append(f"{rec.get('name')}: {exc}")
                     item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
+            if hc_store is not None and hc_rule and (hc_rule.get("custom_recipients") or []):
+                try:
+                    from mhero_auth.heroclaw import dispatch_rule_to_recipients, is_heroclaw_enabled
+
+                    if is_heroclaw_enabled():
+                        dispatch_rule_to_recipients(
+                            hc_store,
+                            {**hc_rule, "group_target": ""},
+                            recipients=[],
+                            context={
+                                "车架号": vin_str,
+                                "车架号后6位": vin_str[-6:] if len(vin_str) >= 6 else vin_str,
+                                "交付日期": str(vehicle.get("delivery_date") or ""),
+                                "车牌号": str(vehicle.get("plate") or ""),
+                                "车系": str(vehicle.get("series_name") or vehicle.get("series") or ""),
+                                "车型": str(vehicle.get("model") or ""),
+                                "门店名称": str(vehicle.get("store") or ""),
+                                "区域": str(vehicle.get("region") or ""),
+                                "售后负责人": str(vehicle.get("manager_name") or ""),
+                            },
+                            biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
             if delivered:
                 _record_sent(
                     vin_str,
