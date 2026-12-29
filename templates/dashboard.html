@@ -18,8 +18,9 @@
     .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
     .ant-menu { display: flex; align-items: center; }
     .ant-menu-item > a { display: inline-flex; align-items: center; gap: 5px; line-height: 1.25; }
-    .nss-meta { margin-left: auto; font-size: var(--ant-font-size-sm); color: var(--ant-color-text-tertiary); white-space: nowrap; line-height: 1; }
-    @media (max-width: 980px) { .nss-meta { display: none; } }
+    .nss-meta { margin-left: 0; flex: none; font-size: var(--ant-font-size-sm); color: var(--ant-color-text-tertiary); white-space: nowrap; line-height: 1; }
+    @media (max-width: 1200px) { .nss-meta { display: none; } }
+    @media (min-width: 861px) and (max-width: 1080px) { .ant-header .in { gap: 10px; } }
     .rule-badge-clip { display: inline-block; max-width: 155px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 
     /* 全局按钮 / 标签 / 表格单元格垂直居中对齐 */

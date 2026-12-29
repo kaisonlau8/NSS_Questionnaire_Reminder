@@ -169,3 +169,8 @@ def test_dashboard_and_rules_copy_avoid_internal_jargon():
         assert forbidden not in WEEKLY_HTML
     assert 'href="#i-down"' in HTML
     assert "DMS reportdb" not in rules_py
+
+
+def test_topbar_meta_yields_space_to_docked_userbar():
+    assert ".nss-meta { margin-left: 0; flex: none;" in HTML
+    assert "@media (max-width: 1200px) { .nss-meta { display: none; } }" in HTML
