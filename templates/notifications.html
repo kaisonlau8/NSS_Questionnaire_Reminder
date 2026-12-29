@@ -959,7 +959,7 @@
 
     function esc(s) {
       return window.DS && DS.escapeHtml ? DS.escapeHtml(s) : String(s == null ? "" : s)
-        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\x22/g, "&quot;");
     }
 
     function toast(type, text) {
@@ -1006,8 +1006,14 @@
     /* ==================== 弹窗/抽屉背景滚动锁 ==================== */
     function syncScrollLock() {
       var anyOpen = !!document.querySelector(".drawer-root.is-open, .modal-root.is-open");
-      document.documentElement.style.overflow = anyOpen ? "hidden" : "";
-      document.body.style.overflow = anyOpen ? "hidden" : "";
+      document.documentElement.classList.toggle("ds-modal-open", anyOpen);
+      document.body.classList.toggle("ds-modal-open", anyOpen);
+      if (window.MheroModalLock && typeof window.MheroModalLock.sync === "function") {
+        window.MheroModalLock.sync();
+      } else {
+        document.documentElement.style.overflow = anyOpen ? "hidden" : "";
+        document.body.style.overflow = anyOpen ? "hidden" : "";
+      }
     }
     function openModal(id) {
       var el = document.getElementById(id);
@@ -1220,7 +1226,7 @@
       setBannerText("nat-err", "");
 
       if (act === "save-note") {
-        var noteEl = document.querySelector('[data-nat-note="' + rid.replace(/"/g, "") + '"]');
+        var noteEl = document.querySelector('[data-nat-note="' + rid.replace(/\x22/g, "") + '"]');
         var noteVal = noteEl ? noteEl.value.trim() : "";
         try {
           var res = await apiJson("/api/national-recipients", {

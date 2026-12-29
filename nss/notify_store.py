@@ -46,12 +46,14 @@ from nss.rules import (
     describe_rule_conditions,
     effective_rules,
     generate_rule_id,
+    is_legacy_default_message_template,
     normalize_mobile_phone,
     normalize_rule,
 )
 from nss.time_utils import beijing_strftime, beijing_today
 
 logger = logging.getLogger(__name__)
+_BOOT_HEROCLAW_SYNCED = False
 
 DELIVERY_MODE_LABELS = {
     "notify": "仅发飞书通知",
@@ -487,6 +489,85 @@ def _persist_unified_state(
     return audit_entry
 
 
+def sync_unified_config_to_heroclaw(*, force: bool = False, persist_migrated: bool = True) -> bool:
+    """启动或首次加载时将迁移后的统一中文规则配置写回落盘并同步刷新至 HeroClaw 控制台。"""
+    global _BOOT_HEROCLAW_SYNCED
+    if not force:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return False
+        if _BOOT_HEROCLAW_SYNCED:
+            return False
+    _BOOT_HEROCLAW_SYNCED = True
+
+    cfg = settings_mod.load_settings()
+    reminder_rules = effective_unified_reminder_rules(cfg)
+    weekly_rule, weekly_cfg = get_unified_weekly_rule(cfg)
+
+    if persist_migrated and settings_mod.SETTINGS_PATH.is_file():
+        try:
+            raw_disk = load_json(settings_mod.SETTINGS_PATH, {})
+            raw_list = raw_disk.get("rules") if isinstance(raw_disk, dict) else None
+            if isinstance(raw_list, list) and any(
+                isinstance(item, dict)
+                and is_legacy_default_message_template(item.get("message_template") or item.get("body_template"))
+                for item in raw_list
+            ):
+                settings_mod.save_settings(
+                    {
+                        "rules": reminder_rules,
+                        "weekly_report": weekly_cfg,
+                        "weekly_notify_rule": weekly_rule,
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed persisting migrated legacy templates: %s", exc)
+
+    mirror_path = active_mirror_rules_path()
+    c_names = cohort_name_map(prefer_remote=False)
+    hc_rules = [to_heroclaw_registry_item(r, c_names) for r in [*reminder_rules, weekly_rule]]
+    if mirror_path is not None and mirror_path.is_file():
+        try:
+            m_doc = load_json(mirror_path, {})
+            m_rules = m_doc.get("rules") if isinstance(m_doc, dict) else None
+            if isinstance(m_rules, list) and any(
+                isinstance(item, dict)
+                and is_legacy_default_message_template(item.get("body_template") or item.get("message_template"))
+                for item in m_rules
+            ):
+                save_json(
+                    mirror_path,
+                    {
+                        **m_doc,
+                        "system_id": "nss",
+                        "unified_version": 2,
+                        "rules": hc_rules,
+                        "reminder_rules": reminder_rules,
+                        "weekly_rule": weekly_rule,
+                    },
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed updating migrated mirror templates: %s", exc)
+
+    try:
+        from mhero_auth.heroclaw import HeroClawClient
+
+        hc = HeroClawClient("nss")
+        if hc.enabled:
+            if hasattr(hc, "sync_config"):
+                res = hc.sync_config(
+                    hc_rules,
+                    manage_path="/notifications",
+                    actor="系统默认",
+                    change_summary="同步通知规则模板配置",
+                )
+            else:
+                res = hc.sync_rules(hc_rules, manage_path="/notifications")
+            return bool(res.get("ok", True)) if isinstance(res, dict) else True
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Initial HeroClaw config sync skipped: %s", exc)
+    return False
+
+
 def list_audit_logs(settings: dict[str, Any] | None = None, *, limit: int = 30) -> list[dict[str, Any]]:
     cfg = settings if isinstance(settings, dict) else settings_mod.load_settings()
     logs = [dict(x) for x in (cfg.get("rule_audit_logs") or []) if isinstance(x, dict)]
@@ -618,6 +699,7 @@ def build_unified_notifications_payload(
     operator_open_id: str = "",
     operator_phone: str = "",
 ) -> dict[str, Any]:
+    sync_unified_config_to_heroclaw()
     rules, cohorts, audit_logs = list_all_unified_rules_with_stats(prefer_remote_cohorts=True)
     remote_logs: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}

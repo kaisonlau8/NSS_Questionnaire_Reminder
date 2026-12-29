@@ -882,8 +882,14 @@
     /* ==================== 弹窗辅助（锁定背景滚动） ==================== */
     function syncBodyScrollLock() {
       const anyOpen = !!document.querySelector(".modal-root.is-mounted");
-      document.documentElement.style.overflow = anyOpen ? "hidden" : "";
-      document.body.style.overflow = anyOpen ? "hidden" : "";
+      document.documentElement.classList.toggle("ds-modal-open", anyOpen);
+      document.body.classList.toggle("ds-modal-open", anyOpen);
+      if (window.MheroModalLock && typeof window.MheroModalLock.sync === "function") {
+        window.MheroModalLock.sync();
+      } else {
+        document.documentElement.style.overflow = anyOpen ? "hidden" : "";
+        document.body.style.overflow = anyOpen ? "hidden" : "";
+      }
     }
     function openModal(id) {
       const root = document.getElementById(id);

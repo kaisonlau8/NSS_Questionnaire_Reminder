@@ -605,3 +605,125 @@ def test_dual_import_captures_all_delivery_fields_and_filters_pii(tmp_path, monk
     assert evaluate_rule_conditions(loaded[0], rule)["matched"] is True
     assert evaluate_rule_conditions(loaded[1], rule)["matched"] is False
     assert render_rule_message(rule, loaded[0]) == "VIN:LSVDELIV000000001 城市:武汉市 性质:个人零售"
+
+
+def test_legacy_production_templates_with_trigger_rule_line_auto_upgrade_and_sync(tmp_path, monkeypatch):
+    """验证生产历史规则（含「触发规则：{rule_name}」/「触发提醒规则：{rule_name}」行）平滑升级为中文模板并同步 HeroClaw。"""
+    import urllib.request
+    import nss.notify_store as notify_store_mod
+    from nss.rules import DEFAULT_MESSAGE_TEMPLATE
+
+    prod_variants = [
+        {
+            "id": "default-nss-90d",
+            "name": "全新M817 · 90天NSS调研前日提醒",
+            "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+            "message_template": (
+                "VIN：{vin}\n"
+                "交付日期：{delivery_date}\n"
+                "车牌号：{plate}\n"
+                "车系：{series_name}\n"
+                "车型：{model}\n"
+                "交付门店：{store}\n"
+                "门店服务经理：{manager_name}\n"
+                "触发规则：{rule_name}\n"
+                "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+            ),
+        },
+        {
+            "id": "m817-90-nss-78d54f",
+            "name": "M817 90天调研提醒",
+            "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+            "message_template": (
+                "VIN：{vin}\n"
+                "交付日期：{delivery_date}\n"
+                "车牌号：{plate}\n"
+                "车系：{series_name}\n"
+                "车型：{model}\n"
+                "交付门店：{store}\n"
+                "门店服务经理：{manager_name}\n"
+                "触发规则：{rule_name}\n"
+                "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+            ),
+        },
+        {
+            "id": "m817-dms-180-978ff1",
+            "name": "M817 180天调研提醒",
+            "trigger": {"date_field": "delivery_date", "offset_days": 179, "time": "09:00"},
+            "message_template": (
+                "VIN：{vin}\n"
+                "交付日期：{delivery_date}\n"
+                "车牌号：{plate}\n"
+                "车系：{series_name}\n"
+                "车型：{model}\n"
+                "交付门店：{store}\n"
+                "门店服务经理：{manager_name}\n"
+                "触发提醒规则：{rule_name}\n"
+                "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+            ),
+        },
+    ]
+
+    settings_path = _isolate_settings(
+        tmp_path,
+        monkeypatch,
+        raw={"scheduler_enabled": False, "rules": prod_variants},
+    )
+
+    loaded_cfg = settings_mod.load_settings()
+    upgraded_rules = effective_rules(loaded_cfg)
+    assert len(upgraded_rules) == 3
+    for item in upgraded_rules:
+        assert item["message_template"] == DEFAULT_MESSAGE_TEMPLATE
+        assert item["body_template"] == DEFAULT_MESSAGE_TEMPLATE
+        assert "VIN：{vin}" not in item["message_template"]
+        assert "车架号：{车架号}" in item["message_template"]
+
+    # 用户真正自定义过的模板（非历史默认句式）不会被误覆盖
+    custom_rule = normalize_rule({
+        "id": "custom-vip",
+        "name": "重点客户专享关怀",
+        "trigger": {"date_field": "delivery_date", "offset_days": 30, "time": "10:00"},
+        "message_template": "VIN：{vin} 交付满30天，请专属服务顾问致电回访。",
+    })
+    assert custom_rule["message_template"] == "VIN：{vin} 交付满30天，请专属服务顾问致电回访。"
+
+    # 验证启动/加载同步到 HeroClaw 时，落盘文件与 HeroClaw 注册 payload 全部刷新为中文模板
+    hc_synced_payloads: list[dict] = []
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self) -> bytes:
+            return json.dumps({"ok": True}).encode("utf-8")
+
+    def _fake_urlopen(req, timeout=5):
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        raw_body = req.data.decode("utf-8") if getattr(req, "data", None) else "{}"
+        if url.endswith("/api/v1/configs/nss"):
+            hc_synced_payloads.append(json.loads(raw_body))
+        return _FakeResp()
+
+    monkeypatch.setenv("MHERO_HEROCLAW_URL", "http://127.0.0.1:9017")
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    assert notify_store_mod.sync_unified_config_to_heroclaw(force=True, persist_migrated=True) is True
+    assert len(hc_synced_payloads) == 1
+    hc_rules = hc_synced_payloads[0]["rules"]
+    rem_hc = [r for r in hc_rules if r["id"] != "nss_weekly_report"]
+    assert len(rem_hc) == 3
+    for r in rem_hc:
+        assert r["body_template"] == DEFAULT_MESSAGE_TEMPLATE
+        assert "VIN：{vin}" not in r["body_template"]
+
+    persisted_disk = json.loads(settings_path.read_text(encoding="utf-8"))
+    for r in persisted_disk["rules"]:
+        assert r["message_template"] == DEFAULT_MESSAGE_TEMPLATE
+        assert "VIN：{vin}" not in r["message_template"]
+

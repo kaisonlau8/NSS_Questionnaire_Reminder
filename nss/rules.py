@@ -54,6 +54,19 @@ LEGACY_DEFAULT_TODO_TEMPLATES = frozenset({
     "[{rule_name}] {store} {vin_tail}",
 })
 DEFAULT_TODO_SUMMARY_TEMPLATE = "NSS 调研前日回访：{门店名称} {车架号后6位}"
+
+
+def is_legacy_default_message_template(template: Any) -> bool:
+    """识别历史默认英文变量提醒正文模板（含带「触发规则：{rule_name}」/「触发提醒规则：{rule_name}」的生产历史变体）。"""
+    if not isinstance(template, str):
+        return False
+    stripped = template.strip()
+    if stripped in LEGACY_DEFAULT_MESSAGE_TEMPLATES:
+        return True
+    if stripped.startswith("VIN：{vin}") and "该用户明天将会收到 NSS 满意度" in stripped:
+        return True
+    return False
+
 LEGACY_DEFAULT_WEEKLY_TITLE_TEMPLATES = frozenset({
     "NSS 周报｜{周期起止}",
 })
@@ -876,7 +889,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         template = DEFAULT_MESSAGE_TEMPLATE
     if not isinstance(template, str):
         raise ValueError("消息模板必须为文本")
-    if template.strip() in LEGACY_DEFAULT_MESSAGE_TEMPLATES:
+    if is_legacy_default_message_template(template):
         template = DEFAULT_MESSAGE_TEMPLATE
     if delivery_mode in ("notify", "both") or template.strip():
         validate_template(template, label="消息模板")

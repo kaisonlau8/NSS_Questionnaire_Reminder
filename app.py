@@ -66,6 +66,7 @@ from nss.notify_store import (  # noqa: E402
     get_unified_weekly_rule,
     list_all_unified_rules_with_stats,
     list_audit_logs,
+    sync_unified_config_to_heroclaw,
     test_send_unified_rule,
     toggle_unified_rule,
     upsert_unified_rule,
@@ -154,6 +155,7 @@ _nss_notify_store = None
 @app.before_request
 def _enrich_session_display_name() -> None:
     """若登录会话 display 为手机号/占位符，按人员目录静默反查为真实姓名，确保顶栏与页面全程只展示用户姓名。"""
+    sync_unified_config_to_heroclaw()
     import dataclasses
     from nss.national_recipients import is_placeholder_or_phone_name
 
@@ -1622,6 +1624,7 @@ def api_logs():
 
 
 def _bootstrap() -> None:
+    sync_unified_config_to_heroclaw()
     if not load_vehicles():
         seed = find_seed_excel()
         if seed:
