@@ -84,7 +84,7 @@
     .nss-todo-bar-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-width: 0; }
     .nss-todo-bar-title { font-size: var(--ant-font-size-sm); font-weight: 600; color: var(--ant-color-text); white-space: nowrap; }
     .nss-todo-checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-    .nss-todo-checks .ant-checkbox { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ant-font-size-sm); color: var(--color-text-secondary); cursor: pointer; }
+    .nss-todo-checks .ant-checkbox { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ant-font-size-sm); line-height: 1.4; color: var(--color-text-secondary); cursor: pointer; }
 
     /* 规则卡片列表 */
     .rules-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -546,10 +546,11 @@
     /* 收件人与飞书消息预览 */
     .role-picks { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .role-pick {
-      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; line-height: 1.4;
       border-radius: 10px; border: 1px solid var(--color-border-button-default);
       background: var(--color-background-secondary-default); cursor: pointer; font-size: 13px;
     }
+    .role-pick input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; vertical-align: middle; accent-color: var(--ant-primary); }
     .role-pick:has(input:checked) { border-color: var(--ant-primary); background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary); font-weight: 600; }
     .var-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
     .var-chip {
@@ -768,7 +769,8 @@
       background: var(--color-background-secondary-default);
       border: 1px solid var(--color-separator-border); font-size: 12.5px;
     }
-    .reuse-rel-bar label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 500; color: var(--color-text-primary); }
+    .reuse-rel-bar label { display: inline-flex; align-items: center; gap: 7px; line-height: 1.4; cursor: pointer; font-weight: 500; color: var(--color-text-primary); }
+    .reuse-rel-bar input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; vertical-align: middle; accent-color: var(--ant-primary); }
     .dual-slot.is-reused {
       border-style: solid; border-color: #93c5fd; background: #f0f6ff; cursor: default;
     }
@@ -1069,7 +1071,7 @@
                   <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并导入</button>
                   <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
                 </div>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--color-text-secondary);cursor:pointer">
+                <label class="ant-checkbox" style="font-size:12.5px;color:var(--color-text-secondary);white-space:normal">
                   <input type="checkbox" id="chk-expand-template">
                   <span>检测到模板外新增业务列时自动追加进模板</span>
                 </label>
@@ -1236,7 +1238,7 @@
           <div class="ed-field">
             <label>收件人角色 *</label>
             <div class="role-picks" id="ed-roles"></div>
-            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:400;cursor:pointer">
+            <label class="ant-checkbox" style="margin-top:6px;font-weight:400;white-space:normal">
               <input type="checkbox" id="ed-require-store" checked>
               <span>仅发送已匹配到考核门店清单的车辆（推荐开启，未匹配门店不发送）</span>
             </label>
