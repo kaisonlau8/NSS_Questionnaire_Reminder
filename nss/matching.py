@@ -13,6 +13,63 @@ from nss.bitable import load_stores, load_supervisors
 
 DEFAULT_DMS_REGION_DB = "/home/ubuntu/m-hero-run/data/reportdb/reportdb.sqlite3"
 NO_REGION = "无区域"
+_HUB_REGION_CACHE: dict[str, Any] = {"sig": None, "regions": None}
+
+
+def _load_dms_hub_regions() -> dict[str, str] | None:
+    """从 DMS 数据中台（MHERO_DMS_DATA_DIR/store_regions.json 或 MHERO_DMS_URL）读取门店区域映射。"""
+    import json
+    import urllib.request
+
+    data_dir = (os.getenv("MHERO_DMS_DATA_DIR") or "").strip()
+    if data_dir:
+        f = Path(data_dir).expanduser() / "store_regions.json"
+        if f.is_file():
+            try:
+                st = f.stat()
+                sig = (str(f), st.st_mtime_ns, st.st_size)
+                if _HUB_REGION_CACHE["sig"] == sig and isinstance(_HUB_REGION_CACHE["regions"], dict):
+                    return dict(_HUB_REGION_CACHE["regions"])
+                payload = json.loads(f.read_text(encoding="utf-8"))
+                raw_map = payload.get("regions") if isinstance(payload, dict) else None
+                if isinstance(raw_map, dict) and raw_map:
+                    out = {
+                        _norm_code(k): normalize_region(v)
+                        for k, v in raw_map.items()
+                        if _norm_code(k) and normalize_region(v)
+                    }
+                    if out:
+                        _HUB_REGION_CACHE["sig"] = sig
+                        _HUB_REGION_CACHE["regions"] = out
+                        return dict(out)
+            except OSError:
+                pass
+            except ValueError:
+                pass
+
+    hub_url = (os.getenv("MHERO_DMS_URL") or "").strip().rstrip("/")
+    if hub_url:
+        headers = {"Accept": "application/json"}
+        tok = (os.getenv("MHERO_DMS_TOKEN") or "").strip()
+        if tok:
+            headers["X-MHero-Token"] = tok
+        try:
+            req = urllib.request.Request(f"{hub_url}/api/v1/datasets/store_regions", headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            raw_map = payload.get("regions") if isinstance(payload, dict) else None
+            if isinstance(raw_map, dict) and raw_map:
+                out = {
+                    _norm_code(k): normalize_region(v)
+                    for k, v in raw_map.items()
+                    if _norm_code(k) and normalize_region(v)
+                }
+                if out:
+                    return out
+        except Exception:  # noqa: BLE001
+            pass
+
+    return None
 _HUAZHONG_ALIASES = frozenset({
     "华中1区", "华中2区", "华中一区", "华中二区",
     "华中1", "华中2", "华中一", "华中二",
@@ -124,7 +181,11 @@ def _read_region_rows(path: str) -> dict[str, str]:
 
 
 def load_dms_regions(db_path: str | Path | None = None) -> dict[str, str]:
-    """加载 DMS 门店区域映射（每次调用只读打开一次；批量场景用 enrich_vehicles 只加载一次）。"""
+    """加载 DMS 门店区域映射（默认优先读取 DMS 数据中台，显式指定 db_path 或 NSS_DMS_REGION_DB 时读指定库）。"""
+    if db_path is None and not (os.getenv("NSS_DMS_REGION_DB") or "").strip():
+        hub_regions = _load_dms_hub_regions()
+        if hub_regions is not None:
+            return hub_regions
     path = _region_db_path(db_path)
     try:
         if not path.is_file():
