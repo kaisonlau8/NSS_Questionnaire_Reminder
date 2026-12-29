@@ -307,10 +307,19 @@ def _rules_with_stats(
 
 def _status_payload() -> dict:
     settings = load_settings()
+    cohorts = _cohorts_with_rule_counts(settings, prefer_remote=True)
+    default_cohort = next((c for c in cohorts if c["id"] == DEFAULT_COHORT_ID), None)
     vehicles = _vehicles_for_app(DEFAULT_COHORT_ID)
-    meta = vehicles_meta()
-    if vehicles and not meta.get("count"):
-        meta = {**meta, "count": len(vehicles)}
+    if default_cohort and default_cohort.get("source") == "groups_api":
+        meta = {
+            "imported_at": str(default_cohort.get("updated_at") or ""),
+            "source": str(default_cohort.get("name") or "门店与用户分群"),
+            "count": len(vehicles) or int(default_cohort.get("record_count") or 0),
+        }
+    else:
+        meta = vehicles_meta()
+        if vehicles and not meta.get("count"):
+            meta = {**meta, "count": len(vehicles)}
     participation = load_survey_participation()
     today = beijing_today()
     rules = effective_unified_reminder_rules(settings)
@@ -327,7 +336,6 @@ def _status_payload() -> dict:
     due_unmatched = sum(1 for v in due if v.get("matched") and v.get("unmatched"))
     due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
     times = sorted({str((r.get("trigger") or {}).get("time") or "09:00") for r in enabled_rules})
-    cohorts = _cohorts_with_rule_counts(settings, prefer_remote=True)
     c_names = {c["id"]: c.get("name") or c["id"] for c in cohorts}
     total_notify_rules = len(rules) + 1
     enabled_notify_rules = len(enabled_rules) + (1 if weekly_rule.get("enabled") else 0)
@@ -410,7 +418,14 @@ def _status_payload() -> dict:
 
 @app.get("/")
 def index():
-    return render_template("dashboard.html", status=_status_payload(), initial_tab="overview", can_edit=_can_edit_nss())
+    st = _status_payload()
+    return render_template(
+        "dashboard.html",
+        status=st,
+        status_json=_safe_subfilter_json(st),
+        initial_tab="overview",
+        can_edit=_can_edit_nss(),
+    )
 
 
 @app.get("/rules")
@@ -421,7 +436,14 @@ def rules_page():
 
 @app.get("/data")
 def data_page():
-    return render_template("dashboard.html", status=_status_payload(), initial_tab="data", can_edit=_can_edit_nss())
+    st = _status_payload()
+    return render_template(
+        "dashboard.html",
+        status=st,
+        status_json=_safe_subfilter_json(st),
+        initial_tab="data",
+        can_edit=_can_edit_nss(),
+    )
 
 
 @app.get("/cohorts/manage")

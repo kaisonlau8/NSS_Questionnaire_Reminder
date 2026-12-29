@@ -54,7 +54,7 @@ def test_dashboard_wires_loading_spin_upload_and_toasts():
         'id="page-spin"',
         'id="due-spin"',
         'id="btn-sync"',
-        'id="btn-upload"',
+        'id="btn-import-survey"',
         'id="btn-due"',
         'id="btn-dry"',
         'id="btn-send"',
@@ -102,11 +102,17 @@ def test_weekly_reports_page_uses_boardui_back_navigation():
     assert "ds_cards()" in WEEKLY_HTML
 
 
-def test_dual_upload_summary_wraps_long_content_without_overflow():
-    assert ".dual-sum-detail" in HTML
-    assert ".dual-sum-row .ant-tag" in HTML
-    assert "white-space: normal; overflow-wrap: anywhere; word-break: break-word;" in HTML
-    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in HTML
+def test_data_page_removes_legacy_dual_upload_form_and_guides_to_groups():
+    for legacy_dual in (
+        "更新默认回访车辆底表（双文件导入）",
+        'id="dual-slots"',
+        'id="slot-relation"',
+        'id="slot-delivery"',
+        "function uploadDual",
+    ):
+        assert legacy_dual not in HTML
+    assert "回访车辆底表与用户分群统一由「门店与用户分群」管理" in HTML
+    assert "/cohorts/manage?target=/segments/cohorts" in HTML
 
 
 def test_dashboard_results_show_only_matched_without_excluded_sections():

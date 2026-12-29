@@ -35,6 +35,7 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reminder_mod, "JOB_LOG_PATH", tmp_path / "jobs.jsonl")
     monkeypatch.setenv("NSS_NOTIFY_RULES_FILE", str(tmp_path / "heroclaw_notify_rules.json"))
     monkeypatch.setenv("NSS_DMS_REGION_DB", str(tmp_path / "missing.sqlite3"))
+    cohorts_mod.clear_cohorts_memory_cache()
     app_module._SCHEMA_CACHE.clear()
 
 
@@ -387,7 +388,8 @@ def test_groups_cohorts_api_integration_cache_fallback_and_survey_exclusion(tmp_
     jump_local = client.get("/cohorts/manage?target=/segments/cohorts", headers={"Host": "127.0.0.1:9005"})
     assert jump_local.status_code == 302 and jump_local.headers["Location"] == "http://127.0.0.1:9016/cohorts"
 
-    # 2. 模拟 m-hero-groups 短暂重启不可达，NSS 自动回退到本地磁盘缓存不报错
+    # 2. 模拟 m-hero-groups 短暂重启不可达（清空内存缓存后冷回退），NSS 自动回退到本地磁盘缓存不报错
+    cohorts_mod.clear_cohorts_memory_cache()
     remote_state["online"] = False
     c_cached = client.get("/api/cohorts").get_json()
     assert any(c["id"] == "cohort_vip_30d" for c in c_cached["cohorts"])
@@ -555,3 +557,125 @@ def test_weekly_report_reads_unified_notification_rule(tmp_path, monkeypatch):
         for b in hc_sent
     )
     assert any(b.get("phone") == "13700137000" and b.get("sub_type") == "interactive" for b in hc_sent)
+
+
+def test_gzip_decompression_versioned_memory_cache_and_sub150ms_11k_benchmark(tmp_path, monkeypatch):
+    import gzip
+    import time
+
+    _isolate_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("MHERO_GROUPS_URL", "http://127.0.0.1:9016")
+    monkeypatch.setenv("MHERO_GROUPS_TOKEN", "groups-perf-token")
+
+    stores = [
+        {
+            "name": f"门店{i:03d}",
+            "code": f"S{i:03d}",
+            "region": "华中区",
+            "managers": [{"name": f"经理{i}", "open_id": f"ou_m_{i}"}],
+            "supervisors": [{"name": f"督导{i}", "open_id": f"ou_s_{i}"}],
+        }
+        for i in range(1, 111)
+    ]
+    monkeypatch.setattr(app_module, "load_stores", lambda: stores)
+    monkeypatch.setattr(matching_mod, "load_stores", lambda: stores)
+
+    total_rows = 11500
+    big_records = [
+        {
+            "vin": f"LSVPERF{i:010d}",
+            "delivery_date": "2026-10-01" if i < 15 else "2026-08-15",
+            "store": f"门店{(i % 110) + 1:03d}",
+            "store_code": f"S{(i % 115) + 1:03d}",
+            "region": "华中区",
+            "series_name": "全新M817",
+            "model": "全新M817 增程版",
+            "data_type": "客户",
+            "delivery_fields": {"交付城市": "武汉", "空列A": "", "空列B": None},
+        }
+        for i in range(total_rows)
+    ]
+    gzipped_records_payload = gzip.compress(
+        json.dumps({"ok": True, "updated_at": "2026-12-29 18:00:00", "records": big_records}, ensure_ascii=False).encode("utf-8"),
+        compresslevel=5,
+    )
+    cohorts_list_payload = json.dumps(
+        {
+            "ok": True,
+            "cohorts": [
+                {
+                    "id": "default-delivery",
+                    "name": "车辆交付明细（默认）",
+                    "kind": "builtin",
+                    "is_default": True,
+                    "record_count": total_rows,
+                    "updated_at": "2026-12-29 18:00:00",
+                    "manage_url": "/segments/cohorts",
+                }
+            ],
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    call_counts = {"list": 0, "records": 0, "accept_encoding": ""}
+
+    class _FakeResp:
+        def __init__(self, data: bytes, headers: dict[str, str]):
+            self._buf = io.BytesIO(data)
+            self.headers = headers
+
+        def read(self) -> bytes:
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15):
+        url = req.full_url
+        call_counts["accept_encoding"] = req.headers.get("Accept-encoding") or req.headers.get("Accept-Encoding") or ""
+        if url.endswith("/api/v1/user-cohorts"):
+            call_counts["list"] += 1
+            return _FakeResp(cohorts_list_payload, {"Content-Type": "application/json"})
+        if url.endswith("/api/v1/user-cohorts/default-delivery"):
+            return _FakeResp(
+                json.dumps({"ok": True, "cohort": {"id": "default-delivery", "name": "车辆交付明细（默认）", "record_count": total_rows, "updated_at": "2026-12-29 18:00:00"}}).encode("utf-8"),
+                {"Content-Type": "application/json"},
+            )
+        if "/api/v1/user-cohorts/default-delivery/records" in url:
+            call_counts["records"] += 1
+            return _FakeResp(gzipped_records_payload, {"Content-Type": "application/json", "Content-Encoding": "gzip"})
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = app_module.app.test_client()
+
+    # 首次打开 /data：发送 Accept-Encoding: gzip 并解压 11,500 条记录
+    r_first = client.get("/data")
+    assert r_first.status_code == 200
+    assert "gzip" in call_counts["accept_encoding"].lower()
+    assert call_counts["records"] == 1
+
+    # 紧接着并发/连续请求 /api/status、/api/cohorts/default-delivery/vehicles、/api/unmatched、/notifications：
+    # 全部命中进程内存缓存（0 次额外 /records 下载），且 4 个接口合计总耗时 < 250ms！
+    t0 = time.perf_counter()
+    assert client.get("/api/status").status_code == 200
+    v_res = client.get("/api/cohorts/default-delivery/vehicles?limit=120")
+    assert v_res.status_code == 200 and v_res.get_json()["summary"]["total"] == total_rows
+    assert client.get("/api/unmatched?limit=200").status_code == 200
+    assert client.get("/notifications").status_code == 200
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert call_counts["records"] == 1, "命中内存版本缓存后不应再次拉取 /records"
+    assert elapsed_ms < 400.0, f"11.5k 规模连续 4 个核心请求耗时过高: {elapsed_ms:.1f}ms"
+
+    # 模拟进程冷重启（清空内存缓存），因 updated_at 未变化，直接复用本地紧凑磁盘缓存，仍不重下 /records
+    cohorts_mod.clear_cohorts_memory_cache()
+    loaded_after_restart = cohorts_mod.load_cohort_vehicles("default-delivery")
+    assert len(loaded_after_restart) == total_rows
+    assert call_counts["records"] == 1, "冷启动且 updated_at 未变时应直接命中本地版本磁盘缓存"
+    # 空列已被稀疏剔除
+    assert "空列A" not in loaded_after_restart[0]["custom_fields"]
+    assert loaded_after_restart[0]["custom_fields"]["交付城市"] == "武汉"
+

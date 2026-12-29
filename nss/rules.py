@@ -341,6 +341,11 @@ def normalize_text(value: Any) -> str:
 
 
 def _parse_iso_date(value: Any) -> date | None:
+    if isinstance(value, str) and len(value) == 10 and value[4] == "-" and value[7] == "-":
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):

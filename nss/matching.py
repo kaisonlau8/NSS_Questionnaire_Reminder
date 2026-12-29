@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -14,6 +15,9 @@ from nss.bitable import load_stores, load_supervisors
 DEFAULT_DMS_REGION_DB = "/home/ubuntu/m-hero-run/data/reportdb/reportdb.sqlite3"
 NO_REGION = "无区域"
 _HUB_REGION_CACHE: dict[str, Any] = {"sig": None, "regions": None}
+_HUB_URL_REGION_CACHE: dict[str, Any] = {"url": "", "ts": 0.0, "regions": None}
+_GROUPS_CODE_MAP_CACHE: dict[str, Any] = {"sig": None, "map": {}}
+_SQLITE_REGION_CACHE: dict[str, tuple[tuple[int, int], dict[str, str]]] = {}
 
 
 def _load_dms_hub_regions() -> dict[str, str] | None:
@@ -49,6 +53,13 @@ def _load_dms_hub_regions() -> dict[str, str] | None:
 
     hub_url = (os.getenv("MHERO_DMS_URL") or "").strip().rstrip("/")
     if hub_url:
+        now = time.monotonic()
+        if (
+            _HUB_URL_REGION_CACHE["url"] == hub_url
+            and isinstance(_HUB_URL_REGION_CACHE["regions"], dict)
+            and (now - float(_HUB_URL_REGION_CACHE["ts"] or 0.0)) < 60.0
+        ):
+            return dict(_HUB_URL_REGION_CACHE["regions"])
         headers = {"Accept": "application/json"}
         tok = (os.getenv("MHERO_DMS_TOKEN") or "").strip()
         if tok:
@@ -65,7 +76,10 @@ def _load_dms_hub_regions() -> dict[str, str] | None:
                     if _norm_code(k) and normalize_region(v)
                 }
                 if out:
-                    return out
+                    _HUB_URL_REGION_CACHE["url"] = hub_url
+                    _HUB_URL_REGION_CACHE["ts"] = now
+                    _HUB_URL_REGION_CACHE["regions"] = out
+                    return dict(out)
         except Exception:  # noqa: BLE001
             pass
 
@@ -90,13 +104,18 @@ def normalize_region(value: Any) -> str:
 
 
 def _load_groups_code_map() -> dict[str, str]:
-    """当配置 MHERO_GROUPS_EXPORT_PATH 时，读取旧店/销售店编码 → 110 家标准在网店编码映射。"""
+    """当配置 MHERO_GROUPS_EXPORT_PATH 时，读取旧店/销售店编码 → 110 家标准在网店编码映射（带 mtime 内存缓存）。"""
     raw = os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip()
     if not raw:
         return {}
     path = Path(raw).expanduser()
-    if not path.is_file():
+    try:
+        st = path.stat()
+        sig = (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
         return {}
+    if _GROUPS_CODE_MAP_CACHE["sig"] == sig:
+        return _GROUPS_CODE_MAP_CACHE["map"]
     try:
         import json
 
@@ -113,6 +132,8 @@ def _load_groups_code_map() -> dict[str, str]:
             tc = _norm_code(rec.get("target_code"))
             if rc and tc and rc != tc and rc not in out:
                 out[rc] = tc
+    _GROUPS_CODE_MAP_CACHE["sig"] = sig
+    _GROUPS_CODE_MAP_CACHE["map"] = out
     return out
 
 
@@ -162,7 +183,15 @@ def _region_db_path(db_path: str | Path | None = None) -> Path:
 
 
 def _read_region_rows(path: str) -> dict[str, str]:
-    """只读打开 reportdb，读取 stores.code → stores.region；失败返回空表。"""
+    """只读打开 reportdb，读取 stores.code → stores.region（带 mtime 缓存）；失败返回空表。"""
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+        cached = _SQLITE_REGION_CACHE.get(path)
+        if cached and cached[0] == sig:
+            return dict(cached[1])
+    except OSError:
+        sig = None
     regions: dict[str, str] = {}
     try:
         conn = sqlite3.connect("file:" + quote(path) + "?mode=ro", uri=True)
@@ -177,7 +206,9 @@ def _read_region_rows(path: str) -> dict[str, str]:
         value = normalize_region(region)
         if key and value and key not in regions:
             regions[key] = value
-    return regions
+    if sig is not None:
+        _SQLITE_REGION_CACHE[path] = (sig, regions)
+    return dict(regions)
 
 
 def load_dms_regions(db_path: str | Path | None = None) -> dict[str, str]:
@@ -245,7 +276,58 @@ def enrich_vehicles(
     *,
     region_db: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """批量匹配：门店清单与区域表各加载一次。"""
+    """批量 O(N) 匹配：门店字典、旧店编码映射与区域映射均一次性预构建。"""
+    if not vehicles:
+        return []
     stores = stores if stores is not None else load_stores()
     regions = load_dms_regions(region_db)
-    return [enrich_vehicle(vehicle, stores, regions=regions) for vehicle in vehicles]
+    code_map = _load_groups_code_map()
+
+    store_meta_by_code: dict[str, tuple[str, list[dict[str, Any]], list[dict[str, str]], str]] = {}
+    for s in stores:
+        sc = _norm_code(s.get("code"))
+        if not sc or sc in store_meta_by_code:
+            continue
+        mgrs = list(s.get("managers") or [])
+        sups = supervisors_for_store(s)
+        mgr_names = "、".join(p.get("name") or "" for p in mgrs if p.get("name"))
+        store_meta_by_code[sc] = (str(s.get("name") or ""), mgrs, sups, mgr_names)
+
+    empty_list: list[Any] = []
+    out: list[dict[str, Any]] = []
+    for vehicle in vehicles:
+        raw_code = _norm_code(vehicle.get("store_code"))
+        hit = store_meta_by_code.get(raw_code) if raw_code else None
+        if hit is None and raw_code and code_map:
+            mapped = code_map.get(raw_code)
+            if mapped:
+                hit = store_meta_by_code.get(mapped)
+        reg = (normalize_region(regions.get(raw_code)) or NO_REGION) if raw_code else NO_REGION
+        if hit is None:
+            out.append(
+                {
+                    **vehicle,
+                    "matched_store": "",
+                    "region": reg,
+                    "manager_name": "",
+                    "managers": list(empty_list),
+                    "supervisors": list(empty_list),
+                    "match_method": "none",
+                    "unmatched": True,
+                }
+            )
+        else:
+            m_name, mgrs, sups, mgr_names = hit
+            out.append(
+                {
+                    **vehicle,
+                    "matched_store": m_name,
+                    "region": reg,
+                    "manager_name": mgr_names,
+                    "managers": mgrs,
+                    "supervisors": sups,
+                    "match_method": "code",
+                    "unmatched": False,
+                }
+            )
+    return out

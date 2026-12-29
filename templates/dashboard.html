@@ -518,6 +518,20 @@
                   <svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>导入已参与名单
                 </button>
               </div>
+              <div id="upload-progress" class="ant-upload-list ant-upload-list-text ant-mt-2" hidden>
+                <div class="ant-upload-list-item">
+                  <div class="ant-upload-list-item-name">
+                    <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
+                    <span id="upload-name"></span>
+                  </div>
+                  <div id="upload-progress-line" class="ant-progress ant-progress-line ant-progress-status-active">
+                    <div class="ant-progress-outer"><div class="ant-progress-inner">
+                      <div class="ant-progress-bg" id="upload-bar" style="width:0%"></div>
+                    </div></div>
+                    <span class="ant-progress-text" id="upload-pct">0%</span>
+                  </div>
+                </div>
+              </div>
               <div id="survey-import-hint" class="nss-banner ant-mt-2" hidden></div>
               {% else %}
               <span class="ant-tag">当前为只读查看视图</span>
@@ -535,6 +549,10 @@
               </div>
             </div>
             <div class="ant-card-body">
+              <div class="nss-banner is-info ant-mb-2">
+                <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
+                <div class="nss-banner-body">回访车辆底表与用户分群统一由「门店与用户分群」管理；如需导入更新交付底表或维护自定义分群，请<a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-weight:600;color:var(--ant-primary)">前往门店与用户分群管理</a>。</div>
+              </div>
               <div class="cohort-kpis">
                 <div class="cohort-kpi"><div class="v is-blue" id="ck-total">0</div><div class="l">当前分群车辆数</div></div>
                 <div class="cohort-kpi"><div class="v" id="ck-matched">0</div><div class="l">已匹配在网门店</div></div>
@@ -581,69 +599,7 @@
             </div>
           </div>
 
-          {% if can_edit %}
-          <!-- 3. 更新默认交付车辆回访底表（自动同步至门店与用户分群中台） -->
-          <div class="ant-card">
-            <div class="ant-card-body">
-              <div class="ds-collapse" data-ds-title="更新默认回访车辆底表（双文件导入）">
-                <div class="nss-banner is-info ant-mb-2">
-                  <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                  <div class="nss-banner-body">上传 <strong>① 客户车辆关系</strong> 与 <strong>② 车辆交付明细</strong> 更新默认回访底表；如需新建或管理自定义用户分群，请<a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-weight:600;color:var(--ant-primary)">前往门店与用户分群管理</a>。</div>
-                </div>
-                <div class="dual-slots" id="dual-slots">
-                  <div class="dual-slot" id="slot-relation" role="button" tabindex="0" aria-label="选择①客户车辆关系文件">
-                    <input type="file" id="file-relation" accept=".xlsx" hidden>
-                    <div class="dual-slot-empty" id="empty-relation">
-                      <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
-                      <div class="t">① 客户车辆关系</div>
-                      <div class="s">点击选择或拖入 .xlsx</div>
-                    </div>
-                    <div class="dual-slot-file" id="picked-relation" hidden>
-                      <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-                      <span class="name"></span>
-                      <button class="dual-slot-rm" type="button" data-slot="relation" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
-                    </div>
-                  </div>
-                  <div class="dual-slot" id="slot-delivery" role="button" tabindex="0" aria-label="选择②车辆交付明细文件">
-                    <input type="file" id="file-delivery" accept=".xlsx" hidden>
-                    <div class="dual-slot-empty" id="empty-delivery">
-                      <svg class="ai dual-slot-icon" aria-hidden="true"><use href="#i-upload"/></svg>
-                      <div class="t">② 车辆交付明细</div>
-                      <div class="s">点击选择或拖入 .xlsx</div>
-                    </div>
-                    <div class="dual-slot-file" id="picked-delivery" hidden>
-                      <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-                      <span class="name"></span>
-                      <button class="dual-slot-rm" type="button" data-slot="delivery" aria-label="移除文件"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
-                    </div>
-                  </div>
-                </div>
-                <div class="ant-flex ant-mt-2" style="gap:8px;flex-wrap:wrap">
-                  <button class="ant-btn ant-btn-primary" id="btn-upload" type="button" onclick="uploadDual()" disabled><svg class="ai" aria-hidden="true"><use href="#i-upload"/></svg>上传并更新底表</button>
-                  <button class="ant-btn" id="btn-dual-clear" type="button" onclick="clearDual()"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg>清空</button>
-                </div>
-                <div id="upload-progress" class="ant-upload-list ant-upload-list-text" hidden>
-                  <div class="ant-upload-list-item">
-                    <div class="ant-upload-list-item-name">
-                      <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg>
-                      <span id="upload-name"></span>
-                    </div>
-                    <div id="upload-progress-line" class="ant-progress ant-progress-line ant-progress-status-active">
-                      <div class="ant-progress-outer"><div class="ant-progress-inner">
-                        <div class="ant-progress-bg" id="upload-bar" style="width:0%"></div>
-                      </div></div>
-                      <span class="ant-progress-text" id="upload-pct">0%</span>
-                    </div>
-                  </div>
-                </div>
-                <div id="dual-summary" class="ant-mt-2" hidden></div>
-                <div id="upload-hint" class="nss-banner ant-mt-2" hidden></div>
-              </div>
-            </div>
-          </div>
-          {% endif %}
-
-          <!-- 4. 未匹配门店车辆 -->
+          <!-- 3. 未匹配门店车辆 -->
           <div class="ant-card">
             <div class="ant-card-head"><h2 class="ant-card-head-title">未匹配门店车辆</h2><div class="ant-card-extra"><span class="ant-card-head-sub" id="unmatched-count">0 台</span></div></div>
             <div class="ant-card-body">
@@ -741,10 +697,21 @@
 
   <div id="ant-message" class="ant-message" aria-live="polite" aria-relevant="additions"></div>
   <div id="ant-notification" class="ant-notification" aria-live="polite" aria-relevant="additions"></div>
+  <script id="nss-initial-status" type="application/json">{{ (status_json or '{}')|safe }}</script>
   <script>{{ ds_cards()|safe }}</script>
   <script>
     const INITIAL_TAB = {{ (initial_tab or 'overview')|tojson }};
     const DEFAULT_COHORT_ID = "default-delivery";
+    let INITIAL_STATUS = null;
+    try {
+      const bootStatusEl = document.getElementById("nss-initial-status");
+      if (bootStatusEl && bootStatusEl.textContent) {
+        const parsedStatus = JSON.parse(bootStatusEl.textContent);
+        if (parsedStatus && parsedStatus.now) INITIAL_STATUS = parsedStatus;
+      }
+    } catch (_) {
+      INITIAL_STATUS = null;
+    }
     let currentTab = INITIAL_TAB === "data" ? "data" : "overview";
     let latestStatus = null;
     let allDueItems = [];
@@ -1008,6 +975,8 @@
       }
       if (tab === "data" && !(opts && opts.skipLoad)) {
         loadDataSection();
+      } else if (tab === "overview" && !(opts && opts.skipLoad)) {
+        refreshAll({ initialStatus: latestStatus });
       }
       return false;
     }
@@ -1467,36 +1436,6 @@
       }
     }
 
-    async function uploadSurveyParticipation() {
-      const inp = document.getElementById("file-survey-list");
-      const btn = document.getElementById("btn-import-survey");
-      const hint = document.getElementById("survey-import-hint");
-      if (!inp || !inp.files || !inp.files[0]) {
-        showMessage("warning", "请先选择要导入的问卷已参与名单文件");
-        return;
-      }
-      const mode = document.getElementById("survey-import-mode")?.value || "merge";
-      await withLoading(btn, async () => {
-        try {
-          const fd = new FormData();
-          fd.append("file", inp.files[0]);
-          fd.append("mode", mode);
-          const res = await api("/api/survey-participation/import", { method: "POST", body: fd });
-          const msg = `本次识别已参与车辆 ${res.imported_vin_count} 台（新增 ${res.new_vin_count} 台），当前累计已参与名单共 ${res.total_participating_count} 台。`;
-          setBanner(hint, "success", msg, { extraClass: "ant-mt-2" });
-          showNotification("success", "问卷已参与名单导入完成", msg);
-          if (res.survey_participation) renderSurveyParticipationSummary(res.survey_participation);
-          inp.value = "";
-          onSurveyFilePicked();
-          await Promise.all([loadCohortVehiclesPreview(), refreshAll()]);
-        } catch (err) {
-          setBanner(hint, "error", err.message, { extraClass: "ant-mt-2" });
-          showMessage("error", err.message);
-        }
-      });
-    }
-
-    /* ==================== 默认回访底表双文件上传 ==================== */
     function renderUpload(name, percent, status) {
       const host = document.getElementById("upload-progress");
       if (!host) return;
@@ -1507,150 +1446,51 @@
       document.getElementById("upload-pct").textContent = status === "active" && pct >= 100 ? "导入中" : pct + "%";
       document.getElementById("upload-progress-line").className = "ant-progress ant-progress-line ant-progress-status-" + status;
     }
-    const dual = { relation: null, delivery: null };
-    function slotForName(name) {
-      if (/客户车辆关系|关系/.test(name)) return "relation";
-      if (/预订订单|交付|明细/.test(name)) return "delivery";
-      return "";
-    }
-    function setSlot(slot, file) {
-      if (!slot || !file) return;
-      dual[slot] = file;
-      const picked = document.getElementById("picked-" + slot);
-      const empty = document.getElementById("empty-" + slot);
-      if (picked) { picked.querySelector(".name").textContent = file.name; picked.hidden = false; }
-      if (empty) empty.hidden = true;
-      updateDualUI();
-    }
-    function clearSlot(slot) {
-      dual[slot] = null;
-      const picked = document.getElementById("picked-" + slot);
-      const empty = document.getElementById("empty-" + slot);
-      if (picked) picked.hidden = true;
-      if (empty) empty.hidden = false;
-      const input = document.getElementById("file-" + slot);
-      if (input) input.value = "";
-      updateDualUI();
-    }
-    function clearDual() {
-      clearSlot("relation");
-      clearSlot("delivery");
-      const sum = document.getElementById("dual-summary");
-      const prog = document.getElementById("upload-progress");
-      if (sum) sum.hidden = true;
-      if (prog) prog.hidden = true;
-      clearBanner(document.getElementById("upload-hint"));
-    }
-    function updateDualUI() {
-      const btn = document.getElementById("btn-upload");
-      if (btn) btn.disabled = !(dual.relation && dual.delivery);
-    }
-    function wireDualSlot(slot) {
-      const zone = document.getElementById("slot-" + slot);
-      const input = document.getElementById("file-" + slot);
-      if (!zone || !input) return;
-      zone.addEventListener("click", function (e) {
-        if (e.target.closest(".dual-slot-rm") || e.target === input) return;
-        input.click();
-      });
-      input.addEventListener("change", function () {
-        if (input.files && input.files[0]) setSlot(slot, input.files[0]);
-      });
-      const rmBtn = zone.querySelector(".dual-slot-rm");
-      if (rmBtn) rmBtn.addEventListener("click", function (e) { e.stopPropagation(); clearSlot(slot); });
-      for (const evt of ["dragenter", "dragover"]) {
-        zone.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); zone.classList.add("dragover"); });
-      }
-      for (const evt of ["dragleave", "drop"]) {
-        zone.addEventListener(evt, function (e) { e.preventDefault(); e.stopPropagation(); zone.classList.remove("dragover"); });
-      }
-      zone.addEventListener("drop", function (e) {
-        e.preventDefault();
-        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(f => /\.xlsx$/i.test(f.name));
-        for (const f of files) {
-          const target = slotForName(f.name) || (!dual.relation ? "relation" : "delivery");
-          setSlot(target, f);
-        }
-      });
-    }
-    wireDualSlot("relation");
-    wireDualSlot("delivery");
 
-    function renderDualSummary(st) {
-      const host = document.getElementById("dual-summary");
-      if (!host) return;
-      host.hidden = false;
-      host.textContent = "";
-      const unk = st.unknown_store_codes || {};
-      const rows = [
-        ["匹配导入", (st.matched ?? 0) + " 条", "", (st.matched ?? 0) > 0 ? "success" : "warning"],
-        ["仅关系表", String(st.only_in_relation ?? 0), "", "default"],
-        ["仅交付表", String(st.only_in_delivery ?? 0), "", "default"],
-        ["待核对店代码", String(unk.count || 0), (unk.examples || []).join("、"), unk.count ? "warning" : "default"],
-      ];
-      for (const [label, badgeText, detailText, tone] of rows) {
-        const line = document.createElement("div");
-        line.className = "dual-sum-row";
-        const name = document.createElement("span");
-        name.className = "dual-sum-label";
-        name.textContent = label + "：";
-        const val = document.createElement("div");
-        val.className = "dual-sum-val";
-        const tag = document.createElement("span");
-        tag.className = tone === "default" ? "ant-tag" : "ant-tag ant-tag-" + tone;
-        tag.textContent = badgeText;
-        val.appendChild(tag);
-        if (detailText) {
-          const detail = document.createElement("span");
-          detail.className = "dual-sum-detail";
-          detail.textContent = detailText;
-          val.appendChild(detail);
-        }
-        line.append(name, val);
-        host.appendChild(line);
-      }
-    }
-
-    async function uploadDual() {
-      const hint = document.getElementById("upload-hint");
-      if (!dual.relation || !dual.delivery) {
-        showMessage("warning", "请先选择两份 Excel 文件");
+    async function uploadSurveyParticipation() {
+      const inp = document.getElementById("file-survey-list");
+      const btn = document.getElementById("btn-import-survey");
+      const hint = document.getElementById("survey-import-hint");
+      if (!inp || !inp.files || !inp.files[0]) {
+        showMessage("warning", "请先选择要导入的问卷已参与名单文件");
         return;
       }
-      await withLoading(document.getElementById("btn-upload"), function () {
+      const file = inp.files[0];
+      const mode = document.getElementById("survey-import-mode")?.value || "merge";
+      await withLoading(btn, function () {
         return new Promise(function (resolve) {
-          const label = dual.relation.name + " + " + dual.delivery.name;
-          renderUpload(label, 0, "active");
+          renderUpload(file.name, 0, "active");
           const fd = new FormData();
-          fd.append("relation", dual.relation);
-          fd.append("delivery", dual.delivery);
+          fd.append("file", file);
+          fd.append("mode", mode);
           const xhr = new XMLHttpRequest();
-          xhr.open("POST", "/api/upload-dual");
+          xhr.open("POST", "/api/survey-participation/import");
           xhr.upload.onprogress = function (e) {
-            if (e.lengthComputable) renderUpload(label, (e.loaded / e.total) * 100, "active");
+            if (e.lengthComputable) renderUpload(file.name, (e.loaded / e.total) * 100, "active");
           };
-          function finish(err, data) {
+          function finish(err, res) {
             if (err) {
-              renderUpload(label, 100, "exception");
+              renderUpload(file.name, 100, "exception");
               setBanner(hint, "error", err, { extraClass: "ant-mt-2" });
               showMessage("error", err);
               resolve();
               return;
             }
-            const st = data.stats || {};
-            renderUpload(label, 100, "success");
-            const text = `匹配更新 ${st.matched ?? 0} 台回访车辆，并已同步至用户分群中台`;
-            setBanner(hint, "success", text, { extraClass: "ant-mt-2" });
-            showNotification("success", "底表更新完成", text);
-            renderDualSummary(st);
-            Promise.all([refreshAll(), loadCohortVehiclesPreview()]).catch(() => {}).then(resolve);
+            renderUpload(file.name, 100, "success");
+            const msg = `本次识别已参与车辆 ${res.imported_vin_count} 台（新增 ${res.new_vin_count} 台），当前累计已参与名单共 ${res.total_participating_count} 台。`;
+            setBanner(hint, "success", msg, { extraClass: "ant-mt-2" });
+            showNotification("success", "问卷已参与名单导入完成", msg);
+            if (res.survey_participation) renderSurveyParticipationSummary(res.survey_participation);
+            inp.value = "";
+            onSurveyFilePicked();
+            Promise.allSettled([loadCohortVehiclesPreview(), refreshAll()]).then(function () { resolve(); });
           }
           xhr.onerror = function () { finish("上传失败"); };
           xhr.onload = function () {
             let data = {};
             try { data = JSON.parse(xhr.responseText || "{}"); } catch (_) { data = {}; }
             if (xhr.status < 200 || xhr.status >= 300 || data.ok === false) {
-              finish(data.error || xhr.statusText || "请求失败");
+              finish(data.error || xhr.statusText || "导入失败");
               return;
             }
             finish(null, data);
@@ -1665,7 +1505,7 @@
       const dueSpin = !!(opts && opts.dueSpin);
       if (dueSpin) setSpin(document.getElementById("due-spin"), true);
       try {
-        const status = await api("/api/status");
+        const status = (opts && opts.initialStatus) ? opts.initialStatus : await api("/api/status");
         fillStatus(status);
         const date = document.getElementById("due-date").value || status.now.slice(0, 10);
         document.getElementById("due-date").value = date;
@@ -1678,14 +1518,15 @@
           ? api("/api/unmatched?limit=200&cohort_id=" + encodeURIComponent(activeCohortId))
           : api("/api/unmatched?limit=200");
         const tasks = [
-          api("/api/due?" + qs.toString()).then(fillDue),
           unmatchedReq.then(fillUnmatched),
           api("/api/logs").then(logs => fillLogs(logs.items || [])),
         ];
         if (currentTab === "data") {
           tasks.push(loadCohortVehiclesPreview());
+        } else {
+          tasks.push(api("/api/due?" + qs.toString()).then(fillDue));
         }
-        await Promise.all(tasks);
+        await Promise.allSettled(tasks);
       } finally {
         if (dueSpin) setSpin(document.getElementById("due-spin"), false);
       }
@@ -1815,7 +1656,8 @@
       const failsafe = window.setTimeout(hidePageSpin, 12000);
       try {
         navTab(INITIAL_TAB, null, { skipLoad: true });
-        await refreshAll();
+        if (INITIAL_STATUS) fillStatus(INITIAL_STATUS);
+        await refreshAll({ initialStatus: INITIAL_STATUS });
       } catch (err) {
         const line = document.getElementById("status-line");
         if (line) line.textContent = (err && err.message) || "加载异常";
