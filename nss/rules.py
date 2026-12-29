@@ -20,8 +20,11 @@ from typing import Any
 
 DEFAULT_DATASET_ID = "default-delivery"
 DEFAULT_RULE_ID = "default-nss-90d"
+HERO_DEFAULT_REMINDER_ID = "nss_90d_reminder"
+WEEKLY_NOTIFY_RULE_ID = "nss_weekly_report"
 DEFAULT_RULE_NAME = "全新M817 · 90天NSS调研前日提醒"
 DEFAULT_RULE_DESC = "交付 89 天后，当天 09:00 提醒门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）"
+DEFAULT_TITLE_TEMPLATE = "NSS 满意度问卷回访提醒 · {门店名称}"
 DEFAULT_MESSAGE_TEMPLATE = (
     "VIN：{vin}\n"
     "交付日期：{delivery_date}\n"
@@ -32,6 +35,19 @@ DEFAULT_MESSAGE_TEMPLATE = (
     "门店服务经理：{manager_name}\n"
     "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
 )
+DEFAULT_TODO_SUMMARY_TEMPLATE = "[{rule_name}] {store} {vin_tail}"
+DEFAULT_WEEKLY_TITLE_TEMPLATE = "NSS 周报｜{周期起止}"
+DEFAULT_WEEKLY_BODY_TEMPLATE = (
+    "NSS 周报｜{周期起止}（北京时间）\n"
+    "提醒 {提醒台数} 台（按车架号去重），已填写 {已填台数} 台（填写率 {填写率}）\n"
+    "大区前列：{大区前列}\n"
+    "大区待提升：{大区待提升}\n"
+    "明细下载：{下载链接}"
+)
+DEFAULT_WEEKLY_TODO_TEMPLATE = "审阅 NSS 问卷填写率周报（{周期起止}）"
+
+DELIVERY_MODES = ("notify", "todo", "both")
+MSG_FORMATS = ("text", "card")
 
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 RULE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
@@ -220,7 +236,8 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
 FIELDS_BY_KEY: dict[str, dict[str, Any]] = {f["key"]: f for f in FIELD_DEFS}
 
 TEMPLATE_VARS: tuple[dict[str, str], ...] = (
-    {"key": "vin", "label": "VIN", "example": "LSVAA1234BC56789"},
+    {"key": "vin", "label": "车架号（VIN）", "example": "LSVAA1234BC56789"},
+    {"key": "vin_tail", "label": "车架号后6位", "example": "C56789"},
     {"key": "delivery_date", "label": "交付日期", "example": "2026-09-12"},
     {"key": "due_date", "label": "提醒日期", "example": "2026-12-10"},
     {"key": "plate", "label": "车牌号", "example": "鄂A88888"},
@@ -234,12 +251,55 @@ TEMPLATE_VARS: tuple[dict[str, str], ...] = (
     {"key": "matched_store", "label": "考核门店名称", "example": "武汉交付中心"},
     {"key": "region", "label": "所属大区", "example": "华中区"},
     {"key": "manager_name", "label": "门店服务经理", "example": "张三"},
-    {"key": "survey_participation_label", "label": "参与调研状态", "example": "参加"},
+    {"key": "survey_participation_label", "label": "参与调研状态", "example": "未参加"},
     {"key": "aftersales_nps_score", "label": "售后 NPS 打分", "example": "9"},
     {"key": "rule_name", "label": "规则名称", "example": DEFAULT_RULE_NAME},
     {"key": "offset_days", "label": "偏移天数", "example": "89"},
 )
-VALID_TEMPLATE_VARS = frozenset(item["key"] for item in TEMPLATE_VARS)
+TEMPLATE_VAR_ALIASES: dict[str, str] = {
+    "车架号": "vin",
+    "VIN": "vin",
+    "车架号后6位": "vin_tail",
+    "交付日期": "delivery_date",
+    "提醒日期": "due_date",
+    "车牌号": "plate",
+    "车系": "series_name",
+    "series": "series_name",
+    "售后车系": "aftersales_series",
+    "车型": "model",
+    "数据类型": "data_type",
+    "门店名称": "store",
+    "所属门店": "store",
+    "store_name": "store",
+    "交付门店": "delivery_store",
+    "门店编码": "store_code",
+    "所属门店编码": "store_code",
+    "考核门店名称": "matched_store",
+    "区域": "region",
+    "所属大区": "region",
+    "售后负责人": "manager_name",
+    "门店服务经理": "manager_name",
+    "服务经理": "manager_name",
+    "参与调研状态": "survey_participation_label",
+    "售后NPS打分": "aftersales_nps_score",
+    "规则名称": "rule_name",
+    "偏移天数": "offset_days",
+}
+WEEKLY_TEMPLATE_VARS: tuple[dict[str, str], ...] = (
+    {"key": "周期起止", "label": "周期起止", "example": "2026-12-21 ~ 2026-12-27"},
+    {"key": "提醒台数", "label": "提醒台数", "example": "68"},
+    {"key": "已填台数", "label": "已填台数", "example": "54"},
+    {"key": "填写率", "label": "填写率", "example": "79.4%"},
+    {"key": "大区前列", "label": "大区前列", "example": "华中区 20/22（90.9%）"},
+    {"key": "大区待提升", "label": "大区待提升", "example": "北区 8/14（57.1%）"},
+    {"key": "未提醒已填台数", "label": "未提醒已填台数", "example": "3"},
+    {"key": "下载链接", "label": "下载链接", "example": "https://sso-after-sales.m-hero.com/nss/weekly-reports/2026-12-21_weekly.xlsx"},
+)
+VALID_WEEKLY_TEMPLATE_VARS = frozenset(
+    {item["key"] for item in WEEKLY_TEMPLATE_VARS}
+    | {"week_range", "reminder_count", "filled_count", "fill_rate", "top_regions", "bottom_regions", "unreminded_vin_count", "download_url", "操作人"}
+)
+VALID_TEMPLATE_VARS = frozenset({item["key"] for item in TEMPLATE_VARS} | set(TEMPLATE_VAR_ALIASES.keys()) | {"操作人"})
 
 
 def is_delivery_field(field: str) -> bool:
@@ -347,11 +407,15 @@ def build_default_rule(
     return {
         "id": DEFAULT_RULE_ID,
         "dataset_id": DEFAULT_DATASET_ID,
+        "cohort_id": DEFAULT_DATASET_ID,
+        "trigger_type": "delivery_offset_due",
         "name": DEFAULT_RULE_NAME,
         "description": DEFAULT_RULE_DESC,
         "enabled": True,
         "priority": 100,
         "is_legacy_default": True,
+        "is_builtin": True,
+        "exclude_participated": False,
         "trigger": {
             "date_field": "delivery_date",
             "offset_days": max(0, int(offset_days)),
@@ -360,11 +424,21 @@ def build_default_rule(
         "match_mode": "all",
         "conditions": conditions,
         "condition_groups": [],
+        "delivery_mode": "both",
+        "msg_format": "text",
         "recipients": {
             "roles": ["manager", "supervisor"],
             "require_matched_store": True,
         },
+        "recipient_roles": ["store", "supervisor"],
+        "custom_recipients": [],
+        "title_template": DEFAULT_TITLE_TEMPLATE,
         "message_template": DEFAULT_MESSAGE_TEMPLATE,
+        "body_template": DEFAULT_MESSAGE_TEMPLATE,
+        "todo_summary_template": DEFAULT_TODO_SUMMARY_TEMPLATE,
+        "todo_due_time": "18:00",
+        "updated_at": "",
+        "updated_by": "系统默认",
     }
 
 
@@ -516,21 +590,88 @@ def generate_rule_id(name: str = "") -> str:
     return f"{slug}-{suffix}" if slug else f"rule-{suffix}"
 
 
-def _is_valid_template_var(var_name: str) -> bool:
-    if var_name in VALID_TEMPLATE_VARS:
+def _is_valid_template_var(var_name: str, *, allow_weekly: bool = False) -> bool:
+    clean = str(var_name or "").strip()
+    if not clean:
+        return False
+    if allow_weekly and clean in VALID_WEEKLY_TEMPLATE_VARS:
         return True
-    if is_dynamic_field(var_name):
-        col = delivery_field_name(var_name)
+    if clean in VALID_TEMPLATE_VARS:
+        return True
+    if is_dynamic_field(clean):
+        col = delivery_field_name(clean)
         return bool(col) and len(col) <= 100
     return False
 
 
-def validate_template(template: str) -> None:
+def validate_template(template: str, *, label: str = "消息模板", allow_weekly: bool = False) -> None:
     if not template or not template.strip():
-        raise ValueError("消息模板不能为空")
-    unknown = sorted({m.group(1) for m in PLACEHOLDER_RE.finditer(template) if not _is_valid_template_var(m.group(1))})
+        raise ValueError(f"{label}不能为空")
+    if "{}" in template:
+        raise ValueError(f"{label}包含空变量占位符 {{}}")
+    stripped = PLACEHOLDER_RE.sub("", template)
+    if "{" in stripped or "}" in stripped:
+        raise ValueError(f"{label}存在未闭合的花括号，请检查 {{变量}} 格式")
+    unknown = sorted(
+        {
+            m.group(1).strip()
+            for m in PLACEHOLDER_RE.finditer(template)
+            if not _is_valid_template_var(m.group(1), allow_weekly=allow_weekly)
+        }
+    )
     if unknown:
-        raise ValueError("消息模板包含不支持的变量: " + "、".join("{" + k + "}" for k in unknown))
+        raise ValueError(f"{label}包含不支持的变量: " + "、".join("{" + k + "}" for k in unknown))
+
+
+def normalize_mobile_phone(raw_phone: Any) -> str:
+    digits = "".join(ch for ch in str(raw_phone or "") if ch.isdigit())
+    if digits.startswith("86") and len(digits) == 13:
+        digits = digits[2:]
+    return digits
+
+
+def normalize_custom_recipients(raw: Any) -> list[dict[str, str]]:
+    if raw is None or raw == "" or raw == []:
+        return []
+    entries: list[tuple[str, str]] = []
+    if isinstance(raw, str):
+        for token in re.split(r"[,，;\n]+", raw):
+            part = token.strip()
+            if not part:
+                continue
+            if ":" in part or "：" in part:
+                nm, ph = re.split(r"[:：]", part, maxsplit=1)
+                entries.append((nm.strip(), ph.strip()))
+            else:
+                entries.append(("", part))
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict):
+                nm = str(item.get("name") or "").strip()
+                ph = str(item.get("phone") or "").strip()
+                if nm or ph:
+                    entries.append((nm, ph))
+            elif isinstance(item, str) and item.strip():
+                part = item.strip()
+                if ":" in part or "：" in part:
+                    nm, ph = re.split(r"[:：]", part, maxsplit=1)
+                    entries.append((nm.strip(), ph.strip()))
+                else:
+                    entries.append(("", part))
+    else:
+        raise ValueError("额外指定接收人格式不正确")
+
+    out: list[dict[str, str]] = []
+    seen_phones: set[str] = set()
+    for nm, raw_ph in entries:
+        phone = normalize_mobile_phone(raw_ph)
+        if len(phone) != 11 or not phone.startswith("1"):
+            raise ValueError(f"额外指定接收人手机号格式不正确（需 11 位手机号）：{raw_ph or nm}")
+        if phone in seen_phones:
+            continue
+        seen_phones.add(phone)
+        out.append({"name": nm or f"尾号{phone[-4:]}", "phone": phone})
+    return out
 
 
 def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, Any]:
@@ -553,18 +694,27 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if not RULE_ID_RE.fullmatch(rule_id):
         raise ValueError("规则编号仅支持字母、数字、短横线和下划线（最多 64 位）")
 
-    dataset_id = str(raw.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    raw_cohort = raw.get("cohort_id") if raw.get("cohort_id") is not None else raw.get("dataset_id")
+    dataset_id = str(raw_cohort or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if not DATASET_ID_RE.fullmatch(dataset_id):
-        raise ValueError("数据集编号仅支持字母、数字、短横线和下划线（最多 64 位）")
+        raise ValueError("目标用户分群编号仅支持字母、数字、短横线和下划线（最多 64 位）")
 
     description = normalize_text(raw.get("description"))[:240]
     enabled = bool(raw.get("enabled", True))
+    exclude_participated = bool(raw.get("exclude_participated", False))
     raw_priority = raw.get("priority", 100)
     if isinstance(raw_priority, bool) or not isinstance(raw_priority, (int, str)) or not re.fullmatch(r"-?\d+", str(raw_priority).strip()):
         raise ValueError("优先级必须是整数")
     priority = max(0, min(9999, int(str(raw_priority).strip())))
 
     raw_trigger = raw.get("trigger")
+    trigger_params = raw.get("trigger_params") if isinstance(raw.get("trigger_params"), dict) else {}
+    if raw_trigger is None and trigger_params:
+        raw_trigger = {
+            "date_field": trigger_params.get("date_field") or "delivery_date",
+            "offset_days": trigger_params.get("offset_days", 89),
+            "time": trigger_params.get("time") or "09:00",
+        }
     if not isinstance(raw_trigger, dict):
         raise ValueError("触发配置格式不正确")
     date_field = str(raw_trigger.get("date_field") or "delivery_date").strip()
@@ -603,7 +753,6 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
                 "match_mode": g_mode,
                 "conditions": [normalize_condition(c) for c in g_conds],
             })
-        # 若只有 1 组且和顶层一致，可保留 groups 或兼容，保持明确结构
     else:
         raw_conditions = raw.get("conditions")
         if raw_conditions is None:
@@ -612,39 +761,119 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
             raise ValueError("字段条件格式不正确")
         conditions = [normalize_condition(c) for c in raw_conditions]
 
+    delivery_mode = str(raw.get("delivery_mode") or "both").strip().lower()
+    if delivery_mode not in DELIVERY_MODES:
+        raise ValueError(f"不支持的发送方式: {delivery_mode}")
+    msg_format = str(raw.get("msg_format") or "text").strip().lower()
+    if msg_format not in MSG_FORMATS:
+        raise ValueError(f"不支持的消息样式: {msg_format}")
+
+    custom_recipients = normalize_custom_recipients(raw.get("custom_recipients"))
+
     raw_recipients = raw.get("recipients")
-    if raw_recipients is None:
+    raw_hc_roles = raw.get("recipient_roles")
+    if raw_recipients is None and raw_hc_roles is not None:
+        if not isinstance(raw_hc_roles, list):
+            raise ValueError("收件人角色格式不正确")
+        mapped_roles = []
+        for r in raw_hc_roles:
+            rk = str(r or "").strip()
+            if rk == "store":
+                rk = "manager"
+            if rk in VALID_RECIPIENT_ROLES and rk not in mapped_roles:
+                mapped_roles.append(rk)
+        raw_recipients = {
+            "roles": mapped_roles,
+            "require_matched_store": bool(raw.get("require_matched_store", True)),
+        }
+    elif raw_recipients is None:
         raw_recipients = {"roles": ["manager", "supervisor"], "require_matched_store": True}
+
     if not isinstance(raw_recipients, dict):
         raise ValueError("收件人配置格式不正确")
     raw_roles = raw_recipients.get("roles")
-    if not isinstance(raw_roles, list) or not raw_roles:
+    if not isinstance(raw_roles, list):
         raise ValueError("请至少选择 1 个收件人角色")
     roles: list[str] = []
     for role in raw_roles:
         r = str(role or "").strip()
+        if r == "store":
+            r = "manager"
         if r not in VALID_RECIPIENT_ROLES:
             raise ValueError(f"不支持的收件人角色: {r}")
         if r not in roles:
             roles.append(r)
+    if not roles and not custom_recipients:
+        raise ValueError("请至少选择 1 个收件人角色")
     require_matched_store = bool(raw_recipients.get("require_matched_store", True))
+    hc_roles = [("store" if r == "manager" else r) for r in roles]
 
-    template = raw.get("message_template")
-    if template is None:
+    if "message_template" in raw and raw.get("message_template") is not None:
+        template = raw.get("message_template")
+    elif "body_template" in raw and raw.get("body_template") is not None:
+        template = raw.get("body_template")
+    else:
         template = DEFAULT_MESSAGE_TEMPLATE
     if not isinstance(template, str):
         raise ValueError("消息模板必须为文本")
-    validate_template(template)
+    if delivery_mode in ("notify", "both") or template.strip():
+        validate_template(template, label="消息模板")
+    else:
+        template = DEFAULT_MESSAGE_TEMPLATE
+
+    raw_title = raw.get("title_template")
+    if raw_title is None:
+        title_template = DEFAULT_TITLE_TEMPLATE
+    else:
+        if not isinstance(raw_title, str):
+            raise ValueError("通知标题模板必须为文本")
+        title_template = raw_title.strip()
+        if delivery_mode in ("notify", "both") and msg_format == "card":
+            validate_template(title_template, label="通知标题模板")
+        elif title_template:
+            validate_template(title_template, label="通知标题模板")
+        else:
+            title_template = DEFAULT_TITLE_TEMPLATE
+
+    raw_todo_tpl = raw.get("todo_summary_template")
+    if raw_todo_tpl is None:
+        todo_summary_template = DEFAULT_TODO_SUMMARY_TEMPLATE
+    else:
+        if not isinstance(raw_todo_tpl, str):
+            raise ValueError("飞书待办模板必须为文本")
+        todo_summary_template = raw_todo_tpl.strip()
+        if delivery_mode in ("todo", "both"):
+            validate_template(todo_summary_template, label="飞书待办模板")
+        elif todo_summary_template:
+            validate_template(todo_summary_template, label="飞书待办模板")
+        else:
+            todo_summary_template = DEFAULT_TODO_SUMMARY_TEMPLATE
+
+    todo_due_time = str(raw.get("todo_due_time") or "18:00").strip()
+    if not TIME_RE.fullmatch(todo_due_time):
+        raise ValueError("待办截止时刻格式应为 HH:MM（如 18:00）")
+
+    is_legacy = bool(raw.get("is_legacy_default", rule_id in (DEFAULT_RULE_ID, HERO_DEFAULT_REMINDER_ID)))
+    is_builtin = bool(raw.get("is_builtin", is_legacy))
 
     return {
         "id": rule_id,
         "dataset_id": dataset_id,
+        "cohort_id": dataset_id,
+        "trigger_type": "delivery_offset_due",
         "name": name,
         "description": description,
         "enabled": enabled,
         "priority": priority,
-        "is_legacy_default": bool(raw.get("is_legacy_default", rule_id == DEFAULT_RULE_ID)),
+        "is_legacy_default": is_legacy,
+        "is_builtin": is_builtin,
+        "exclude_participated": exclude_participated,
         "trigger": {
+            "date_field": date_field,
+            "offset_days": offset_days,
+            "time": trigger_time,
+        },
+        "trigger_params": {
             "date_field": date_field,
             "offset_days": offset_days,
             "time": trigger_time,
@@ -652,11 +881,21 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         "match_mode": match_mode,
         "conditions": conditions,
         "condition_groups": condition_groups,
+        "delivery_mode": delivery_mode,
+        "msg_format": msg_format,
         "recipients": {
             "roles": roles,
             "require_matched_store": require_matched_store,
         },
+        "recipient_roles": hc_roles,
+        "custom_recipients": custom_recipients,
+        "title_template": title_template,
         "message_template": template,
+        "body_template": template,
+        "todo_summary_template": todo_summary_template,
+        "todo_due_time": todo_due_time,
+        "updated_at": str(raw.get("updated_at") or ""),
+        "updated_by": str(raw.get("updated_by") or ""),
     }
 
 
@@ -1009,6 +1248,26 @@ def evaluate_condition(vehicle: dict[str, Any], cond: dict[str, Any]) -> dict[st
 
 def evaluate_rule_conditions(vehicle: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any]:
     """评估单台车是否满足规则的字段条件（不含日期判定）。"""
+    if rule.get("exclude_participated"):
+        p_lbl = str(_vehicle_field_value(vehicle, "survey_participation_label") or "")
+        if p_lbl == "参加" or vehicle.get("survey_participated") is True:
+            fail_item = {
+                "field": "survey_participation_label",
+                "label": "用户是否参与调研",
+                "op": "neq",
+                "op_label": "不等于",
+                "expected": "参加",
+                "actual": "参加",
+                "passed": False,
+                "reason": "已参与NSS问卷",
+            }
+            return {
+                "matched": False,
+                "reason": "已参与NSS问卷",
+                "failed_conditions": [fail_item],
+                "condition_results": [fail_item],
+            }
+
     groups = rule.get("condition_groups") or []
     top_mode = str(rule.get("match_mode") or "all").lower()
 
@@ -1046,14 +1305,15 @@ def evaluate_rule_conditions(vehicle: dict[str, Any], rule: dict[str, Any]) -> d
     }
 
 
-def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:
-    """用车辆字段安全渲染规则消息模板。"""
-    template = str(rule.get("message_template") or DEFAULT_MESSAGE_TEMPLATE)
+def build_rule_template_context(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> dict[str, str]:
     resolved_due = due_date or rule_due_date(vehicle, rule) or str(vehicle.get("due_date") or "")
     nps_raw = _vehicle_field_value(vehicle, "aftersales_nps_score")
     nps_str = "" if (nps_raw is None or nps_raw == "") else str(nps_raw)
-    context: dict[str, str] = {
-        "vin": str(vehicle.get("vin") or ""),
+    vin_str = str(vehicle.get("vin") or "")
+    vin_tail = vin_str[-6:] if len(vin_str) >= 6 else (vin_str or str(vehicle.get("record_key") or ""))
+    base: dict[str, str] = {
+        "vin": vin_str,
+        "vin_tail": vin_tail,
         "delivery_date": str(vehicle.get("delivery_date") or ""),
         "due_date": resolved_due,
         "plate": str(vehicle.get("plate") or ""),
@@ -1061,7 +1321,7 @@ def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_da
         "aftersales_series": str(vehicle.get("aftersales_series") or ""),
         "model": str(vehicle.get("model") or ""),
         "data_type": str(vehicle.get("data_type") or ""),
-        "store": str(vehicle.get("store") or ""),
+        "store": str(vehicle.get("store") or vehicle.get("store_name") or ""),
         "store_code": str(vehicle.get("store_code") or ""),
         "delivery_store": str(vehicle.get("delivery_store") or ""),
         "matched_store": str(vehicle.get("matched_store") or ""),
@@ -1072,15 +1332,46 @@ def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_da
         "rule_name": str(rule.get("name") or ""),
         "offset_days": str((rule.get("trigger") or {}).get("offset_days", "")),
     }
+    for alias, target in TEMPLATE_VAR_ALIASES.items():
+        if target in base:
+            base[alias] = base[target]
+    return base
+
+
+def render_rule_template_string(
+    template: str,
+    rule: dict[str, Any],
+    vehicle: dict[str, Any],
+    *,
+    due_date: str = "",
+) -> str:
+    context = build_rule_template_context(rule, vehicle, due_date=due_date)
+
     def _replace_var(match: re.Match[str]) -> str:
-        key = match.group(1)
+        key = match.group(1).strip()
         if key in context:
             return context[key]
         if is_dynamic_field(key):
             return str(_vehicle_field_value(vehicle, key) or "")
         return match.group(0)
 
-    return PLACEHOLDER_RE.sub(_replace_var, template)
+    return PLACEHOLDER_RE.sub(_replace_var, str(template or ""))
+
+
+def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:
+    """用车辆字段安全渲染规则消息模板。"""
+    template = str(rule.get("message_template") or rule.get("body_template") or DEFAULT_MESSAGE_TEMPLATE)
+    return render_rule_template_string(template, rule, vehicle, due_date=due_date)
+
+
+def render_rule_title(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:
+    template = str(rule.get("title_template") or DEFAULT_TITLE_TEMPLATE)
+    return render_rule_template_string(template, rule, vehicle, due_date=due_date)
+
+
+def render_rule_todo_summary(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:
+    template = str(rule.get("todo_summary_template") or DEFAULT_TODO_SUMMARY_TEMPLATE)
+    return render_rule_template_string(template, rule, vehicle, due_date=due_date)
 
 
 def _infer_delivery_field_type(col: str, values: list[str]) -> str:
@@ -1263,6 +1554,66 @@ def build_rules_schema(
             "example": example_val,
             "dynamic": True,
         })
+
+    # 若远端用户分群详情（m-hero-groups）已提供动态字段元数据与枚举项，补充尚未在本地样本中出现的列
+    existing_field_keys = {f["key"] for f in fields_out}
+    existing_date_vals = {d["value"] for d in date_fields_out}
+    existing_var_keys = {t["key"] for t in template_vars_out}
+    for remote_f in (dataset or {}).get("fields") or []:
+        if not isinstance(remote_f, dict):
+            continue
+        r_key = str(remote_f.get("key") or "").strip()
+        if not r_key or r_key in existing_field_keys:
+            continue
+        if not is_dynamic_field(r_key):
+            continue
+        r_type = str(remote_f.get("type") or "enum").strip()
+        r_label = str(remote_f.get("label") or delivery_field_name(r_key)).strip()
+        r_ops = (
+            list(DELIVERY_DATE_OPS)
+            if r_type == "date"
+            else (list(DELIVERY_NUMBER_OPS) if r_type == "number" else list(ENUM_OPS))
+        )
+        r_opts = [
+            {
+                "value": str(o.get("value") or ""),
+                "label": str(o.get("label") or o.get("value") or ""),
+                "count": int(o.get("count") or 0),
+            }
+            for o in (remote_f.get("options") or [])
+            if isinstance(o, dict) and str(o.get("value") or "") != ""
+        ]
+        fields_out.append({
+            "key": r_key,
+            "label": r_label,
+            "group": str(remote_f.get("group") or dyn_group),
+            "type": r_type if r_type in ("date", "number", "enum") else "enum",
+            "dynamic": True,
+            "operators": r_ops,
+            "options": r_opts,
+            "distinct_count": int(remote_f.get("distinct_count") or len(r_opts)),
+            "description": f"来自用户分群「{ds_name}」字段「{r_label}」",
+        })
+        existing_field_keys.add(r_key)
+        if r_type == "date" and r_key not in existing_date_vals:
+            date_fields_out.append({"value": r_key, "label": f"{dyn_short} · {r_label}"})
+            existing_date_vals.add(r_key)
+        if r_key not in existing_var_keys:
+            template_vars_out.append({
+                "key": r_key,
+                "label": f"{dyn_short}·{r_label}",
+                "example": r_opts[0]["value"] if r_opts else "",
+                "dynamic": True,
+            })
+            existing_var_keys.add(r_key)
+
+    for remote_df in (dataset or {}).get("date_fields") or []:
+        if isinstance(remote_df, dict):
+            dv = str(remote_df.get("value") or "").strip()
+            dl = str(remote_df.get("label") or dv).strip()
+            if dv and dv not in existing_date_vals:
+                date_fields_out.append({"value": dv, "label": dl})
+                existing_date_vals.add(dv)
 
     if not date_fields_out:
         date_fields_out = [{"value": "delivery_date", "label": "主基准日期"}]

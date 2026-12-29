@@ -11,13 +11,350 @@
   <meta name="theme-color" content="#ffffff">
   <style>{{ ds_css()|safe }}</style>
   <style>
+    [hidden] { display: none !important; }
     .container, .ant-header .in { max-width: 1180px; align-items: center; }
+    .ant-header .in { gap: 16px; }
     .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
     .ant-menu { display: flex; align-items: center; }
-    .ant-menu-item > a { display: inline-flex; align-items: center; line-height: 1.25; }
-    .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-    .ant-btn .ai { display: block; flex: 0 0 auto; }
+    .ant-menu-item > a { display: inline-flex; align-items: center; gap: 5px; line-height: 1.25; }
+    .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; vertical-align: middle; }
+    .ant-btn .ai, .ds-close .ai { display: block; flex: 0 0 auto; }
+    .ds-close { display: inline-flex; align-items: center; justify-content: center; }
     .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; }
+    .ant-tag { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; line-height: 1.35; }
+
+    /* KPI 概览 */
+    .nm-wrap { display: flex; flex-direction: column; gap: 16px; }
+    .nm-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 920px) { .nm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .nm-kpis { grid-template-columns: 1fr; } }
+    .nm-kpi {
+      background: var(--ant-color-bg-container, #fff);
+      border: 1px solid var(--ant-color-split, #ebebeb);
+      border-radius: var(--radius-2xl, 16px);
+      padding: 16px 20px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .nm-kpi-lbl { font-size: 13px; color: var(--color-text-secondary, #737373); }
+    .nm-kpi-val { font-size: 24px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--color-text-primary, #0a0a0a); }
+    .nm-kpi-val.is-blue { color: var(--ant-primary); }
+    .nm-kpi-sub { font-size: 12px; color: var(--color-text-secondary, #737373); }
+
+    /* 统一规则卡片 */
+    .nm-list { display: flex; flex-direction: column; gap: 14px; }
+    .nm-card {
+      background: var(--ant-color-bg-container, #fff);
+      border: 1px solid var(--ant-color-split, #ebebeb);
+      border-left: 3.5px solid var(--ant-primary);
+      border-radius: var(--radius-2xl, 16px);
+      padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+      transition: box-shadow .16s ease, border-color .16s ease;
+    }
+    .nm-card.is-weekly { border-left-color: #0284c7; }
+    .nm-card.is-off {
+      border-left-color: var(--color-border-button-default, #d4d4d4);
+      background: var(--color-background-secondary-default, #fafafa);
+      opacity: .9;
+    }
+    @media (hover: hover) {
+      .nm-card:hover { box-shadow: var(--shadow-sm, 0 2px 8px rgba(0,0,0,.05)); }
+    }
+    .nm-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .nm-card-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .nm-card-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--color-text-primary, #0a0a0a); line-height: 1.35; }
+    .nm-card-desc { margin: 2px 0 0; font-size: 13px; color: var(--color-text-secondary, #737373); line-height: 1.45; }
+    .nm-card-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .nm-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
+    .nm-pill-notify { background: #eff6ff; color: #1d4ed8; }
+    .nm-pill-todo { background: #fff7ed; color: #b45309; }
+    .nm-pill-both { background: #ecfdf5; color: #047857; }
+    .nm-pill-on { background: #dcfce7; color: #15803d; }
+    .nm-pill-off { background: #f3f4f6; color: #6b7280; }
+    .nm-pill-kind { background: #f0f9ff; color: #0369a1; }
+    .nm-pill-role { background: var(--color-background-primary-default, #fff); border: 1px solid var(--color-border-button-default, #e5e5e5); color: var(--color-text-primary, #262626); font-weight: 500; }
+
+    .nm-meta-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px;
+      padding: 12px 14px; border-radius: 12px;
+      background: var(--color-background-secondary-default, #f8fafc);
+      border: 1px solid var(--ant-color-split, #ebebeb);
+    }
+    @media (max-width: 720px) { .nm-meta-grid { grid-template-columns: 1fr; } }
+    .nm-meta-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .nm-meta-lbl { font-size: 12px; font-weight: 600; color: var(--color-text-secondary, #737373); }
+    .nm-meta-val { font-size: 13.5px; color: var(--color-text-primary, #0a0a0a); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; line-height: 1.45; overflow-wrap: anywhere; }
+
+    .nm-tpl-grid { display: grid; grid-template-columns: 1fr; gap: 8px; font-size: 13px; }
+    .nm-tpl-box {
+      padding: 10px 12px; border-radius: 10px;
+      border: 1px dashed var(--color-border-button-default, #e5e5e5);
+      background: var(--ant-color-bg-container, #fff);
+      white-space: pre-wrap; word-break: break-word; line-height: 1.55;
+      color: var(--color-text-primary, #171717);
+    }
+    .nm-tpl-head { font-weight: 600; margin-bottom: 4px; color: var(--ant-primary); }
+
+    .nm-card-foot {
+      padding-top: 10px; border-top: 1px solid var(--ant-color-split, #ebebeb);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      font-size: 12px; color: var(--color-text-secondary, #737373);
+    }
+    .nm-stats { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .nm-stats strong { color: var(--color-text-primary, #0a0a0a); font-variant-numeric: tabular-nums; }
+    .nm-stats .is-ok strong { color: var(--ant-primary); }
+
+    /* 提示横幅 */
+    .nss-banner {
+      display: flex; align-items: flex-start; gap: 9px;
+      padding: 9px 12px; border-radius: 10px;
+      font-size: 12.5px; line-height: 1.55;
+      border: 1px solid var(--color-separator-border, #e5e7eb);
+      background: var(--color-background-secondary-default, #f8fafc);
+      color: var(--color-text-primary, #0a0a0a);
+      overflow-wrap: anywhere; word-break: break-word;
+    }
+    .nss-banner-icon { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; }
+    .nss-banner-icon .ai { width: 15px; height: 15px; display: block; }
+    .nss-banner-body { flex: 1 1 auto; min-width: 0; }
+    .nss-banner.is-info { background: #f0f6ff; border-color: #cfe0ff; color: #1e3a5f; }
+    .nss-banner.is-info .nss-banner-icon { color: var(--ant-primary); }
+    .nss-banner.is-warning { background: #fffbeb; border-color: #fde68a; color: #78350f; }
+    .nss-banner.is-warning .nss-banner-icon { color: #d97706; }
+    .nss-banner.is-error { background: #fef2f2; border-color: #fecaca; color: #7f1d1d; }
+    .nss-banner.is-error .nss-banner-icon { color: #dc2626; }
+    .nss-banner.is-success { background: #f0fdf4; border-color: #bbf7d0; color: #14532d; }
+    .nss-banner.is-success .nss-banner-icon { color: #16a34a; }
+
+    /* 抽屉与弹窗：严格 24px 内边距规范 */
+    .drawer-root { position: fixed; inset: 0; z-index: 1050; display: none; }
+    .drawer-root.is-open { display: block; }
+    .drawer-mask, .modal-mask {
+      position: fixed; inset: 0; z-index: 1;
+      background: rgba(15, 23, 42, .45);
+      backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
+    .drawer-panel {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 2;
+      width: min(860px, 100vw); background: var(--ant-color-bg-container, #fff);
+      display: flex; flex-direction: column;
+      border-radius: 18px 0 0 18px;
+      box-shadow: -16px 0 48px rgba(15, 23, 42, .18);
+    }
+    @media (max-width: 860px) { .drawer-panel { border-radius: 0; } }
+    .drawer-head, .modal-head {
+      padding: 18px 24px; border-bottom: 1px solid var(--ant-color-split, #ebebeb);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto;
+    }
+    .drawer-head h2, .modal-head h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--color-text-primary, #0a0a0a); }
+    .drawer-body { padding: 24px; overflow-y: auto; flex: 1 1 auto; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-foot, .modal-foot {
+      padding: 16px 24px; border-top: 1px solid var(--ant-color-split, #ebebeb);
+      background: var(--color-background-secondary-default, #fafafa);
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; flex: 0 0 auto;
+    }
+
+    .modal-root { position: fixed; inset: 0; z-index: 1200; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-root.is-open { display: flex; }
+    .modal-dialog {
+      position: relative; z-index: 2;
+      width: min(540px, 100%); max-height: 90vh;
+      background: var(--ant-color-bg-container, #fff);
+      border: 1px solid var(--ant-color-split, #ebebeb);
+      border-radius: 18px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, .20);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-body { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; line-height: 1.6; }
+
+    /* 表单区块与控件（严格 36px 垂直居中与 22×22 箭头） */
+    .ed-sec {
+      border: 1px solid var(--ant-color-split, #ebebeb);
+      border-radius: 14px; padding: 16px;
+      background: var(--ant-color-bg-container, #fff);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .ed-sec-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ed-sec-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--color-text-primary, #0a0a0a); display: inline-flex; align-items: center; gap: 7px; }
+    .ed-step {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: var(--color-pill-tab-blue-selected-background, #eff6ff); color: var(--ant-primary);
+    }
+    .ed-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .ed-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 680px) { .ed-grid-2, .ed-grid-3 { grid-template-columns: 1fr; } }
+    .ed-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ed-field > label { font-size: 12.5px; font-weight: 600; color: var(--color-text-primary, #171717); line-height: 1.35; }
+    .ed-hint { font-size: 12px; color: var(--color-text-secondary, #737373); line-height: 1.45; }
+    .ed-field input.ant-input { height: 36px; padding: 7px 12px; line-height: 20px; width: 100%; box-sizing: border-box; }
+    .ed-field select.ant-select { height: 36px; padding: 7px 38px 7px 12px; line-height: 20px; width: 100%; box-sizing: border-box; }
+    .ed-field textarea.ant-input { min-height: 112px; padding: 9px 12px; line-height: 1.55; width: 100%; resize: vertical; box-sizing: border-box; }
+
+    .preset-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .preset-btn {
+      display: inline-flex; align-items: center; height: 24px; padding: 0 8px;
+      border: 1px solid var(--color-border-button-default, #e5e5e5); border-radius: 6px;
+      background: var(--color-background-secondary-default, #f8fafc); color: var(--color-text-secondary, #525252);
+      font-size: 11.5px; cursor: pointer;
+    }
+    .preset-btn:hover { border-color: var(--ant-primary); color: var(--ant-primary); }
+
+    /* 发送方式三选一卡片 */
+    .mode-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 680px) { .mode-cards { grid-template-columns: 1fr; } }
+    .mode-opt {
+      display: flex; flex-direction: column; gap: 3px; padding: 10px 12px;
+      border: 1.5px solid var(--color-border-button-default, #e5e5e5);
+      border-radius: 12px; cursor: pointer; background: var(--ant-color-bg-container, #fff);
+      transition: border-color .15s ease, background-color .15s ease;
+    }
+    .mode-opt-top { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; color: var(--color-text-primary, #0a0a0a); }
+    .mode-opt-top input[type="radio"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ant-primary); }
+    .mode-opt-sub { font-size: 12px; color: var(--color-text-secondary, #737373); padding-left: 23px; }
+    .mode-opt:has(input:checked) {
+      border-color: var(--ant-primary);
+      background: var(--color-pill-tab-blue-selected-background, #eff6ff);
+    }
+
+    /* 接收角色勾选 */
+    .role-picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .role-pick {
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+      border: 1px solid var(--color-border-button-default, #e5e5e5); border-radius: 10px;
+      background: var(--color-background-secondary-default, #f8fafc); cursor: pointer; font-size: 13px;
+    }
+    .role-pick input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ant-primary); }
+    .role-pick:has(input:checked) {
+      border-color: var(--ant-primary);
+      background: var(--color-pill-tab-blue-selected-background, #eff6ff);
+      color: var(--ant-primary); font-weight: 600;
+    }
+
+    /* 条件组与可搜索字段选择器 */
+    .cond-groups { display: flex; flex-direction: column; gap: 10px; }
+    .cond-group-box {
+      border: 1px solid var(--ant-color-split, #ebebeb);
+      border-radius: 12px; padding: 12px;
+      background: var(--color-background-secondary-default, #f8fafc);
+    }
+    .cond-group-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .cond-rows { display: flex; flex-direction: column; gap: 8px; }
+    .cond-row {
+      display: grid; grid-template-columns: 215px 120px minmax(0, 1fr) 36px; gap: 8px; align-items: start;
+      background: #fff; border: 1px solid var(--ant-color-split, #ebebeb);
+      border-radius: 10px; padding: 10px;
+    }
+    .cond-row > select.ant-select { height: 36px; padding: 7px 38px 7px 12px; line-height: 20px; box-sizing: border-box; }
+    @media (max-width: 720px) {
+      .cond-row { grid-template-columns: 1fr 1fr; }
+      .cond-val-col { grid-column: 1 / -1; }
+    }
+    .cond-val-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .cond-val-col input.ant-input { height: 36px; padding: 7px 12px; line-height: 20px; box-sizing: border-box; }
+    .cond-range { display: flex; align-items: center; gap: 6px; }
+    .cond-range input.ant-input { flex: 1 1 0; min-width: 0; }
+    .cond-del-btn { width: 36px; height: 36px !important; padding: 0 !important; }
+
+    .field-picker { position: relative; width: 100%; min-width: 0; }
+    .field-picker-btn {
+      width: 100%; height: 36px; padding: 0 6px 0 12px; box-sizing: border-box;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border: 1px solid var(--color-border-button-default, #d4d4d4);
+      border-radius: var(--ant-radius-md, 10px);
+      background: #fff; color: var(--color-text-primary, #0a0a0a);
+      font-size: 13px; line-height: 20px; cursor: pointer; text-align: left;
+    }
+    .field-picker-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .field-picker-caret {
+      flex: 0 0 auto; width: 22px; height: 22px; padding: 4px; border-radius: 6px;
+      background: #f5f5f5; border: 1px solid #e8e8e8; color: #525252; box-sizing: border-box;
+      transition: transform .18s ease;
+    }
+    .field-picker.is-open .field-picker-caret { background: #eff6ff; border-color: #bedbff; color: #155dfb; transform: rotate(180deg); }
+    .field-picker-pop {
+      position: absolute; top: calc(100% + 4px); left: 0; z-index: 40;
+      width: min(340px, 84vw); background: #fff;
+      border: 1px solid var(--color-border-button-default, #d4d4d4);
+      border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, .14);
+      overflow: hidden; display: none;
+    }
+    .field-picker.is-open .field-picker-pop { display: block; }
+    .field-picker-search-wrap { padding: 8px 10px; border-bottom: 1px solid #ebebeb; display: flex; align-items: center; gap: 8px; background: #f8fafc; }
+    .field-picker-search { width: 100%; border: 0; outline: 0; background: transparent; font-size: 13px; height: 24px; }
+    .field-picker-list { max-height: 260px; overflow-y: auto; padding: 6px; }
+    .field-picker-grp { padding: 5px 8px 3px; font-size: 11px; font-weight: 600; color: #737373; }
+    .field-picker-opt {
+      width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer;
+      padding: 7px 10px; border-radius: 7px; font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .field-picker-opt:hover { background: #f5f5f5; }
+    .field-picker-opt.is-selected { background: #eff6ff; color: var(--ant-primary); font-weight: 600; }
+
+    .tag-editor {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      padding: 5px 8px; min-height: 36px; box-sizing: border-box;
+      border: 1px solid var(--color-border-button-default, #d4d4d4);
+      border-radius: 8px; background: #fff;
+    }
+    .tag-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      height: 24px; padding: 0 7px; border-radius: 6px; font-size: 12px;
+      background: #eff6ff; color: var(--ant-primary);
+    }
+    .tag-pill button { border: 0; background: transparent; padding: 0; width: 16px; height: 16px; cursor: pointer; color: inherit; font-size: 14px; }
+    .tag-editor input { border: 0; outline: 0; background: transparent; font-size: 13px; min-width: 90px; flex: 1 1 90px; height: 24px; }
+    .facet-bar { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; }
+    .facet-chip {
+      display: inline-flex; align-items: center; height: 24px; padding: 0 8px;
+      border: 1px solid #e5e5e5; border-radius: 6px; background: #f8fafc;
+      color: #525252; font-size: 11.5px; cursor: pointer;
+    }
+    .facet-chip.is-picked { background: #eff6ff; border-color: var(--ant-primary); color: var(--ant-primary); font-weight: 600; }
+
+    /* 变量插入与实时预览 */
+    .var-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .var-chip {
+      display: inline-flex; align-items: center; height: 25px; padding: 0 8px;
+      border: 1px solid #e5e5e5; border-radius: 6px; background: #f5f5f5;
+      color: #262626; font-size: 12px; cursor: pointer;
+    }
+    .var-chip:hover { border-color: var(--ant-primary); color: var(--ant-primary); }
+    .live-preview {
+      padding: 13px 15px; border-radius: 12px;
+      background: #f8fafc; border: 1px solid #dbeafe;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .live-preview-hd { font-size: 12.5px; font-weight: 600; color: #1d4ed8; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .live-card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 14px;
+      font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+    }
+    .live-card-title { font-weight: 600; color: #0f172a; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid #f1f5f9; }
+
+    .trial-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    @media (max-width: 640px) { .trial-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .trial-kpi { padding: 10px; border-radius: 10px; text-align: center; background: #f8fafc; border: 1px solid #ebebeb; }
+    .trial-kpi .n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .trial-kpi .l { font-size: 11.5px; color: #737373; margin-top: 2px; }
+    .trial-kpi.is-ok { background: #f0f6ff; border-color: #cfe0ff; }
+    .trial-kpi.is-ok .n { color: var(--ant-primary); }
+
+    .confirm-target {
+      padding: 12px 14px; border-radius: 11px;
+      background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .confirm-target.is-warn { background: #fffbeb; border-color: #fde68a; color: #78350f; }
+
+    /* Toast */
+    .ant-message { top: 16px; }
+    .ant-message-notice-content {
+      padding: 9px 15px; border-radius: 12px; background: rgba(255,255,255,.97);
+      border: 1px solid #ebebeb; box-shadow: 0 10px 28px rgba(15,23,42,.12);
+    }
   </style>
 </head>
 <body>
@@ -26,17 +363,1734 @@
     <a class="brand" href="{{ url_for('index') }}"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
     <ul class="ant-menu" aria-label="主导航">
       <li class="ant-menu-item"><a href="{{ url_for('index') }}">概览与发送</a></li>
-      <li class="ant-menu-item"><a href="{{ url_for('rules_page') }}">提醒规则</a></li>
-      <li class="ant-menu-item"><a href="{{ url_for('data_page') }}">数据与门店</a></li>
+      <li class="ant-menu-item"><a href="{{ url_for('data_page') }}">回访车辆数据</a></li>
       <li class="ant-menu-item"><a href="{{ url_for('weekly_reports') }}">周报下载</a></li>
       <li class="ant-menu-item ant-menu-item-selected"><a href="/notifications" aria-current="page">通知管理</a></li>
     </ul>
   </div></header>
 
-  <main class="container" data-ds-back="{{ url_for('index') }}" data-ds-back-label="控制台">
-    {{ notify_panel_html|safe }}
+  <main class="container">
+    <div class="nm-wrap" id="nss-notify-app">
+      <header class="ant-page-header">
+        <div class="ant-page-header-heading">
+          <h1>通知管理</h1>
+          <p class="ant-page-header-sub">统一管理 NSS 问卷回访提醒规则与周报推送规则：选择目标用户分群与车辆条件、设定触发时间与接收对象、选择发送飞书通知或飞书待办并定制模板。</p>
+        </div>
+        <div class="ant-page-header-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <a class="ant-btn" href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener">
+            <svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>前往门店与用户分群管理
+          </a>
+          <a class="ant-btn" href="/notifications/heroclaw" target="_blank" rel="noopener">
+            <svg class="ai" aria-hidden="true"><use href="#i-bell"/></svg>HeroClaw通知控制台
+          </a>
+          {% if can_edit %}
+          <button type="button" class="ant-btn ant-btn-primary" id="btn-new-reminder-rule">
+            <svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>新建回访提醒规则
+          </button>
+          {% else %}
+          <span class="ant-tag" id="readonly-badge">当前为只读查看视图</span>
+          {% endif %}
+        </div>
+      </header>
+
+      <div class="nm-kpis">
+        <div class="nm-kpi">
+          <div class="nm-kpi-lbl">已启用规则</div>
+          <div class="nm-kpi-val is-blue" id="nm-kpi-enabled">{{ kpis.enabled_rules }} / {{ kpis.total_rules }}</div>
+          <div class="nm-kpi-sub">含问卷回访提醒与周报推送</div>
+        </div>
+        <div class="nm-kpi">
+          <div class="nm-kpi-lbl">发送飞书通知规则</div>
+          <div class="nm-kpi-val" id="nm-kpi-notify">{{ kpis.notify_rules }}</div>
+          <div class="nm-kpi-sub">支持飞书交互卡片与文本消息</div>
+        </div>
+        <div class="nm-kpi">
+          <div class="nm-kpi-lbl">创建飞书待办规则</div>
+          <div class="nm-kpi-val" id="nm-kpi-todo">{{ kpis.todo_rules }}</div>
+          <div class="nm-kpi-sub">到期进入接收人飞书任务清单</div>
+        </div>
+        <div class="nm-kpi">
+          <div class="nm-kpi-lbl">近 7 日触达人数</div>
+          <div class="nm-kpi-val" id="nm-kpi-7d">{{ kpis.recent_people }}</div>
+          <div class="nm-kpi-sub" id="nm-kpi-7d-sub">通知 {{ kpis.recent_notify_people }} 人 · 待办 {{ kpis.recent_todo_people }} 人</div>
+        </div>
+      </div>
+
+      <div id="nm-rules-list" class="nm-list"></div>
+
+      <div class="ant-card">
+        <div class="ant-card-body">
+          <div class="ds-collapse" data-ds-title="规则变更操作记录">
+            <div id="nm-audit-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-body">
+          <div class="ds-collapse" data-ds-title="本系统最近发送记录">
+            <div id="nm-logs-box"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <footer class="ant-page-footer" style="text-align:center">猛士科技 · 交付服务部 · 服务运营 · 刘明轩开发</footer>
   </main>
+
+  <!-- ==================== 统一规则编辑 / 查看侧滑抽屉（24px 标准留白） ==================== -->
+  <div class="drawer-root" id="nm-drawer" role="dialog" aria-modal="true" aria-labelledby="nm-drawer-title">
+    <div class="drawer-mask" id="nm-drawer-mask"></div>
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <h2 id="nm-drawer-title">配置通知规则</h2>
+        <button type="button" class="ds-close" id="nm-drawer-close" aria-label="关闭"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <form id="nm-rule-form" novalidate style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0">
+        <div class="drawer-body" id="nm-drawer-body">
+          <input type="hidden" id="ed-id" value="">
+          <input type="hidden" id="ed-kind" value="reminder">
+
+          <!-- 1. 基本信息与目标分群/触发时机 -->
+          <section class="ed-sec">
+            <div class="ed-sec-hd">
+              <h3 class="ed-sec-title"><span class="ed-step">1</span>基本信息与触发时机</h3>
+              <span class="nm-pill nm-pill-kind" id="ed-kind-badge">车辆交付满指定偏移天数</span>
+            </div>
+            <div class="ed-grid-2">
+              <div class="ed-field">
+                <label for="ed-name">规则名称 *</label>
+                <input type="text" id="ed-name" class="ant-input" maxlength="80" required placeholder="例如：全新M817 · 90天NSS调研前日提醒">
+              </div>
+              <div class="ed-field">
+                <label for="ed-enabled">启用状态</label>
+                <select id="ed-enabled" class="ant-select">
+                  <option value="1">启用（满足条件自动发送）</option>
+                  <option value="0">停用（暂停自动发送）</option>
+                </select>
+              </div>
+            </div>
+            <div class="ed-field">
+              <label for="ed-desc">规则业务说明（可选）</label>
+              <input type="text" id="ed-desc" class="ant-input" maxlength="240" placeholder="简要说明适用人群、触发时机或跟进要求">
+            </div>
+
+            <!-- 问卷回访规则专属：目标用户分群 + 偏移天数 + 每日触发时刻 -->
+            <div id="ed-reminder-trigger-box" style="display:flex;flex-direction:column;gap:12px">
+              <div class="ed-field">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <label for="ed-cohort">目标用户分群（来自「门店与用户分群」中台）*</label>
+                  <a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-size:12px;font-weight:600;color:var(--ant-primary);text-decoration:none">前往门店与用户分群管理</a>
+                </div>
+                <select id="ed-cohort" class="ant-select"></select>
+              </div>
+              <div class="ed-grid-3">
+                <div class="ed-field">
+                  <label for="ed-date-field">基准日期字段</label>
+                  <select id="ed-date-field" class="ant-select"></select>
+                </div>
+                <div class="ed-field">
+                  <label for="ed-offset">交付后天数 *</label>
+                  <input type="number" id="ed-offset" class="ant-input" min="0" max="3650" value="89">
+                  <div class="preset-bar">
+                    <button type="button" class="preset-btn" data-offset="29">+29天</button>
+                    <button type="button" class="preset-btn" data-offset="89">+89天</button>
+                    <button type="button" class="preset-btn" data-offset="179">+179天</button>
+                  </div>
+                </div>
+                <div class="ed-field">
+                  <label for="ed-time">每日触发时刻 *</label>
+                  <input type="time" id="ed-time" class="ant-input" value="09:00">
+                  <span class="ed-hint">北京时间（避开 00:00 同步时段）</span>
+                </div>
+              </div>
+              <div class="nss-banner is-info" id="ed-offset-hint"></div>
+            </div>
+
+            <!-- 周报推送规则专属：星期 + 时刻 -->
+            <div id="ed-weekly-trigger-box" class="ed-grid-2" hidden>
+              <div class="ed-field">
+                <label for="ed-weekday">每周推送日 *</label>
+                <select id="ed-weekday" class="ant-select">
+                  <option value="0">每周一</option>
+                  <option value="1">每周二</option>
+                  <option value="2">每周三</option>
+                  <option value="3">每周四</option>
+                  <option value="4">每周五</option>
+                  <option value="5">每周六</option>
+                  <option value="6">每周日</option>
+                </select>
+              </div>
+              <div class="ed-field">
+                <label for="ed-weekly-time">推送时刻（北京时间）*</label>
+                <input type="time" id="ed-weekly-time" class="ant-input" value="09:30">
+                <span class="ed-hint">需避开 00:00、08:30、09:00、12:00 前后 5 分钟</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. 附加车辆筛选条件（仅回访提醒规则） -->
+          <section class="ed-sec" id="ed-conditions-sec">
+            <div class="ed-sec-hd">
+              <h3 class="ed-sec-title"><span class="ed-step">2</span>附加车辆筛选条件</h3>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div class="ant-segmented" id="ed-top-logic" role="group" aria-label="条件组合方式">
+                  <button type="button" class="ant-segmented-item ant-segmented-item-active" data-logic="all">满足全部条件</button>
+                  <button type="button" class="ant-segmented-item" data-logic="any">满足任一条件</button>
+                </div>
+                <button type="button" class="ant-btn ant-btn-sm" id="btn-add-cond-group">
+                  <svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>添加条件组
+                </button>
+              </div>
+            </div>
+            <label class="ant-checkbox ds-check-inline" style="font-size:13px;font-weight:500">
+              <input type="checkbox" id="ed-exclude-participated">
+              <span>自动剔除已参与 NSS 问卷客户（根据「回访车辆数据」页同步或导入的已填名单自动跳过）</span>
+            </label>
+            <div id="ed-cond-groups" class="cond-groups"></div>
+            <div class="nss-banner is-info" id="ed-cond-summary"></div>
+          </section>
+
+          <!-- 3. 发送方式与接收对象 -->
+          <section class="ed-sec">
+            <div class="ed-sec-hd">
+              <h3 class="ed-sec-title"><span class="ed-step" id="ed-step-delivery">3</span>发送方式与接收对象</h3>
+            </div>
+            <div class="ed-field">
+              <label>发送方式 *</label>
+              <div class="mode-cards">
+                <label class="mode-opt">
+                  <span class="mode-opt-top"><input type="radio" name="ed_delivery_mode" value="notify">仅发飞书通知</span>
+                  <span class="mode-opt-sub">仅发送飞书卡片、文本或群消息</span>
+                </label>
+                <label class="mode-opt">
+                  <span class="mode-opt-top"><input type="radio" name="ed_delivery_mode" value="todo">仅发飞书待办</span>
+                  <span class="mode-opt-sub">直接创建飞书任务待办清单</span>
+                </label>
+                <label class="mode-opt">
+                  <span class="mode-opt-top"><input type="radio" name="ed_delivery_mode" value="both" checked>同时发飞书通知与待办</span>
+                  <span class="mode-opt-sub">发送飞书消息通知并同步创建待办</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="ed-field">
+              <label>接收角色 *</label>
+              <div class="role-picks" id="ed-role-picks"></div>
+              <label class="ant-checkbox ds-check-inline" id="ed-require-store-wrap" style="margin-top:6px;font-weight:400;font-size:13px">
+                <input type="checkbox" id="ed-require-store" checked>
+                <span>仅向已匹配到在网考核门店的车辆发送提醒（未匹配门店车辆不发送）</span>
+              </label>
+            </div>
+
+            <div class="ed-grid-2">
+              <div class="ed-field">
+                <label for="ed-custom-recips">额外指定接收人（可选）</label>
+                <input type="text" id="ed-custom-recips" class="ant-input" placeholder="格式：姓名:11位手机号，多人用逗号分隔">
+                <span class="ed-hint">按手机号匹配企业飞书账号，随本规则同步发送通知或待办</span>
+              </div>
+              <div class="ed-field" id="ed-group-target-wrap" hidden>
+                <label for="ed-group-target">目标飞书群组标识或群机器人地址（可选）</label>
+                <input type="text" id="ed-group-target" class="ant-input" placeholder="勾选目标飞书群组时填写，留空沿用默认群组">
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. 通知正文模板 & 飞书待办模板 -->
+          <section class="ed-sec">
+            <div class="ed-sec-hd">
+              <h3 class="ed-sec-title"><span class="ed-step" id="ed-step-tpl">4</span>通知正文模板与飞书待办模板</h3>
+              <button type="button" class="ant-btn ant-btn-sm" id="btn-reset-tpl">
+                <svg class="ai" aria-hidden="true"><use href="#i-undo"/></svg>恢复默认模板
+              </button>
+            </div>
+
+            <div class="ed-field">
+              <label>点击插入业务变量（插入当前光标所在输入框）</label>
+              <div class="var-bar" id="ed-var-bar"></div>
+              <details id="ed-dyn-vars-wrap" hidden style="margin-top:4px">
+                <summary style="cursor:pointer;font-size:12px;color:var(--ant-primary);font-weight:600" id="ed-dyn-vars-summary">展开分群扩展字段变量</summary>
+                <div class="var-bar" id="ed-dyn-var-bar" style="margin-top:6px"></div>
+              </details>
+            </div>
+
+            <div id="ed-notify-tpl-box" style="display:flex;flex-direction:column;gap:12px">
+              <div class="ed-grid-2">
+                <div class="ed-field">
+                  <label for="ed-title-tpl">通知标题模板</label>
+                  <input type="text" id="ed-title-tpl" class="ant-input" maxlength="200" placeholder="输入飞书通知标题">
+                </div>
+                <div class="ed-field">
+                  <label for="ed-msg-format">消息呈现样式</label>
+                  <select id="ed-msg-format" class="ant-select">
+                    <option value="card">飞书交互卡片</option>
+                    <option value="text">飞书文本消息</option>
+                  </select>
+                </div>
+              </div>
+              <div class="ed-field">
+                <label for="ed-body-tpl">通知正文模板 *</label>
+                <textarea id="ed-body-tpl" class="ant-input" placeholder="输入飞书通知正文内容，支持点击上方变量标签插入"></textarea>
+              </div>
+            </div>
+
+            <div id="ed-todo-tpl-box" class="ed-grid-2">
+              <div class="ed-field">
+                <label for="ed-todo-tpl">飞书待办标题模板 *</label>
+                <input type="text" id="ed-todo-tpl" class="ant-input" maxlength="300" placeholder="显示在飞书任务中心里的待办摘要">
+              </div>
+              <div class="ed-field">
+                <label for="ed-todo-due">待办当日截止时刻</label>
+                <input type="time" id="ed-todo-due" class="ant-input" value="18:00">
+              </div>
+            </div>
+
+            <div class="nss-banner is-error" id="ed-tpl-err" hidden></div>
+
+            <div class="live-preview">
+              <div class="live-preview-hd">
+                <span style="display:inline-flex;align-items:center;gap:6px"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>实时渲染预览</span>
+                <span class="ant-tag" id="ed-preview-src">示例数据</span>
+              </div>
+              <div class="live-card" id="ed-live-notify">
+                <div class="live-card-title" id="ed-live-title"></div>
+                <div id="ed-live-body"></div>
+              </div>
+              <div class="live-card" id="ed-live-todo"></div>
+            </div>
+          </section>
+
+          <!-- 5. 实时试算命中车辆（仅回访提醒规则） -->
+          <section class="ed-sec" id="ed-trial-sec">
+            <div class="ed-sec-hd">
+              <h3 class="ed-sec-title"><span class="ed-step">5</span>实时命中试算（不发送消息）</h3>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <input type="date" id="ed-trial-date" class="ant-input" style="height:36px;padding:7px 10px;width:auto" aria-label="试算日期">
+                <button type="button" class="ant-btn" id="btn-run-trial">
+                  <svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>立即试算命中车辆
+                </button>
+              </div>
+            </div>
+            <div id="ed-trial-result">
+              <div class="nss-banner is-info">
+                <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
+                <div class="nss-banner-body">点击「立即试算命中车辆」，按所选目标用户分群实时核验本规则当日命中车辆数与预计触达人次。</div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="drawer-foot">
+          <div class="nss-banner is-error" id="ed-form-err" hidden style="flex:1 1 240px;padding:6px 10px"></div>
+          <button type="button" class="ant-btn" id="nm-drawer-cancel">关闭</button>
+          <button type="submit" class="ant-btn ant-btn-primary" id="nm-drawer-save">
+            <svg class="ai" aria-hidden="true"><use href="#i-save"/></svg>保存通知规则
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 安全测试发送弹窗（24px 标准留白，强制防误群发） ==================== -->
+  <div class="modal-root" id="nm-test-modal" role="dialog" aria-modal="true" aria-labelledby="nm-test-title">
+    <div class="modal-mask" data-close-modal="nm-test-modal"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="nm-test-title">安全测试发送</h3>
+        <button type="button" class="ds-close" data-close-modal="nm-test-modal" aria-label="关闭"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <form id="nm-test-form" novalidate>
+        <div class="modal-body">
+          <input type="hidden" id="test-rule-id" value="">
+          <div class="nss-banner is-warning">
+            <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-safety"/></svg></span>
+            <div class="nss-banner-body"><strong>防误群发保护：</strong>测试发送仅向您显式填写的单个测试手机号（或当前操作人）投递，严禁且绝不会群发全量门店、督导或飞书群！</div>
+          </div>
+          <div class="ed-field">
+            <label for="test-mode">测试方式</label>
+            <select id="test-mode" class="ant-select">
+              <option value="real">真实测试发送（仅发给下方指定的单个 11 位测试手机号）</option>
+              <option value="dry">演练验证（仅渲染模板并登记演练记录，不发真实飞书）</option>
+            </select>
+          </div>
+          <div class="ed-field" id="test-phone-wrap">
+            <label for="test-phone">测试接收人手机号（必填，仅限单人 11 位手机号）*</label>
+            <input type="tel" id="test-phone" class="ant-input" maxlength="20" placeholder="请输入当前操作人或测试接收人的 11 位飞书手机号">
+          </div>
+          <div class="nss-banner is-error" id="test-err" hidden></div>
+          <div class="live-card" id="test-result-box" hidden></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="ant-btn" data-close-modal="nm-test-modal">关闭</button>
+          <button type="submit" class="ant-btn ant-btn-primary" id="test-submit-btn">立即执行安全测试</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 通用二次确认弹窗（停用 / 删除 / 恢复默认，24px 标准留白） ==================== -->
+  <div class="modal-root" id="nm-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="nm-confirm-title">
+    <div class="modal-mask" data-close-modal="nm-confirm-modal"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="nm-confirm-title">请确认操作</h3>
+        <button type="button" class="ds-close" data-close-modal="nm-confirm-modal" aria-label="关闭"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="confirm-target" id="nm-confirm-target"></div>
+        <div id="nm-confirm-desc" style="color:var(--color-text-secondary)"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="ant-btn" data-close-modal="nm-confirm-modal">取消</button>
+        <button type="button" class="ant-btn ant-btn-primary" id="nm-confirm-ok">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ant-message" class="ant-message" aria-live="polite" aria-relevant="additions"></div>
+
+  <script id="nss-notify-boot" type="application/json">{{ boot_json|safe }}</script>
   <script>{{ ds_cards()|safe }}</script>
+  <script>
+  (function(){
+    "use strict";
+    var bootNode = document.getElementById("nss-notify-boot");
+    var state = bootNode ? JSON.parse(bootNode.textContent || "{}") : {};
+    var canEdit = !!state.can_edit;
+    var schemaByCohort = {};
+    var currentSchema = null;
+    var activeInput = null;
+    var confirmCallback = null;
+    var openPickerKey = null;
+
+    var edState = {
+      id: "",
+      kind: "reminder",
+      cohortId: "default-delivery",
+      topLogic: "all",
+      groups: [],
+      trialSample: null
+    };
+
+    var REMINDER_ROLES = [
+      { key: "store", label: "门店服务经理" },
+      { key: "supervisor", label: "区域服务督导" }
+    ];
+    var WEEKLY_ROLES = [
+      { key: "group", label: "目标飞书群组" }
+    ];
+    var REMINDER_VARS = [
+      { key: "车架号", label: "车架号" },
+      { key: "车架号后6位", label: "车架号后6位" },
+      { key: "交付日期", label: "交付日期" },
+      { key: "提醒日期", label: "提醒日期" },
+      { key: "车牌号", label: "车牌号" },
+      { key: "车系", label: "车系" },
+      { key: "车型", label: "车型" },
+      { key: "门店名称", label: "门店名称" },
+      { key: "门店编码", label: "门店编码" },
+      { key: "区域", label: "区域" },
+      { key: "售后负责人", label: "门店服务经理" },
+      { key: "参与调研状态", label: "参与调研状态" },
+      { key: "售后NPS打分", label: "售后NPS打分" },
+      { key: "规则名称", label: "规则名称" },
+      { key: "偏移天数", label: "偏移天数" }
+    ];
+    var WEEKLY_VARS = [
+      { key: "周期起止", label: "周期起止" },
+      { key: "提醒台数", label: "提醒台数" },
+      { key: "已填台数", label: "已填台数" },
+      { key: "填写率", label: "填写率" },
+      { key: "大区前列", label: "大区前列" },
+      { key: "大区待提升", label: "大区待提升" },
+      { key: "未提醒已填台数", label: "未提醒已填台数" },
+      { key: "下载链接", label: "下载链接" }
+    ];
+    var VALID_REMINDER_VAR_SET = new Set([
+      "vin","vin_tail","delivery_date","due_date","plate","series_name","series","aftersales_series","model","data_type",
+      "store","store_name","store_code","delivery_store","matched_store","region","manager_name",
+      "survey_participation_label","aftersales_nps_score","rule_name","offset_days","操作人",
+      "车架号","VIN","车架号后6位","交付日期","提醒日期","车牌号","车系","售后车系","车型","数据类型",
+      "门店名称","所属门店","交付门店","门店编码","所属门店编码","考核门店名称","区域","所属大区",
+      "售后负责人","门店服务经理","参与调研状态","售后NPS打分","规则名称","偏移天数"
+    ]);
+    var VALID_WEEKLY_VAR_SET = new Set([
+      "周期起止","提醒台数","已填台数","填写率","大区前列","大区待提升","未提醒已填台数","下载链接","操作人",
+      "week_range","reminder_count","filled_count","fill_rate","top_regions","bottom_regions","unreminded_vin_count","download_url"
+    ]);
+    var WEEKDAYS = ["周一","周二","周三","周四","周五","周六","周日"];
+
+    function esc(s) {
+      return window.DS && DS.escapeHtml ? DS.escapeHtml(s) : String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function toast(type, text) {
+      var root = document.getElementById("ant-message");
+      if (!root) return;
+      var item = document.createElement("div");
+      item.className = "ant-message-notice";
+      var box = document.createElement("div");
+      box.className = "ant-message-notice-content";
+      box.style.color = type === "error" ? "#dc2626" : (type === "warning" ? "#d97706" : "#0f172a");
+      box.textContent = String(text || "");
+      item.appendChild(box);
+      root.appendChild(item);
+      while (root.children.length > 3) root.removeChild(root.firstChild);
+      setTimeout(function(){ item.remove(); }, 3400);
+    }
+
+    function setBannerText(id, text, tone) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      if (!text) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+      }
+      el.hidden = false;
+      el.className = "nss-banner is-" + (tone || "info");
+      el.innerHTML = '<div class="nss-banner-body">' + esc(text) + "</div>";
+    }
+
+    async function apiJson(url, opts) {
+      var merged = Object.assign({}, opts || {});
+      merged.headers = Object.assign({ "Accept": "application/json" }, (opts && opts.headers) || {});
+      var resp = await fetch(url, merged);
+      var raw = await resp.text();
+      var data = null;
+      try { data = raw ? JSON.parse(raw) : null; } catch (_e) { data = null; }
+      if (!resp.ok || !data || data.ok === false) {
+        throw new Error((data && data.error) || ("请求未成功（" + resp.status + "）"));
+      }
+      return data;
+    }
+
+    function modePill(mode) {
+      if (mode === "todo") return '<span class="nm-pill nm-pill-todo">仅发飞书待办</span>';
+      if (mode === "both") return '<span class="nm-pill nm-pill-both">同时发飞书通知与待办</span>';
+      return '<span class="nm-pill nm-pill-notify">仅发飞书通知</span>';
+    }
+
+    function updateKpis() {
+      var rules = state.rules || [];
+      var en = rules.filter(function(r){ return r.enabled; });
+      var nCnt = en.filter(function(r){ return r.delivery_mode === "notify" || r.delivery_mode === "both"; }).length;
+      var tCnt = en.filter(function(r){ return r.delivery_mode === "todo" || r.delivery_mode === "both"; }).length;
+      var elEn = document.getElementById("nm-kpi-enabled");
+      var elN = document.getElementById("nm-kpi-notify");
+      var elT = document.getElementById("nm-kpi-todo");
+      if (elEn) elEn.textContent = en.length + " / " + rules.length;
+      if (elN) elN.textContent = String(nCnt);
+      if (elT) elT.textContent = String(tCnt);
+    }
+
+    /* ==================== 规则卡片列表、审计表与发送记录渲染 ==================== */
+    function renderRules() {
+      updateKpis();
+      var host = document.getElementById("nm-rules-list");
+      if (!host) return;
+      var rules = state.rules || [];
+      if (!rules.length) {
+        host.innerHTML = '<div class="ant-card"><div class="ant-card-body"><div class="ant-empty"><div class="ant-empty-title">暂未配置通知规则</div></div></div></div>';
+        return;
+      }
+      var roleLabelMap = { store: "门店服务经理", manager: "门店服务经理", supervisor: "区域服务督导", group: "目标飞书群组" };
+      host.innerHTML = rules.map(function(r){
+        var isWeekly = r.rule_kind === "weekly_report" || r.trigger_type === "weekly_nss_report";
+        var kindTag = isWeekly
+          ? '<span class="nm-pill nm-pill-kind">每周问卷填写率周报</span>'
+          : '<span class="nm-pill nm-pill-kind">车辆交付满指定偏移天数</span>';
+        var stTag = r.enabled
+          ? '<span class="nm-pill nm-pill-on">启用中</span>'
+          : '<span class="nm-pill nm-pill-off">已停用</span>';
+
+        var whenHtml = "";
+        if (isWeekly) {
+          var wd = WEEKDAYS[(r.weekday || 0) % 7] || "周一";
+          whenHtml = "<span>每" + esc(wd) + " " + esc(r.time || "09:30") + " 汇总上一完整自然周提醒与填写率</span>";
+        } else {
+          var trig = r.trigger || {};
+          var cName = r.cohort_name || r.dataset_name || "车辆交付明细（默认）";
+          var exPart = r.exclude_participated ? '<span class="nm-pill nm-pill-role">自动剔除已填问卷客户</span>' : "";
+          whenHtml =
+            '<span class="nm-pill nm-pill-role">目标分群：' + esc(cName) + "</span>" +
+            '<span class="nm-pill nm-pill-role">交付后 +' + esc(trig.offset_days != null ? trig.offset_days : 89) + " 天 · 每日 " + esc(trig.time || "09:00") + "</span>" +
+            exPart +
+            '<span style="color:var(--color-text-secondary);font-size:12.5px">筛选：' + esc(r.conditions_summary || "无附加字段限制") + "</span>";
+        }
+
+        var rRoles = (r.recipient_roles || []).filter(function(k){ return k !== "national"; });
+        var rolePills = rRoles.map(function(k){
+          return '<span class="nm-pill nm-pill-role">' + esc(roleLabelMap[k] || k) + "</span>";
+        }).join("");
+        var customPills = (r.custom_recipients || []).map(function(c){
+          return '<span class="nm-pill nm-pill-role">' + esc(c.name) + "（" + esc(c.phone) + "）</span>";
+        }).join("");
+        var whoHtml = (rolePills + customPills) || '<span style="color:#737373">未选择接收对象</span>';
+
+        var tplBlocks = [];
+        var bodyTxt = r.body_template || r.message_template || "";
+        if (r.delivery_mode === "notify" || r.delivery_mode === "both") {
+          var fmtLbl = r.msg_format === "card" ? "飞书交互卡片" : "飞书文本消息";
+          tplBlocks.push(
+            '<div class="nm-tpl-box"><div class="nm-tpl-head">飞书通知模板（' + fmtLbl + "）：" + esc(r.title_template || "") + "</div>" + esc(bodyTxt) + "</div>"
+          );
+        }
+        if (r.delivery_mode === "todo" || r.delivery_mode === "both") {
+          tplBlocks.push(
+            '<div class="nm-tpl-box"><div class="nm-tpl-head">飞书待办模板（当日 ' + esc(r.todo_due_time || "18:00") + " 截止）</div>" + esc(r.todo_summary_template || "") + "</div>"
+          );
+        }
+
+        var actionsHtml = "";
+        if (canEdit) {
+          var dupBtn = isWeekly ? "" : '<button type="button" class="ant-btn ant-btn-sm" data-act="duplicate" data-id="' + esc(r.id) + '">复制</button>';
+          var delLabel = r.is_builtin ? "恢复默认" : "删除";
+          actionsHtml =
+            '<button type="button" class="ant-btn ant-btn-sm" data-act="edit" data-id="' + esc(r.id) + '"><svg class="ai" aria-hidden="true"><use href="#i-edit"/></svg>配置规则与模板</button>' +
+            '<button type="button" class="ant-btn ant-btn-sm" data-act="test" data-id="' + esc(r.id) + '"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>测试发送</button>' +
+            dupBtn +
+            '<button type="button" class="ant-btn ant-btn-sm" data-act="toggle" data-id="' + esc(r.id) + '">' + (r.enabled ? "停用" : "启用") + "</button>" +
+            '<button type="button" class="ant-btn ant-btn-sm' + (r.is_builtin ? "" : " ant-btn-danger") + '" data-act="delete" data-id="' + esc(r.id) + '">' + delLabel + "</button>";
+        } else {
+          actionsHtml =
+            '<button type="button" class="ant-btn ant-btn-sm" data-act="view" data-id="' + esc(r.id) + '"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>查看规则与模板预览</button>';
+        }
+
+        var leftFoot = "";
+        if (isWeekly) {
+          leftFoot = '<span>周报文件同时存档于「周报下载」页供随时查阅</span>';
+        } else {
+          leftFoot =
+            '<div class="nm-stats">' +
+              "<span>今日命中 <strong>" + (r.today_matched != null ? r.today_matched : 0) + "</strong></span>" +
+              '<span class="is-ok">预计可发 <strong>' + (r.today_eligible != null ? r.today_eligible : 0) + "</strong></span>" +
+              "<span>今日已发 <strong>" + (r.today_already_sent != null ? r.today_already_sent : 0) + "</strong></span>" +
+            "</div>";
+        }
+        var auditMeta = "最近更新：" + esc(r.updated_by || "系统默认") + (r.updated_at ? (" · " + esc(r.updated_at)) : "");
+
+        return (
+          '<article class="nm-card' + (isWeekly ? " is-weekly" : "") + (r.enabled ? "" : " is-off") + '" data-rule-id="' + esc(r.id) + '">' +
+            '<div class="nm-card-top">' +
+              "<div>" +
+                '<div class="nm-card-heading">' +
+                  '<h2 class="nm-card-title">' + esc(r.name) + "</h2>" +
+                  kindTag + stTag + modePill(r.delivery_mode) +
+                "</div>" +
+                (r.description ? '<p class="nm-card-desc">' + esc(r.description) + "</p>" : "") +
+              "</div>" +
+              '<div class="nm-card-actions">' + actionsHtml + "</div>" +
+            "</div>" +
+            '<div class="nm-meta-grid">' +
+              '<div class="nm-meta-item"><div class="nm-meta-lbl">触发范围与条件</div><div class="nm-meta-val">' + whenHtml + "</div></div>" +
+              '<div class="nm-meta-item"><div class="nm-meta-lbl">接收对象</div><div class="nm-meta-val">' + whoHtml + "</div></div>" +
+            "</div>" +
+            '<div class="nm-tpl-grid">' + tplBlocks.join("") + "</div>" +
+            '<div class="nm-card-foot">' + leftFoot + "<span>" + auditMeta + "</span></div>" +
+          "</article>"
+        );
+      }).join("");
+    }
+
+    function renderAuditTable() {
+      var box = document.getElementById("nm-audit-box");
+      if (!box) return;
+      var items = state.audit_logs || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="ant-empty" style="padding:18px 0"><div class="ant-empty-title">暂无规则变更记录</div><div class="ant-empty-desc">修改通知规则、切换启用状态或恢复默认配置后将自动记录操作人与时间。</div></div>';
+        return;
+      }
+      var actMap = { create: "新建规则", update: "修改配置", enable: "启用规则", disable: "停用规则", delete: "删除规则", reset: "恢复默认" };
+      var rows = items.map(function(it){
+        return "<tr>" +
+          "<td>" + esc(it.at || "—") + "</td>" +
+          "<td>" + esc(it.actor || "管理员") + "</td>" +
+          "<td><span class=\"nm-pill nm-pill-role\">" + esc(actMap[it.action] || it.action || "变更") + "</span></td>" +
+          "<td data-card-title>" + esc(it.rule_name || "—") + "</td>" +
+          "<td>" + esc(it.summary || "—") + "</td>" +
+        "</tr>";
+      }).join("");
+      box.innerHTML = '<div class="ant-table-wrap"><table class="ant-table"><thead><tr><th>操作时间</th><th>操作人</th><th>动作</th><th>规则名称</th><th>变更摘要</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    }
+
+    function renderRecentLogs() {
+      var box = document.getElementById("nm-logs-box");
+      if (!box) return;
+      var logs = state.recent_logs || [];
+      if (!logs.length) {
+        box.innerHTML = '<div class="ant-empty" style="padding:18px 0"><div class="ant-empty-title">暂无最近通知记录</div><div class="ant-empty-desc">规则触发或执行安全测试发送后，记录将实时汇聚至 HeroClaw 通知控制台。</div></div>';
+        return;
+      }
+      var stMap = { sent: "已发送", completed: "已完成闭环", failed: "发送失败", dry_run: "演练记录" };
+      var rows = logs.map(function(it){
+        var isTodo = it.channel === "todo";
+        var ch = isTodo ? "飞书待办" : "飞书通知";
+        var chCls = isTodo ? "nm-pill-todo" : "nm-pill-notify";
+        var st = String(it.status || "");
+        var stLbl = stMap[st] || st || "已记录";
+        var stCls = (st === "sent" || st === "completed") ? "nm-pill-on" : "nm-pill-off";
+        return "<tr>" +
+          "<td>" + esc(it.created_at || "—") + "</td>" +
+          "<td data-card-title>" + esc(it.scene || "—") + "</td>" +
+          '<td><span class="nm-pill ' + chCls + '">' + ch + "</span></td>" +
+          "<td>" + esc(it.recipient_name || "—") + "</td>" +
+          "<td>" + esc(it.title || "—") + "</td>" +
+          '<td><span class="nm-pill ' + stCls + '">' + esc(stLbl) + "</span></td>" +
+        "</tr>";
+      }).join("");
+      box.innerHTML = '<div class="ant-table-wrap"><table class="ant-table"><thead><tr><th>发送时间</th><th>触发场景</th><th>发送方式</th><th>接收对象</th><th>标题摘要</th><th>状态</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    }
+
+    /* ==================== 二次确认弹窗（24px 标准留白，无原生 confirm） ==================== */
+    function openModal(id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.add("is-open");
+    }
+    function closeModal(id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.remove("is-open");
+    }
+    function askConfirm(opts) {
+      document.getElementById("nm-confirm-title").textContent = opts.title || "请确认操作";
+      var tgt = document.getElementById("nm-confirm-target");
+      tgt.className = "confirm-target" + (opts.tone === "warn" ? " is-warn" : "");
+      tgt.innerHTML = '<span style="font-size:12px;opacity:.85">' + esc(opts.label || "操作对象") + '</span><strong style="font-size:14.5px">' + esc(opts.target || "") + "</strong>";
+      document.getElementById("nm-confirm-desc").textContent = opts.desc || "";
+      var okBtn = document.getElementById("nm-confirm-ok");
+      okBtn.textContent = opts.okText || "确认执行";
+      okBtn.className = opts.danger ? "ant-btn ant-btn-danger" : "ant-btn ant-btn-primary";
+      confirmCallback = opts.onOk || null;
+      openModal("nm-confirm-modal");
+    }
+    document.getElementById("nm-confirm-ok").addEventListener("click", async function(){
+      var fn = confirmCallback;
+      confirmCallback = null;
+      closeModal("nm-confirm-modal");
+      if (fn) await fn();
+    });
+    document.querySelectorAll("[data-close-modal]").forEach(function(btn){
+      btn.addEventListener("click", function(){ closeModal(btn.getAttribute("data-close-modal")); });
+    });
+
+    /* ==================== 用户分群 Schema 与多条件可视化编辑器 ==================== */
+    async function ensureCohortSchema(cohortId) {
+      var cid = cohortId || "default-delivery";
+      if (!schemaByCohort[cid]) {
+        schemaByCohort[cid] = await apiJson("/api/rules/schema?cohort_id=" + encodeURIComponent(cid));
+      }
+      currentSchema = schemaByCohort[cid];
+      return currentSchema;
+    }
+
+    function fieldMeta(key) {
+      var list = (currentSchema && currentSchema.fields) || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].key === key) return list[i];
+      }
+      if (typeof key === "string" && (key.indexOf("delivery:") === 0 || key.indexOf("custom:") === 0)) {
+        var lbl = key.slice(key.indexOf(":") + 1);
+        return {
+          key: key,
+          label: lbl,
+          group: "分群扩展字段",
+          type: "enum",
+          dynamic: true,
+          operators: ["in","not_in","eq","neq","contains","not_contains","starts_with","gt","gte","lt","lte","between","is_empty","is_not_empty"],
+          options: []
+        };
+      }
+      return { key: key, label: key, group: "基础字段", type: "text", operators: ["eq","neq","contains"], options: [] };
+    }
+
+    function opMeta(key) {
+      var ops = (currentSchema && currentSchema.operators) || [];
+      for (var i = 0; i < ops.length; i++) {
+        if (ops[i].key === key) return ops[i];
+      }
+      return { key: key, label: key, value_kind: "scalar" };
+    }
+
+    function defaultValForOp(opKey) {
+      var kind = opMeta(opKey).value_kind;
+      if (kind === "none") return null;
+      if (kind === "list") return [];
+      if (kind === "range") return ["", ""];
+      return "";
+    }
+
+    function closeAllPickers() {
+      openPickerKey = null;
+      document.querySelectorAll(".field-picker.is-open").forEach(function(el){ el.classList.remove("is-open"); });
+    }
+    document.addEventListener("click", function(e){
+      if (!e.target.closest(".field-picker")) closeAllPickers();
+    });
+
+    function renderCondGroups() {
+      var host = document.getElementById("ed-cond-groups");
+      if (!host) return;
+      var multi = edState.groups.length > 1;
+      host.innerHTML = edState.groups.map(function(g, gi){
+        var headHtml = multi
+          ? '<div class="cond-group-hd">' +
+              '<div style="display:flex;align-items:center;gap:8px">' +
+                '<strong style="font-size:12.5px">条件组 ' + (gi + 1) + "</strong>" +
+                '<div class="ant-segmented">' +
+                  '<button type="button" class="ant-segmented-item' + (g.match_mode === "all" ? " ant-segmented-item-active" : "") + '" data-g-logic="all" data-gi="' + gi + '">组内全部</button>' +
+                  '<button type="button" class="ant-segmented-item' + (g.match_mode === "any" ? " ant-segmented-item-active" : "") + '" data-g-logic="any" data-gi="' + gi + '">组内任一</button>' +
+                "</div>" +
+              "</div>" +
+              (canEdit ? '<button type="button" class="ant-btn ant-btn-sm ant-btn-danger" data-rm-group="' + gi + '">移除条件组</button>' : "") +
+            "</div>"
+          : "";
+
+        var rowsHtml = (g.conditions || []).map(function(c, ci){
+          var fm = fieldMeta(c.field);
+          var pid = "fp-" + gi + "-" + ci;
+          var opOptions = (fm.operators || ["eq"]).map(function(ok){
+            return '<option value="' + esc(ok) + '"' + (ok === c.op ? " selected" : "") + ">" + esc(opMeta(ok).label) + "</option>";
+          }).join("");
+
+          var om = opMeta(c.op);
+          var valHtml = "";
+          var opts = fm.options || [];
+          if (om.value_kind === "none") {
+            valHtml = '<span class="ed-hint" style="padding:7px 2px">无需填写对比值</span>';
+          } else if (om.value_kind === "range") {
+            var rType = fm.type === "date" ? "date" : "number";
+            var pair = Array.isArray(c.value) ? c.value : ["", ""];
+            valHtml =
+              '<div class="cond-range">' +
+                '<input type="' + rType + '" class="ant-input" data-range="0" data-gi="' + gi + '" data-ci="' + ci + '" value="' + esc(pair[0] || "") + '" placeholder="最小值"' + (canEdit ? "" : " disabled") + ">" +
+                "<span>~</span>" +
+                '<input type="' + rType + '" class="ant-input" data-range="1" data-gi="' + gi + '" data-ci="' + ci + '" value="' + esc(pair[1] || "") + '" placeholder="最大值"' + (canEdit ? "" : " disabled") + ">" +
+              "</div>";
+          } else if (om.value_kind === "list") {
+            var arr = Array.isArray(c.value) ? c.value : [];
+            var pills = arr.map(function(v, vi){
+              return '<span class="tag-pill">' + esc(v) + (canEdit ? '<button type="button" data-rm-tag="' + vi + '" data-gi="' + gi + '" data-ci="' + ci + '" aria-label="移除">×</button>' : "") + "</span>";
+            }).join("");
+            var chips = opts.slice(0, 60).map(function(o, oi){
+              var picked = arr.indexOf(o.value) >= 0;
+              return '<button type="button" class="facet-chip' + (picked ? " is-picked" : "") + '" data-facet-list="' + oi + '" data-gi="' + gi + '" data-ci="' + ci + '"' + (canEdit ? "" : " disabled") + ">" + esc(o.label) + (o.count ? (" (" + o.count + ")") : "") + "</button>";
+            }).join("");
+            valHtml =
+              '<div class="tag-editor">' + pills + (canEdit ? '<input type="text" data-tag-input="1" data-gi="' + gi + '" data-ci="' + ci + '" placeholder="输入后按回车，或点选下方候选">' : "") + "</div>" +
+              (chips ? '<div class="facet-bar">' + chips + "</div>" : "");
+          } else {
+            var sType = fm.type === "date" ? "date" : (fm.type === "number" ? "number" : "text");
+            var sChips = opts.slice(0, 40).map(function(o, oi){
+              var picked = String(c.value == null ? "" : c.value) === o.value;
+              return '<button type="button" class="facet-chip' + (picked ? " is-picked" : "") + '" data-facet-scalar="' + oi + '" data-gi="' + gi + '" data-ci="' + ci + '"' + (canEdit ? "" : " disabled") + ">" + esc(o.label) + "</button>";
+            }).join("");
+            valHtml =
+              '<input type="' + sType + '" class="ant-input" data-scalar="1" data-gi="' + gi + '" data-ci="' + ci + '" value="' + esc(c.value == null ? "" : c.value) + '" placeholder="输入目标值"' + (canEdit ? "" : " disabled") + ">" +
+              (sChips ? '<div class="facet-bar">' + sChips + "</div>" : "");
+          }
+
+          return (
+            '<div class="cond-row">' +
+              '<div class="field-picker" id="' + pid + '">' +
+                '<button type="button" class="field-picker-btn" data-open-fp="1" data-gi="' + gi + '" data-ci="' + ci + '"' + (canEdit ? "" : " disabled") + ">" +
+                  '<span class="field-picker-label">' + esc(fm.label) + "</span>" +
+                  '<svg class="ai field-picker-caret" aria-hidden="true"><use href="#i-down"/></svg>' +
+                "</button>" +
+                '<div class="field-picker-pop">' +
+                  '<div class="field-picker-search-wrap"><svg class="ai" aria-hidden="true"><use href="#i-search"/></svg><input type="search" class="field-picker-search" data-fp-search="1" data-gi="' + gi + '" data-ci="' + ci + '" placeholder="搜索字段…"></div>' +
+                  '<div class="field-picker-list"></div>' +
+                "</div>" +
+              "</div>" +
+              '<select class="ant-select" data-op-sel="1" data-gi="' + gi + '" data-ci="' + ci + '" aria-label="条件关系"' + (canEdit ? "" : " disabled") + ">" + opOptions + "</select>" +
+              '<div class="cond-val-col">' + valHtml + "</div>" +
+              (canEdit ? '<button type="button" class="ant-btn ant-btn-sm ant-btn-text cond-del-btn" data-rm-cond="1" data-gi="' + gi + '" data-ci="' + ci + '" aria-label="删除此条件"><svg class="ai" aria-hidden="true"><use href="#i-delete"/></svg></button>' : "<span></span>") +
+            "</div>"
+          );
+        }).join("");
+
+        var emptyTxt = !(g.conditions || []).length ? '<div class="ed-hint" style="margin-bottom:6px">未添加附加字段限制（分群内到期车辆均命中）</div>' : "";
+        var addRowBtn = canEdit
+          ? '<button type="button" class="ant-btn ant-btn-sm" data-add-cond="' + gi + '" style="margin-top:8px"><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg>添加字段条件</button>'
+          : "";
+        return '<div class="cond-group-box">' + headHtml + '<div class="cond-rows">' + rowsHtml + "</div>" + emptyTxt + addRowBtn + "</div>";
+      }).join("");
+
+      updateCondSummary();
+    }
+
+    function renderFieldPickerList(gi, ci, q) {
+      var host = document.getElementById("fp-" + gi + "-" + ci);
+      if (!host) return;
+      var listBox = host.querySelector(".field-picker-list");
+      var cond = edState.groups[gi] && edState.groups[gi].conditions[ci];
+      var curKey = cond ? cond.field : "";
+      var kw = String(q || "").trim().toLowerCase();
+      var fields = (currentSchema && currentSchema.fields) ? currentSchema.fields.slice() : [];
+      if (curKey && !fields.some(function(f){ return f.key === curKey; })) fields.push(fieldMeta(curKey));
+      var matched = kw
+        ? fields.filter(function(f){
+            return String(f.label || "").toLowerCase().indexOf(kw) >= 0 ||
+                   String(f.group || "").toLowerCase().indexOf(kw) >= 0;
+          })
+        : fields;
+      if (!matched.length) {
+        listBox.innerHTML = '<div style="padding:12px;text-align:center;font-size:12px;color:#737373">无匹配字段</div>';
+        return;
+      }
+      var byGrp = {};
+      var order = [];
+      matched.forEach(function(f){
+        var g = f.group || "其他";
+        if (!byGrp[g]) { byGrp[g] = []; order.push(g); }
+        byGrp[g].push(f);
+      });
+      listBox.innerHTML = order.map(function(g){
+        return '<div class="field-picker-grp">' + esc(g) + "</div>" + byGrp[g].map(function(f){
+          var sel = f.key === curKey;
+          return '<button type="button" class="field-picker-opt' + (sel ? " is-selected" : "") + '" data-pick-field="' + esc(f.key) + '" data-gi="' + gi + '" data-ci="' + ci + '"><span>' + esc(f.label) + '</span><span style="font-size:11px;color:#737373">' + ((f.options && f.options.length) ? (f.options.length + "项") : "") + "</span></button>";
+        }).join("");
+      }).join("");
+    }
+
+    function updateCondSummary() {
+      var topJ = edState.topLogic === "any" ? " 或 " : " 且 ";
+      var parts = [];
+      edState.groups.forEach(function(g){
+        var gj = g.match_mode === "any" ? " 或 " : " 且 ";
+        var inner = (g.conditions || []).map(function(c){
+          var fm = fieldMeta(c.field);
+          var om = opMeta(c.op);
+          if (om.value_kind === "none") return fm.label + " " + om.label;
+          if (om.value_kind === "list") return fm.label + " " + om.label + " [" + ((c.value || []).join("、") || "待选") + "]";
+          if (om.value_kind === "range") return fm.label + " " + om.label + " " + ((c.value || ["",""]).join(" ~ "));
+          return fm.label + " " + om.label + " " + (c.value || "待填");
+        }).join(gj);
+        if (inner) parts.push(edState.groups.length > 1 ? ("(" + inner + ")") : inner);
+      });
+      var text = parts.length ? parts.join(topJ) : "无附加字段限制（分群内到期车辆均命中）";
+      if (document.getElementById("ed-exclude-participated").checked) {
+        text += "；且自动剔除已参与 NSS 问卷客户";
+      }
+      setBannerText("ed-cond-summary", "当前筛选语义：" + text, "info");
+    }
+
+    /* 条件容器事件委托 */
+    document.getElementById("ed-cond-groups").addEventListener("click", function(e){
+      var openBtn = e.target.closest("[data-open-fp]");
+      if (openBtn) {
+        e.stopPropagation();
+        var gi = Number(openBtn.getAttribute("data-gi"));
+        var ci = Number(openBtn.getAttribute("data-ci"));
+        var host = document.getElementById("fp-" + gi + "-" + ci);
+        var wasOpen = host.classList.contains("is-open");
+        closeAllPickers();
+        if (!wasOpen) {
+          host.classList.add("is-open");
+          openPickerKey = gi + "-" + ci;
+          var inp = host.querySelector(".field-picker-search");
+          if (inp) { inp.value = ""; renderFieldPickerList(gi, ci, ""); inp.focus(); }
+        }
+        return;
+      }
+      var pickBtn = e.target.closest("[data-pick-field]");
+      if (pickBtn) {
+        var gi2 = Number(pickBtn.getAttribute("data-gi"));
+        var ci2 = Number(pickBtn.getAttribute("data-ci"));
+        var newKey = pickBtn.getAttribute("data-pick-field");
+        var cond = edState.groups[gi2].conditions[ci2];
+        var fm = fieldMeta(newKey);
+        cond.field = newKey;
+        if ((fm.operators || []).indexOf(cond.op) < 0) cond.op = (fm.operators && fm.operators[0]) || "eq";
+        cond.value = defaultValForOp(cond.op);
+        closeAllPickers();
+        renderCondGroups();
+        return;
+      }
+      var addCondBtn = e.target.closest("[data-add-cond]");
+      if (addCondBtn) {
+        var gIdx = Number(addCondBtn.getAttribute("data-add-cond"));
+        edState.groups[gIdx].conditions.push({ field: "series_name", op: "in", value: [] });
+        renderCondGroups();
+        return;
+      }
+      var rmCondBtn = e.target.closest("[data-rm-cond]");
+      if (rmCondBtn) {
+        var rgi = Number(rmCondBtn.getAttribute("data-gi"));
+        var rci = Number(rmCondBtn.getAttribute("data-ci"));
+        edState.groups[rgi].conditions.splice(rci, 1);
+        renderCondGroups();
+        return;
+      }
+      var rmGrpBtn = e.target.closest("[data-rm-group]");
+      if (rmGrpBtn) {
+        edState.groups.splice(Number(rmGrpBtn.getAttribute("data-rm-group")), 1);
+        if (!edState.groups.length) edState.groups.push({ match_mode: "all", conditions: [] });
+        renderCondGroups();
+        return;
+      }
+      var gLogicBtn = e.target.closest("[data-g-logic]");
+      if (gLogicBtn) {
+        edState.groups[Number(gLogicBtn.getAttribute("data-gi"))].match_mode = gLogicBtn.getAttribute("data-g-logic");
+        renderCondGroups();
+        return;
+      }
+      var facetListBtn = e.target.closest("[data-facet-list]");
+      if (facetListBtn) {
+        var flGi = Number(facetListBtn.getAttribute("data-gi"));
+        var flCi = Number(facetListBtn.getAttribute("data-ci"));
+        var flOi = Number(facetListBtn.getAttribute("data-facet-list"));
+        var cList = edState.groups[flGi].conditions[flCi];
+        var optObj = (fieldMeta(cList.field).options || [])[flOi];
+        if (!optObj) return;
+        if (!Array.isArray(cList.value)) cList.value = [];
+        var pos = cList.value.indexOf(optObj.value);
+        if (pos >= 0) cList.value.splice(pos, 1);
+        else cList.value.push(optObj.value);
+        renderCondGroups();
+        return;
+      }
+      var facetScalarBtn = e.target.closest("[data-facet-scalar]");
+      if (facetScalarBtn) {
+        var fsGi = Number(facetScalarBtn.getAttribute("data-gi"));
+        var fsCi = Number(facetScalarBtn.getAttribute("data-ci"));
+        var fsOi = Number(facetScalarBtn.getAttribute("data-facet-scalar"));
+        var cSc = edState.groups[fsGi].conditions[fsCi];
+        var optSc = (fieldMeta(cSc.field).options || [])[fsOi];
+        if (optSc) { cSc.value = optSc.value; renderCondGroups(); }
+        return;
+      }
+      var rmTagBtn = e.target.closest("[data-rm-tag]");
+      if (rmTagBtn) {
+        var rtGi = Number(rmTagBtn.getAttribute("data-gi"));
+        var rtCi = Number(rmTagBtn.getAttribute("data-ci"));
+        var rtVi = Number(rmTagBtn.getAttribute("data-rm-tag"));
+        var cTag = edState.groups[rtGi].conditions[rtCi];
+        if (Array.isArray(cTag.value)) { cTag.value.splice(rtVi, 1); renderCondGroups(); }
+      }
+    });
+
+    document.getElementById("ed-cond-groups").addEventListener("change", function(e){
+      if (e.target.matches("[data-op-sel]")) {
+        var gi = Number(e.target.getAttribute("data-gi"));
+        var ci = Number(e.target.getAttribute("data-ci"));
+        var cond = edState.groups[gi].conditions[ci];
+        cond.op = e.target.value;
+        cond.value = defaultValForOp(cond.op);
+        renderCondGroups();
+      }
+    });
+
+    document.getElementById("ed-cond-groups").addEventListener("input", function(e){
+      if (e.target.matches("[data-fp-search]")) {
+        renderFieldPickerList(Number(e.target.getAttribute("data-gi")), Number(e.target.getAttribute("data-ci")), e.target.value);
+      } else if (e.target.matches("[data-scalar]")) {
+        var gi = Number(e.target.getAttribute("data-gi"));
+        var ci = Number(e.target.getAttribute("data-ci"));
+        edState.groups[gi].conditions[ci].value = e.target.value;
+        updateCondSummary();
+      } else if (e.target.matches("[data-range]")) {
+        var rgi = Number(e.target.getAttribute("data-gi"));
+        var rci = Number(e.target.getAttribute("data-ci"));
+        var slot = Number(e.target.getAttribute("data-range"));
+        var rc = edState.groups[rgi].conditions[rci];
+        if (!Array.isArray(rc.value)) rc.value = ["", ""];
+        rc.value[slot] = e.target.value;
+        updateCondSummary();
+      }
+    });
+
+    document.getElementById("ed-cond-groups").addEventListener("keydown", function(e){
+      if (e.target.matches("[data-tag-input]") && (e.key === "Enter" || e.key === ",")) {
+        e.preventDefault();
+        var val = e.target.value.trim();
+        if (!val) return;
+        var gi = Number(e.target.getAttribute("data-gi"));
+        var ci = Number(e.target.getAttribute("data-ci"));
+        var cond = edState.groups[gi].conditions[ci];
+        if (!Array.isArray(cond.value)) cond.value = [];
+        val.split(/[,，]+/).map(function(x){ return x.trim(); }).filter(Boolean).forEach(function(p){
+          if (cond.value.indexOf(p) < 0) cond.value.push(p);
+        });
+        renderCondGroups();
+      }
+    });
+
+    document.getElementById("ed-cond-groups").addEventListener("focusout", function(e){
+      if (e.target.matches("[data-tag-input]") && e.target.value.trim()) {
+        var val = e.target.value.trim();
+        var gi = Number(e.target.getAttribute("data-gi"));
+        var ci = Number(e.target.getAttribute("data-ci"));
+        var cond = edState.groups[gi].conditions[ci];
+        if (!Array.isArray(cond.value)) cond.value = [];
+        if (cond.value.indexOf(val) < 0) cond.value.push(val);
+        renderCondGroups();
+      }
+    });
+
+    /* ==================== 模板语法校验与实时渲染预览 ==================== */
+    function currentMode() {
+      var chk = document.querySelector('input[name="ed_delivery_mode"]:checked');
+      return chk ? chk.value : "both";
+    }
+
+    function validateTemplateSyntax(text, label, isWeekly) {
+      if (!text || !text.trim()) return label + "不能为空";
+      if (text.indexOf("{}") >= 0) return label + "包含空占位符 {}";
+      var stripped = text.replace(/\{([^{}\r\n]+)\}/g, "");
+      if (stripped.indexOf("{") >= 0 || stripped.indexOf("}") >= 0) {
+        return label + "存在未闭合的花括号，请检查 {变量} 格式";
+      }
+      var unknown = [];
+      var re = /\{([^{}\r\n]+)\}/g;
+      var m;
+      while ((m = re.exec(text)) !== null) {
+        var k = m[1].trim();
+        var ok = isWeekly ? VALID_WEEKLY_VAR_SET.has(k) : (VALID_REMINDER_VAR_SET.has(k) || k.indexOf("delivery:") === 0 || k.indexOf("custom:") === 0);
+        if (!ok && unknown.indexOf(k) < 0) unknown.push(k);
+      }
+      if (unknown.length) {
+        return label + "包含不支持的变量：" + unknown.map(function(x){ return "{" + x + "}"; }).join("、");
+      }
+      return "";
+    }
+
+    function renderTplText(tpl, isWeekly) {
+      if (isWeekly) {
+        var wCtx = state.sample_weekly || {};
+        return String(tpl || "").replace(/\{([^{}\r\n]+)\}/g, function(m, k){
+          var key = k.trim();
+          return Object.prototype.hasOwnProperty.call(wCtx, key) ? String(wCtx[key]) : m;
+        });
+      }
+      var sv = Object.assign({}, state.sample_vehicle || {}, edState.trialSample || {});
+      var vinStr = String(sv.vin || "LDP917NSS00005678");
+      var ctx = {
+        vin: vinStr, "车架号": vinStr, VIN: vinStr,
+        vin_tail: vinStr.slice(-6), "车架号后6位": vinStr.slice(-6),
+        delivery_date: sv.delivery_date || "2026-10-01", "交付日期": sv.delivery_date || "2026-10-01",
+        due_date: sv.due_date || "2026-12-29", "提醒日期": sv.due_date || "2026-12-29",
+        plate: sv.plate || "鄂A88888", "车牌号": sv.plate || "鄂A88888",
+        series_name: sv.series_name || "全新M817", series: sv.series_name || "全新M817", "车系": sv.series_name || "全新M817",
+        aftersales_series: sv.aftersales_series || "全新M817", "售后车系": sv.aftersales_series || "全新M817",
+        model: sv.model || "全新M817 增程版", "车型": sv.model || "全新M817 增程版",
+        data_type: sv.data_type || "客户", "数据类型": sv.data_type || "客户",
+        store: sv.store || "武汉光谷用户中心", store_name: sv.store || "武汉光谷用户中心", "门店名称": sv.store || "武汉光谷用户中心", "所属门店": sv.store || "武汉光谷用户中心",
+        delivery_store: sv.delivery_store || sv.store || "武汉光谷用户中心", "交付门店": sv.delivery_store || sv.store || "武汉光谷用户中心",
+        matched_store: sv.matched_store || sv.store || "武汉光谷用户中心", "考核门店名称": sv.matched_store || sv.store || "武汉光谷用户中心",
+        store_code: sv.store_code || "S001", "门店编码": sv.store_code || "S001", "所属门店编码": sv.store_code || "S001",
+        region: sv.region || "华中区", "区域": sv.region || "华中区", "所属大区": sv.region || "华中区",
+        manager_name: sv.manager_name || "李经理", "售后负责人": sv.manager_name || "李经理", "门店服务经理": sv.manager_name || "李经理",
+        survey_participation_label: sv.survey_participation_label || "未参加", "参与调研状态": sv.survey_participation_label || "未参加",
+        aftersales_nps_score: sv.aftersales_nps_score != null ? String(sv.aftersales_nps_score) : "9", "售后NPS打分": sv.aftersales_nps_score != null ? String(sv.aftersales_nps_score) : "9",
+        rule_name: document.getElementById("ed-name").value.trim() || "问卷回访提醒", "规则名称": document.getElementById("ed-name").value.trim() || "问卷回访提醒",
+        offset_days: document.getElementById("ed-offset").value || "89", "偏移天数": document.getElementById("ed-offset").value || "89"
+      };
+      return String(tpl || "").replace(/\{([^{}\r\n]+)\}/g, function(m, k){
+        var key = k.trim();
+        if (Object.prototype.hasOwnProperty.call(ctx, key)) return String(ctx[key]);
+        if (key.indexOf("delivery:") === 0 || key.indexOf("custom:") === 0) {
+          var col = key.slice(key.indexOf(":") + 1);
+          var cf = sv.custom_fields || sv.delivery_fields || {};
+          return cf[col] != null ? String(cf[col]) : ("示例" + col);
+        }
+        return m;
+      });
+    }
+
+    function syncPreviewAndValidate() {
+      var isWeekly = edState.kind === "weekly_report";
+      var mode = currentMode();
+      var showN = mode === "notify" || mode === "both";
+      var showT = mode === "todo" || mode === "both";
+
+      document.getElementById("ed-notify-tpl-box").style.display = showN ? "flex" : "none";
+      document.getElementById("ed-todo-tpl-box").style.display = showT ? "grid" : "none";
+      document.getElementById("ed-live-notify").hidden = !showN;
+      document.getElementById("ed-live-todo").hidden = !showT;
+
+      var titleVal = document.getElementById("ed-title-tpl").value;
+      var bodyVal = document.getElementById("ed-body-tpl").value;
+      var todoVal = document.getElementById("ed-todo-tpl").value;
+      var dueVal = document.getElementById("ed-todo-due").value || "18:00";
+      var fmtVal = document.getElementById("ed-msg-format").value;
+
+      var err = "";
+      if (showN) {
+        if (fmtVal === "card") err = validateTemplateSyntax(titleVal, "通知标题模板", isWeekly);
+        else if (titleVal.trim()) err = validateTemplateSyntax(titleVal, "通知标题模板", isWeekly);
+        if (!err) err = validateTemplateSyntax(bodyVal, "通知正文模板", isWeekly);
+      }
+      if (!err && showT) {
+        err = validateTemplateSyntax(todoVal, "飞书待办模板", isWeekly);
+      }
+      setBannerText("ed-tpl-err", err, "error");
+
+      document.getElementById("ed-live-title").textContent = (fmtVal === "card" ? "卡片标题：" : "通知摘要：") + renderTplText(titleVal, isWeekly);
+      document.getElementById("ed-live-body").textContent = renderTplText(bodyVal, isWeekly);
+      document.getElementById("ed-live-todo").textContent = "飞书待办：" + renderTplText(todoVal, isWeekly) + "（当日 " + dueVal + " 截止）";
+      document.getElementById("ed-preview-src").textContent = edState.trialSample ? ("试算样本：" + edState.trialSample.vin) : "示例数据";
+      return err;
+    }
+
+    function updateOffsetHint() {
+      if (edState.kind === "weekly_report") return;
+      var offset = Math.max(0, parseInt(document.getElementById("ed-offset").value || "0", 10) || 0);
+      var trialDate = document.getElementById("ed-trial-date").value || new Date().toISOString().slice(0, 10);
+      var dfSel = document.getElementById("ed-date-field");
+      var dfLbl = (dfSel && dfSel.selectedIndex >= 0 ? dfSel.options[dfSel.selectedIndex].textContent : "交付日期") || "交付日期";
+      var d = new Date(trialDate + "T00:00:00Z");
+      if (!isNaN(d.getTime())) {
+        d.setUTCDate(d.getUTCDate() - offset);
+        var baseIso = d.toISOString().slice(0, 10);
+        setBannerText("ed-offset-hint", "触发换算：在 " + trialDate + " 执行时，将自动匹配「" + dfLbl + "」为 " + baseIso + "（+" + offset + " 天）的分群车辆。", "info");
+      }
+    }
+
+    /* ==================== 打开抽屉（支持回访提醒规则与周报规则、支持只读查看） ==================== */
+    function renderEditorVariables(isWeekly) {
+      var bar = document.getElementById("ed-var-bar");
+      var baseVars = isWeekly ? WEEKLY_VARS : REMINDER_VARS;
+      bar.innerHTML = baseVars.map(function(v){
+        return '<button type="button" class="var-chip" data-ins-var="{' + esc(v.key) + '}"' + (canEdit ? "" : " disabled") + ">+" + esc(v.label) + "</button>";
+      }).join("");
+
+      var dynWrap = document.getElementById("ed-dyn-vars-wrap");
+      var dynBar = document.getElementById("ed-dyn-var-bar");
+      if (isWeekly || !currentSchema) {
+        dynWrap.hidden = true;
+        dynBar.innerHTML = "";
+        return;
+      }
+      var dynVars = (currentSchema.template_vars || []).filter(function(v){ return v.dynamic; });
+      if (dynVars.length) {
+        dynWrap.hidden = false;
+        document.getElementById("ed-dyn-vars-summary").textContent = "展开当前用户分群扩展字段变量（" + dynVars.length + " 项）";
+        dynBar.innerHTML = dynVars.map(function(v){
+          return '<button type="button" class="var-chip" data-ins-var="{' + esc(v.key) + '}"' + (canEdit ? "" : " disabled") + ">+" + esc(v.label) + "</button>";
+        }).join("");
+      } else {
+        dynWrap.hidden = true;
+        dynBar.innerHTML = "";
+      }
+    }
+
+    function insertAtActiveInput(token) {
+      if (!canEdit) return;
+      var target = activeInput || document.getElementById("ed-body-tpl");
+      if (!target || target.disabled) return;
+      var s = target.selectionStart != null ? target.selectionStart : target.value.length;
+      var e = target.selectionEnd != null ? target.selectionEnd : target.value.length;
+      target.value = target.value.slice(0, s) + token + target.value.slice(e);
+      target.focus();
+      target.selectionStart = target.selectionEnd = s + token.length;
+      syncPreviewAndValidate();
+    }
+    document.getElementById("ed-var-bar").addEventListener("click", function(e){
+      var b = e.target.closest("[data-ins-var]");
+      if (b) insertAtActiveInput(b.getAttribute("data-ins-var"));
+    });
+    document.getElementById("ed-dyn-var-bar").addEventListener("click", function(e){
+      var b = e.target.closest("[data-ins-var]");
+      if (b) insertAtActiveInput(b.getAttribute("data-ins-var"));
+    });
+    ["ed-title-tpl", "ed-body-tpl", "ed-todo-tpl"].forEach(function(id){
+      var el = document.getElementById(id);
+      el.addEventListener("focus", function(){ activeInput = el; });
+      el.addEventListener("input", syncPreviewAndValidate);
+    });
+
+    async function openRuleDrawer(rule, readOnlyView) {
+      var isNew = !rule;
+      var isWeekly = !!(rule && (rule.rule_kind === "weekly_report" || rule.trigger_type === "weekly_nss_report"));
+      edState.id = rule ? (rule.id || "") : "";
+      edState.kind = isWeekly ? "weekly_report" : "reminder";
+      edState.trialSample = null;
+      setBannerText("ed-form-err", "");
+
+      document.getElementById("ed-id").value = edState.id;
+      document.getElementById("ed-kind").value = edState.kind;
+      document.getElementById("nm-drawer-title").textContent = readOnlyView
+        ? ("查看通知规则 · " + (rule ? rule.name : ""))
+        : (isNew ? "新建问卷回访提醒规则" : ("配置通知规则 · " + rule.name));
+      document.getElementById("ed-kind-badge").textContent = isWeekly ? "每周问卷填写率周报" : "车辆交付满指定偏移天数";
+
+      document.getElementById("ed-reminder-trigger-box").hidden = isWeekly;
+      document.getElementById("ed-weekly-trigger-box").hidden = !isWeekly;
+      document.getElementById("ed-conditions-sec").hidden = isWeekly;
+      document.getElementById("ed-trial-sec").hidden = isWeekly;
+      document.getElementById("ed-require-store-wrap").hidden = isWeekly;
+      document.getElementById("ed-group-target-wrap").hidden = !isWeekly;
+      document.getElementById("ed-step-delivery").textContent = isWeekly ? "2" : "3";
+      document.getElementById("ed-step-tpl").textContent = isWeekly ? "3" : "4";
+
+      // 渲染目标用户分群下拉框（来自 m-hero-groups 中台 API）
+      var cohortSel = document.getElementById("ed-cohort");
+      var cohorts = state.cohorts || [{ id: "default-delivery", name: "车辆交付明细（默认）", record_count: 0 }];
+      cohortSel.innerHTML = cohorts.map(function(c){
+        return '<option value="' + esc(c.id) + '">' + esc(c.name) + "（" + (c.record_count || 0) + " 条）</option>";
+      }).join("");
+      var targetCid = (rule && (rule.cohort_id || rule.dataset_id)) || "default-delivery";
+      if (!cohorts.some(function(c){ return c.id === targetCid; })) {
+        var opt = document.createElement("option");
+        opt.value = targetCid;
+        opt.textContent = targetCid;
+        cohortSel.appendChild(opt);
+      }
+      cohortSel.value = targetCid;
+      edState.cohortId = targetCid;
+
+      if (!isWeekly) {
+        try {
+          await ensureCohortSchema(targetCid);
+        } catch (err) {
+          toast("error", "加载用户分群字段失败：" + err.message);
+        }
+        var dfSel = document.getElementById("ed-date-field");
+        var dfs = (currentSchema && currentSchema.date_fields) || [{ value: "delivery_date", label: "交付日期" }];
+        dfSel.innerHTML = dfs.map(function(d){ return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>"; }).join("");
+        var trig = (rule && rule.trigger) || { date_field: "delivery_date", offset_days: 89, time: "09:00" };
+        if (!dfs.some(function(d){ return d.value === trig.date_field; }) && trig.date_field) {
+          var dOpt = document.createElement("option");
+          dOpt.value = trig.date_field;
+          dOpt.textContent = trig.date_field;
+          dfSel.appendChild(dOpt);
+        }
+        dfSel.value = trig.date_field || "delivery_date";
+        document.getElementById("ed-offset").value = trig.offset_days != null ? trig.offset_days : 89;
+        document.getElementById("ed-time").value = trig.time || "09:00";
+        document.getElementById("ed-exclude-participated").checked = !!(rule && rule.exclude_participated);
+
+        edState.topLogic = (rule && rule.match_mode) || "all";
+        document.querySelectorAll("#ed-top-logic .ant-segmented-item").forEach(function(b){
+          b.classList.toggle("ant-segmented-item-active", b.getAttribute("data-logic") === edState.topLogic);
+        });
+        if (rule && Array.isArray(rule.condition_groups) && rule.condition_groups.length) {
+          edState.groups = JSON.parse(JSON.stringify(rule.condition_groups));
+        } else if (rule && Array.isArray(rule.conditions) && rule.conditions.length) {
+          edState.groups = [{ match_mode: edState.topLogic, conditions: JSON.parse(JSON.stringify(rule.conditions)) }];
+        } else {
+          edState.groups = [{
+            match_mode: "all",
+            conditions: isNew ? [{ field: "series_name", op: "in", value: ["全新M817"] }, { field: "data_type", op: "not_in", value: ["试驾车"] }] : []
+          }];
+        }
+        renderCondGroups();
+        document.getElementById("ed-trial-date").value = new Date().toISOString().slice(0, 10);
+        updateOffsetHint();
+        document.getElementById("ed-trial-result").innerHTML = '<div class="nss-banner is-info"><div class="nss-banner-body">点击「立即试算命中车辆」，按所选目标用户分群实时核验本规则当日命中车辆数与预计触达人次。</div></div>';
+      } else {
+        document.getElementById("ed-weekday").value = String(rule.weekday != null ? rule.weekday : 0);
+        document.getElementById("ed-weekly-time").value = rule.time || "09:30";
+      }
+
+      var defs = state.defaults || {};
+      document.getElementById("ed-name").value = rule ? (rule.name || "") : "";
+      document.getElementById("ed-desc").value = rule ? (rule.description || "") : "";
+      document.getElementById("ed-enabled").value = (!rule || rule.enabled) ? "1" : "0";
+
+      var dMode = (rule && rule.delivery_mode) || (isWeekly ? "notify" : "both");
+      document.querySelectorAll('input[name="ed_delivery_mode"]').forEach(function(rad){
+        rad.checked = rad.value === dMode;
+      });
+
+      var roleDefs = isWeekly ? WEEKLY_ROLES : REMINDER_ROLES;
+      var activeRoles = (rule && rule.recipient_roles) || (isWeekly ? ["group"] : ["store", "supervisor"]);
+      document.getElementById("ed-role-picks").innerHTML = roleDefs.map(function(rd){
+        var checked = activeRoles.indexOf(rd.key) >= 0 || (rd.key === "store" && activeRoles.indexOf("manager") >= 0);
+        return '<label class="role-pick"><input type="checkbox" name="ed_role" value="' + esc(rd.key) + '"' + (checked ? " checked" : "") + "><span>" + esc(rd.label) + "</span></label>";
+      }).join("");
+      document.getElementById("ed-require-store").checked = !rule || !rule.recipients || rule.recipients.require_matched_store !== false;
+      document.getElementById("ed-custom-recips").value = ((rule && rule.custom_recipients) || []).map(function(c){
+        return c.name ? (c.name + ":" + c.phone) : c.phone;
+      }).join(", ");
+      document.getElementById("ed-group-target").value = (rule && rule.group_target) || "";
+
+      document.getElementById("ed-msg-format").value = (rule && rule.msg_format) || "text";
+      document.getElementById("ed-title-tpl").value = (rule && rule.title_template) || (isWeekly ? defs.weekly_title : defs.reminder_title) || "";
+      document.getElementById("ed-body-tpl").value = (rule && (rule.body_template || rule.message_template)) || (isWeekly ? defs.weekly_body : defs.reminder_body) || "";
+      document.getElementById("ed-todo-tpl").value = (rule && rule.todo_summary_template) || (isWeekly ? defs.weekly_todo : defs.reminder_todo) || "";
+      document.getElementById("ed-todo-due").value = (rule && rule.todo_due_time) || "18:00";
+
+      renderEditorVariables(isWeekly);
+      syncPreviewAndValidate();
+
+      var editableNow = canEdit && !readOnlyView;
+      document.getElementById("nm-drawer-save").hidden = !editableNow;
+      document.getElementById("btn-reset-tpl").hidden = !editableNow;
+      document.getElementById("btn-add-cond-group").hidden = !editableNow;
+      document.querySelectorAll("#nm-drawer-body input, #nm-drawer-body select, #nm-drawer-body textarea").forEach(function(ctl){
+        if (ctl.id === "ed-trial-date") return;
+        ctl.disabled = !editableNow;
+      });
+
+      document.getElementById("nm-drawer").classList.add("is-open");
+    }
+
+    function closeDrawer() {
+      document.getElementById("nm-drawer").classList.remove("is-open");
+      closeAllPickers();
+    }
+    document.getElementById("nm-drawer-close").addEventListener("click", closeDrawer);
+    document.getElementById("nm-drawer-cancel").addEventListener("click", closeDrawer);
+    document.getElementById("nm-drawer-mask").addEventListener("click", closeDrawer);
+
+    var newBtn = document.getElementById("btn-new-reminder-rule");
+    if (newBtn) newBtn.addEventListener("click", function(){ openRuleDrawer(null, false); });
+
+    document.getElementById("ed-cohort").addEventListener("change", async function(){
+      edState.cohortId = this.value || "default-delivery";
+      try {
+        await ensureCohortSchema(edState.cohortId);
+        var dfSel = document.getElementById("ed-date-field");
+        var dfs = (currentSchema && currentSchema.date_fields) || [{ value: "delivery_date", label: "交付日期" }];
+        dfSel.innerHTML = dfs.map(function(d){ return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>"; }).join("");
+        renderCondGroups();
+        renderEditorVariables(false);
+        updateOffsetHint();
+      } catch (err) {
+        toast("error", err.message);
+      }
+    });
+
+    document.getElementById("ed-offset").addEventListener("input", function(){ updateOffsetHint(); syncPreviewAndValidate(); });
+    document.getElementById("ed-date-field").addEventListener("change", updateOffsetHint);
+    document.getElementById("ed-trial-date").addEventListener("change", updateOffsetHint);
+    document.getElementById("ed-name").addEventListener("input", syncPreviewAndValidate);
+    document.getElementById("ed-msg-format").addEventListener("change", syncPreviewAndValidate);
+    document.getElementById("ed-todo-due").addEventListener("change", syncPreviewAndValidate);
+    document.getElementById("ed-exclude-participated").addEventListener("change", updateCondSummary);
+    document.querySelectorAll('input[name="ed_delivery_mode"]').forEach(function(rad){
+      rad.addEventListener("change", syncPreviewAndValidate);
+    });
+    document.querySelectorAll(".preset-btn[data-offset]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        if (!canEdit) return;
+        document.getElementById("ed-offset").value = btn.getAttribute("data-offset");
+        updateOffsetHint();
+        syncPreviewAndValidate();
+      });
+    });
+
+    document.querySelectorAll("#ed-top-logic .ant-segmented-item").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        if (!canEdit) return;
+        edState.topLogic = btn.getAttribute("data-logic");
+        if (edState.groups.length === 1) edState.groups[0].match_mode = edState.topLogic;
+        document.querySelectorAll("#ed-top-logic .ant-segmented-item").forEach(function(x){
+          x.classList.toggle("ant-segmented-item-active", x === btn);
+        });
+        updateCondSummary();
+      });
+    });
+
+    document.getElementById("btn-add-cond-group").addEventListener("click", function(){
+      if (!canEdit) return;
+      edState.groups.push({ match_mode: "all", conditions: [{ field: "series_name", op: "in", value: [] }] });
+      renderCondGroups();
+    });
+
+    /* 恢复默认模板（24px 二次确认弹窗） */
+    document.getElementById("btn-reset-tpl").addEventListener("click", function(){
+      if (!canEdit) return;
+      var isWeekly = edState.kind === "weekly_report";
+      askConfirm({
+        title: "确认恢复默认模板",
+        label: "当前编辑规则",
+        target: document.getElementById("ed-name").value.trim() || "未命名规则",
+        tone: "warn",
+        desc: "将把当前编辑框中的通知标题、正文模板与飞书待办模板重置为系统出厂默认文案，确认继续吗？",
+        okText: "恢复默认模板",
+        onOk: function(){
+          var defs = state.defaults || {};
+          document.getElementById("ed-title-tpl").value = isWeekly ? defs.weekly_title : defs.reminder_title;
+          document.getElementById("ed-body-tpl").value = isWeekly ? defs.weekly_body : defs.reminder_body;
+          document.getElementById("ed-todo-tpl").value = isWeekly ? defs.weekly_todo : defs.reminder_todo;
+          document.getElementById("ed-todo-due").value = "18:00";
+          syncPreviewAndValidate();
+          toast("info", "已填入默认模板，点击保存通知规则后正式生效");
+        }
+      });
+    });
+
+    function buildPayloadFromForm() {
+      var isWeekly = edState.kind === "weekly_report";
+      var roles = [];
+      document.querySelectorAll('input[name="ed_role"]:checked').forEach(function(chk){ roles.push(chk.value); });
+      var base = {
+        id: edState.id,
+        name: document.getElementById("ed-name").value.trim(),
+        description: document.getElementById("ed-desc").value.trim(),
+        enabled: document.getElementById("ed-enabled").value === "1",
+        delivery_mode: currentMode(),
+        msg_format: document.getElementById("ed-msg-format").value,
+        recipient_roles: roles,
+        custom_recipients: document.getElementById("ed-custom-recips").value.trim(),
+        title_template: document.getElementById("ed-title-tpl").value.trim(),
+        body_template: document.getElementById("ed-body-tpl").value,
+        todo_summary_template: document.getElementById("ed-todo-tpl").value.trim(),
+        todo_due_time: document.getElementById("ed-todo-due").value || "18:00"
+      };
+      if (isWeekly) {
+        base.rule_kind = "weekly_report";
+        base.trigger_type = "weekly_nss_report";
+        base.weekday = parseInt(document.getElementById("ed-weekday").value || "0", 10);
+        base.time = document.getElementById("ed-weekly-time").value || "09:30";
+        base.group_target = document.getElementById("ed-group-target").value.trim();
+        if (base.enabled) base.activate_live_push = true;
+      } else {
+        var cid = document.getElementById("ed-cohort").value || "default-delivery";
+        var multi = edState.groups.length > 1;
+        base.rule_kind = "reminder";
+        base.trigger_type = "delivery_offset_due";
+        base.cohort_id = cid;
+        base.dataset_id = cid;
+        base.exclude_participated = document.getElementById("ed-exclude-participated").checked;
+        base.trigger = {
+          date_field: document.getElementById("ed-date-field").value || "delivery_date",
+          offset_days: parseInt(document.getElementById("ed-offset").value || "89", 10),
+          time: document.getElementById("ed-time").value || "09:00"
+        };
+        base.match_mode = edState.topLogic;
+        base.conditions = multi ? [] : ((edState.groups[0] && edState.groups[0].conditions) || []);
+        base.condition_groups = multi ? edState.groups : [];
+        base.require_matched_store = document.getElementById("ed-require-store").checked;
+        base.message_template = base.body_template;
+      }
+      return base;
+    }
+
+    /* 实时试算命中车辆 */
+    document.getElementById("btn-run-trial").addEventListener("click", async function(){
+      var out = document.getElementById("ed-trial-result");
+      try {
+        var draft = buildPayloadFromForm();
+        if (!draft.name) draft.name = "规则试算预览";
+        var dateVal = document.getElementById("ed-trial-date").value || new Date().toISOString().slice(0, 10);
+        var data = await apiJson("/api/rules/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rule: draft, date: dateVal, limit: 8 })
+        });
+        if (data.sample_matched && data.sample_matched.length) {
+          edState.trialSample = data.sample_matched[0];
+          syncPreviewAndValidate();
+        }
+        var matchedCnt = data.matched_count != null ? data.matched_count : ((data.eligible_count || 0) + (data.unmatched_count || 0));
+        var sampleHtml = (data.sample_matched || []).map(function(v){
+          return '<div style="padding:7px 10px;border:1px solid #ebebeb;border-radius:8px;background:#fff;font-size:12.5px;display:flex;justify-content:space-between;gap:8px">' +
+            "<span><strong>" + esc(v.vin) + "</strong> · " + esc(v.series_name || "—") + " · " + esc(v.store || "—") + "</span>" +
+            '<span class="nm-pill nm-pill-on">可发送 · ' + ((v.recipients || []).length) + " 人</span>" +
+          "</div>";
+        }).join("");
+        out.innerHTML =
+          '<div class="nss-banner is-success"><div class="nss-banner-body">试算日期 <strong>' + esc(data.date) + "</strong>（对应基准日 <strong>" + esc(data.target_delivery_date) + "</strong>）：共命中 <strong>" + matchedCnt + "</strong> 台，预计触达 <strong>" + (data.recipient_count || 0) + "</strong> 人次。</div></div>" +
+          '<div class="trial-kpis">' +
+            '<div class="trial-kpi"><div class="n">' + matchedCnt + '</div><div class="l">命中车辆</div></div>' +
+            '<div class="trial-kpi is-ok"><div class="n">' + (data.eligible_count || 0) + '</div><div class="l">预计可发</div></div>' +
+            '<div class="trial-kpi"><div class="n">' + (data.unmatched_count || 0) + '</div><div class="l">未匹配门店</div></div>' +
+            '<div class="trial-kpi"><div class="n">' + (data.already_sent_count || 0) + '</div><div class="l">已发跳过</div></div>' +
+          "</div>" +
+          (sampleHtml ? '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' + sampleHtml + "</div>" : "");
+      } catch (err) {
+        out.innerHTML = '<div class="nss-banner is-error"><div class="nss-banner-body">' + esc(err.message) + "</div></div>";
+      }
+    });
+
+    /* 保存通知规则 */
+    document.getElementById("nm-rule-form").addEventListener("submit", async function(e){
+      e.preventDefault();
+      if (!canEdit) return;
+      setBannerText("ed-form-err", "");
+      var tplErr = syncPreviewAndValidate();
+      if (tplErr) {
+        setBannerText("ed-form-err", tplErr, "error");
+        toast("error", tplErr);
+        return;
+      }
+      var payload = buildPayloadFromForm();
+      if (!payload.name) {
+        setBannerText("ed-form-err", "请填写规则名称", "error");
+        return;
+      }
+      try {
+        var res = await apiJson("/api/notifications/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        state.rules = res.rules || state.rules;
+        if (res.audit_logs) state.audit_logs = res.audit_logs;
+        renderRules();
+        renderAuditTable();
+        closeDrawer();
+        toast("success", "通知规则已保存并同步至通知控制台");
+      } catch (err) {
+        setBannerText("ed-form-err", err.message, "error");
+        toast("error", err.message);
+      }
+    });
+
+    /* ==================== 规则卡片操作：编辑、测试、复制、停用/删除/恢复默认二次确认 ==================== */
+    document.getElementById("nm-rules-list").addEventListener("click", async function(e){
+      var btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      var act = btn.getAttribute("data-act");
+      var rid = btn.getAttribute("data-id");
+      var rule = (state.rules || []).find(function(x){ return x.id === rid; });
+      if (!rule) return;
+
+      if (act === "view") {
+        openRuleDrawer(rule, true);
+        return;
+      }
+      if (act === "edit") {
+        openRuleDrawer(rule, false);
+        return;
+      }
+      if (act === "test") {
+        document.getElementById("test-rule-id").value = rule.id;
+        document.getElementById("nm-test-title").textContent = "安全测试发送 · " + rule.name;
+        var phInput = document.getElementById("test-phone");
+        if (!phInput.value && state.operator_phone) phInput.value = state.operator_phone;
+        setBannerText("test-err", "");
+        document.getElementById("test-result-box").hidden = true;
+        openModal("nm-test-modal");
+        return;
+      }
+      if (act === "duplicate") {
+        try {
+          var dupRes = await apiJson("/api/notifications/rules/" + encodeURIComponent(rid) + "/duplicate", { method: "POST" });
+          state.rules = dupRes.rules || state.rules;
+          if (dupRes.audit_logs) state.audit_logs = dupRes.audit_logs;
+          renderRules();
+          renderAuditTable();
+          toast("success", "已复制为停用草稿规则");
+        } catch (err) {
+          toast("error", err.message);
+        }
+        return;
+      }
+      if (act === "toggle") {
+        var doToggle = async function(){
+          try {
+            var tRes = await apiJson("/api/notifications/rules/" + encodeURIComponent(rid) + "/toggle", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: !rule.enabled })
+            });
+            state.rules = tRes.rules || state.rules;
+            if (tRes.audit_logs) state.audit_logs = tRes.audit_logs;
+            renderRules();
+            renderAuditTable();
+            toast("success", rule.enabled ? "规则已停用" : "规则已启用");
+          } catch (err) {
+            toast("error", err.message);
+          }
+        };
+        if (rule.enabled) {
+          askConfirm({
+            title: "确认停用通知规则",
+            label: "即将停用的规则",
+            target: rule.name,
+            tone: "warn",
+            desc: "停用后，该规则将暂停自动触发飞书通知与待办，直到您重新启用。",
+            okText: "确认停用",
+            onOk: doToggle
+          });
+        } else {
+          await doToggle();
+        }
+        return;
+      }
+      if (act === "delete") {
+        var isReset = !!rule.is_builtin;
+        askConfirm({
+          title: isReset ? "确认恢复出厂默认配置" : "确认删除通知规则",
+          label: isReset ? "即将重置的内置规则" : "即将删除的自定义规则",
+          target: rule.name,
+          tone: isReset ? "warn" : "danger",
+          danger: !isReset,
+          desc: isReset
+            ? "将把该内置规则的触发条件、接收对象、发送方式与消息模板恢复为默认配置。"
+            : "删除后不可恢复，该规则将立即停止触发（历史发送日志与周报数据不受影响）。",
+          okText: isReset ? "确认恢复默认" : "确认删除",
+          onOk: async function(){
+            try {
+              var dRes = await apiJson("/api/notifications/rules/" + encodeURIComponent(rid) + "/delete", { method: "POST" });
+              state.rules = dRes.rules || state.rules;
+              if (dRes.audit_logs) state.audit_logs = dRes.audit_logs;
+              renderRules();
+              renderAuditTable();
+              toast("success", dRes.message || "操作已完成");
+            } catch (err) {
+              toast("error", err.message);
+            }
+          }
+        });
+      }
+    });
+
+    /* ==================== 安全单人测试发送 ==================== */
+    var testModeSel = document.getElementById("test-mode");
+    testModeSel.addEventListener("change", function(){
+      document.getElementById("test-phone-wrap").hidden = testModeSel.value === "dry";
+      setBannerText("test-err", "");
+    });
+
+    document.getElementById("nm-test-form").addEventListener("submit", async function(e){
+      e.preventDefault();
+      setBannerText("test-err", "");
+      var rid = document.getElementById("test-rule-id").value;
+      var isDry = testModeSel.value === "dry";
+      var rawPhone = document.getElementById("test-phone").value.replace(/\D/g, "");
+      if (rawPhone.length === 13 && rawPhone.indexOf("86") === 0) rawPhone = rawPhone.slice(2);
+      if (!isDry && (!/^1\d{10}$/.test(rawPhone))) {
+        setBannerText("test-err", "真实测试发送必须填写单个有效的 11 位测试接收手机号（严禁留空群发）！", "error");
+        return;
+      }
+      var btn = document.getElementById("test-submit-btn");
+      btn.disabled = true;
+      try {
+        var data = await apiJson("/api/notifications/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rule_id: rid, dry_run: isDry, test_phone: rawPhone })
+        });
+        var rd = data.rendered || {};
+        var box = document.getElementById("test-result-box");
+        box.hidden = false;
+        box.textContent =
+          (data.message || "测试已完成") + "\n" +
+          "标题：" + (rd.title || "") + "\n" +
+          "正文：" + (rd.body || "") +
+          (rd.delivery_mode !== "notify" ? ("\n待办：" + (rd.todo_summary || "")) : "");
+        toast("success", data.message || "测试已完成");
+        // 刷新发送日志
+        try {
+          var fresh = await apiJson("/api/notifications/config");
+          state.recent_logs = fresh.recent_logs || state.recent_logs;
+          renderRecentLogs();
+        } catch (_ignore) {}
+      } catch (err) {
+        setBannerText("test-err", err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.addEventListener("keydown", function(e){
+      if (e.key === "Escape") {
+        if (openPickerKey) { closeAllPickers(); return; }
+        if (document.getElementById("nm-confirm-modal").classList.contains("is-open")) { closeModal("nm-confirm-modal"); return; }
+        if (document.getElementById("nm-test-modal").classList.contains("is-open")) { closeModal("nm-test-modal"); return; }
+        if (document.getElementById("nm-drawer").classList.contains("is-open")) { closeDrawer(); }
+      }
+    });
+
+    renderRules();
+    renderAuditTable();
+    renderRecentLogs();
+  })();
+  </script>
 </body>
 </html>

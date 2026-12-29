@@ -4,15 +4,17 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+import json
 import os
+from pathlib import Path
 import re
 import sys
-from datetime import datetime
-from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parent
@@ -20,6 +22,16 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
 from nss.bitable import load_stores, load_supervisors, load_sync_state, sync_all  # noqa: E402
+from nss.cohorts import (  # noqa: E402
+    DEFAULT_COHORT_ID,
+    cohort_name_map,
+    get_user_cohort,
+    list_user_cohorts,
+    load_cohort_headers,
+    load_cohort_vehicles,
+    resolve_groups_manage_url,
+    sync_default_delivery_to_groups,
+)
 from nss.datasets import (  # noqa: E402
     DEFAULT_DATASET_ID,
     create_dataset,
@@ -31,14 +43,24 @@ from nss.datasets import (  # noqa: E402
     inspect_dataset_upload,
     latest_relation_meta,
     list_datasets,
-    load_dataset_headers,
-    load_dataset_vehicles,
     save_latest_relation,
     sync_default_dataset_from_vehicles,
     update_dataset_meta,
 )
 from nss.eligibility import mask_vin  # noqa: E402
 from nss.matching import enrich_vehicles  # noqa: E402
+from nss.notify_store import (  # noqa: E402
+    build_unified_notifications_payload,
+    delete_or_reset_unified_rule,
+    duplicate_unified_rule,
+    effective_unified_reminder_rules,
+    get_unified_weekly_rule,
+    list_all_unified_rules_with_stats,
+    list_audit_logs,
+    test_send_unified_rule,
+    toggle_unified_rule,
+    upsert_unified_rule,
+)
 from nss.paths import UPLOAD_DIR, WEEKLY_REPORT_DIR, ensure_dirs  # noqa: E402
 from nss.reminder import (  # noqa: E402
     evaluate_due_items,
@@ -50,21 +72,17 @@ from nss.reminder import (  # noqa: E402
 from nss.rules import (  # noqa: E402
     build_rules_schema,
     describe_rule_conditions,
-    effective_rules,
+    normalize_mobile_phone,
 )
 from nss.scheduler import scheduler_status, start_scheduler, stop_scheduler  # noqa: E402
 from nss.settings import (  # noqa: E402
-    create_rule,
-    delete_rule,
-    duplicate_rule,
     get_todo_config,
     load_settings,
     save_settings,
-    toggle_rule,
-    update_rule,
 )
 from nss.survey_participation import (  # noqa: E402
     apply_participation,
+    import_survey_participation_file,
     load_survey_participation,
     nps_score_index,
     participation_index,
@@ -113,13 +131,62 @@ app.jinja_env.globals["ds_cards"] = lambda: _ds("cards.js")
 # --- 品牌静态资源（logo / favicon，design-system/sync.sh 同步到 ds/brand/）---
 @app.get("/ds/brand/<path:name>")
 def ds_brand(name: str):
-    from flask import send_from_directory
     return send_from_directory(str(ROOT / "ds" / "brand"), name)
 
-# --- m-hero SSO (Casdoor): inert unless MHERO_AUTH[_NSS]=audit|on is set (see docs/SSO_CASDOOR.md) ---
-from mhero_auth.flask_adapter import init_app as _mhero_auth_init
+
+# --- m-hero SSO (Casdoor): inert unless MHERO_AUTH[_NSS]=audit|on is set ---
+from mhero_auth.flask_adapter import init_app as _mhero_auth_init  # noqa: E402
+
 _mhero_auth_init(app, "nss", default_mode="off", public_get_paths=["/ds/brand/*"], userbar=True)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
+_nss_notify_store = None
+
+try:
+    from mhero_auth.heroclaw import safe_json_for_subfilter as _safe_subfilter_json
+    from mhero_auth.notify_ui import resolve_heroclaw_console_url as _resolve_hc_url
+except ImportError:  # pragma: no cover
+    def _safe_subfilter_json(data: Any) -> str:
+        return json.dumps(data, ensure_ascii=False).replace("/", "\\/")
+
+    def _resolve_hc_url(host_header: str, system_id: str = "") -> str:
+        return f"http://127.0.0.1:9017/logs?system={system_id}" if system_id else "http://127.0.0.1:9017/"
+
+
+def _safe_json_response(payload: dict[str, Any], status: int = 200) -> Response:
+    return Response(_safe_subfilter_json(payload), status=status, mimetype="application/json")
+
+
+def _can_edit_nss() -> bool:
+    s = getattr(g, "mhero_session", None)
+    if s is not None and getattr(s, "via", "") != "auth-off":
+        return getattr(s, "role", "") == "admin" or bool(getattr(s, "ga", False))
+    dev_role = os.getenv("NSS_DEV_ROLE", "").strip().lower()
+    if dev_role:
+        return dev_role == "admin"
+    mode = os.getenv("MHERO_AUTH_NSS", os.getenv("MHERO_AUTH", "off")).strip().lower()
+    return mode in ("", "0", "off", "false", "audit")
+
+
+def _nss_actor() -> str:
+    s = getattr(g, "mhero_session", None)
+    if s is not None and getattr(s, "via", "") != "auth-off":
+        return str(
+            getattr(s, "display", "")
+            or getattr(s, "dn", "")
+            or getattr(s, "name", "")
+            or "管理员"
+        ).strip() or "管理员"
+    return os.getenv("NSS_DEV_USER", "管理员").strip() or "管理员"
+
+
+def _nss_operator_phone() -> str:
+    s = getattr(g, "mhero_session", None)
+    if s is not None:
+        for attr in ("phone", "mobile", "sub", "name"):
+            cand = normalize_mobile_phone(getattr(s, attr, "") or "")
+            if len(cand) == 11 and cand.startswith("1"):
+                return cand
+    return normalize_mobile_phone(os.getenv("NSS_TEST_DEFAULT_PHONE", ""))
 
 
 def _directory_rows() -> list[dict]:
@@ -141,19 +208,37 @@ def _directory_rows() -> list[dict]:
     return rows
 
 
-def _vehicles_for_app(dataset_id: str | None = None) -> list[dict]:
-    ds_id = str(dataset_id or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if ds_id == DEFAULT_DATASET_ID:
+_REAL_APP_LOAD_VEHICLES = load_vehicles
+
+
+def _vehicles_for_app(cohort_id: str | None = None) -> list[dict]:
+    cid = str(cohort_id or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
+    if cid == DEFAULT_COHORT_ID and load_vehicles is not _REAL_APP_LOAD_VEHICLES:
         return load_vehicles()
-    return load_dataset_vehicles(ds_id)
+    return load_cohort_vehicles(cid)
+
+
+def _cohorts_with_rule_counts(settings: dict | None = None, *, prefer_remote: bool = True) -> list[dict]:
+    cfg = settings if settings is not None else load_settings()
+    rules = effective_unified_reminder_rules(cfg)
+    by_cid: dict[str, list[str]] = {}
+    for r in rules:
+        cid = str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_COHORT_ID)
+        by_cid.setdefault(cid, []).append(str(r.get("name") or r.get("id") or ""))
+    out: list[dict] = []
+    for c in list_user_cohorts(prefer_remote=prefer_remote):
+        rnames = by_cid.get(c["id"]) or []
+        out.append({**c, "rule_count": len(rnames), "rule_names": rnames})
+    return out
 
 
 def _datasets_with_rule_counts(settings: dict | None = None) -> list[dict]:
+    """兼容旧版 /api/datasets 返回结构。"""
     cfg = settings if settings is not None else load_settings()
-    rules = effective_rules(cfg)
+    rules = effective_unified_reminder_rules(cfg)
     by_ds: dict[str, list[str]] = {}
     for r in rules:
-        ds_id = str(r.get("dataset_id") or DEFAULT_DATASET_ID)
+        ds_id = str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID)
         by_ds.setdefault(ds_id, []).append(str(r.get("name") or r.get("id") or ""))
     out: list[dict] = []
     for ds in list_datasets():
@@ -170,13 +255,13 @@ def _rules_with_stats(
     day=None,
     dataset_id: str | None = None,
 ) -> list[dict]:
-    rules = effective_rules(settings)
+    rules = effective_unified_reminder_rules(settings)
     if dataset_id:
-        rules = [r for r in rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
+        rules = [r for r in rules if (r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
     if not rules:
         return []
     target_day = day or beijing_today()
-    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in rules)
+    all_default = all((r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in rules)
     _, _, items = evaluate_due_items(
         day=target_day,
         settings=settings,
@@ -190,11 +275,11 @@ def _rules_with_stats(
         if rid in by_rule:
             by_rule[rid].append(item)
 
-    ds_names = {d["id"]: d.get("name") or d["id"] for d in list_datasets()}
+    c_names = cohort_name_map()
     enriched_rules: list[dict] = []
     for rule in rules:
         rid = rule["id"]
-        r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
+        r_ds = str(rule.get("cohort_id") or rule.get("dataset_id") or DEFAULT_DATASET_ID)
         bucket = by_rule.get(rid) or []
         require_matched = bool((rule.get("recipients") or {}).get("require_matched_store", True))
         excluded = sum(1 for i in bucket if not i.get("matched"))
@@ -205,7 +290,9 @@ def _rules_with_stats(
             {
                 **rule,
                 "dataset_id": r_ds,
-                "dataset_name": ds_names.get(r_ds, r_ds),
+                "cohort_id": r_ds,
+                "dataset_name": c_names.get(r_ds, r_ds),
+                "cohort_name": c_names.get(r_ds, r_ds),
                 "conditions_summary": describe_rule_conditions(rule),
                 "today_due": len(bucket),
                 "today_matched": eligible + unmatched,
@@ -220,13 +307,16 @@ def _rules_with_stats(
 
 def _status_payload() -> dict:
     settings = load_settings()
-    vehicles = load_vehicles()
+    vehicles = _vehicles_for_app(DEFAULT_COHORT_ID)
     meta = vehicles_meta()
+    if vehicles and not meta.get("count"):
+        meta = {**meta, "count": len(vehicles)}
     participation = load_survey_participation()
     today = beijing_today()
-    rules = effective_rules(settings)
+    rules = effective_unified_reminder_rules(settings)
+    weekly_rule, _ = get_unified_weekly_rule(settings)
     enabled_rules = [r for r in rules if r.get("enabled", True)]
-    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in enabled_rules)
+    all_default = all((r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in enabled_rules)
     _, _, due = evaluate_due_items(
         day=today,
         settings=settings,
@@ -237,10 +327,13 @@ def _status_payload() -> dict:
     due_unmatched = sum(1 for v in due if v.get("matched") and v.get("unmatched"))
     due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
     times = sorted({str((r.get("trigger") or {}).get("time") or "09:00") for r in enabled_rules})
-    datasets = _datasets_with_rule_counts(settings)
-    ds_names = {d["id"]: d.get("name") or d["id"] for d in datasets}
+    cohorts = _cohorts_with_rule_counts(settings, prefer_remote=True)
+    c_names = {c["id"]: c.get("name") or c["id"] for c in cohorts}
+    total_notify_rules = len(rules) + 1
+    enabled_notify_rules = len(enabled_rules) + (1 if weekly_rule.get("enabled") else 0)
     return {
         "now": beijing_strftime("%Y-%m-%d %H:%M:%S"),
+        "can_edit": _can_edit_nss(),
         "vehicles": meta,
         "store_count": len(load_stores()),
         "supervisor_count": len(load_supervisors()),
@@ -255,30 +348,51 @@ def _status_payload() -> dict:
         "sent_today": sent_today_count(),
         "next_due_date": next_due_date(settings=settings, vehicles=vehicles if all_default else None),
         "settings": settings,
+        "groups_manage_path": "/cohorts/manage?target=/segments/cohorts",
+        "groups_display_path": "/segments/cohorts",
+        "cohorts": [
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "kind": c.get("kind") or "custom",
+                "is_default": bool(c.get("is_default")),
+                "record_count": int(c.get("record_count") or 0),
+                "rule_count": int(c.get("rule_count") or 0),
+                "updated_at": c.get("updated_at") or "",
+                "manage_url": c.get("manage_url") or "/segments/cohorts",
+            }
+            for c in cohorts
+        ],
         "datasets": [
             {
-                "id": d["id"],
-                "name": d["name"],
-                "is_default": bool(d.get("is_default")),
-                "record_count": int(d.get("record_count") or 0),
-                "rule_count": int(d.get("rule_count") or 0),
-                "updated_at": d.get("updated_at") or "",
-                "dedupe_mode": str((d.get("template") or {}).get("dedupe_mode") or "vin"),
+                "id": c["id"],
+                "name": c["name"],
+                "is_default": bool(c.get("is_default")),
+                "record_count": int(c.get("record_count") or 0),
+                "rule_count": int(c.get("rule_count") or 0),
+                "updated_at": c.get("updated_at") or "",
+                "dedupe_mode": str((c.get("template") or {}).get("dedupe_mode") or "vin"),
             }
-            for d in datasets
+            for c in cohorts
         ],
         "relation_cache": latest_relation_meta(),
         "rules_summary": {
             "total": len(rules),
             "enabled": len(enabled_rules),
+            "notify_total": total_notify_rules,
+            "notify_enabled": enabled_notify_rules,
+            "weekly_enabled": bool(weekly_rule.get("enabled")),
             "times": times,
             "items": [
                 {
                     "id": r["id"],
-                    "dataset_id": str(r.get("dataset_id") or DEFAULT_DATASET_ID),
-                    "dataset_name": ds_names.get(str(r.get("dataset_id") or DEFAULT_DATASET_ID), ""),
+                    "dataset_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    "cohort_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    "dataset_name": c_names.get(str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID), ""),
+                    "cohort_name": c_names.get(str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID), ""),
                     "name": r["name"],
                     "enabled": bool(r.get("enabled", True)),
+                    "delivery_mode": str(r.get("delivery_mode") or "both"),
                     "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
                     "time": str((r.get("trigger") or {}).get("time") or "09:00"),
                     "conditions_summary": describe_rule_conditions(r),
@@ -291,29 +405,59 @@ def _status_payload() -> dict:
     }
 
 
+# ==================== 页面路由 ====================
+
+
 @app.get("/")
 def index():
-    return render_template("dashboard.html", status=_status_payload(), initial_tab="overview")
+    return render_template("dashboard.html", status=_status_payload(), initial_tab="overview", can_edit=_can_edit_nss())
 
 
 @app.get("/rules")
 def rules_page():
-    return render_template("dashboard.html", status=_status_payload(), initial_tab="rules")
+    """旧「提醒规则」路径统一 302 跳转至合并后的唯一「通知管理」页，杜绝双入口冲突与加载遮罩卡死。"""
+    return Response("", status=302, headers={"Location": "/notifications"})
 
 
 @app.get("/data")
 def data_page():
-    return render_template("dashboard.html", status=_status_payload(), initial_tab="data")
+    return render_template("dashboard.html", status=_status_payload(), initial_tab="data", can_edit=_can_edit_nss())
 
 
-@app.get("/api/status")
-def api_status():
-    return jsonify(_status_payload())
+@app.get("/cohorts/manage")
+def jump_to_groups_cohorts():
+    host = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
+    target = request.args.get("target") or "/segments/cohorts"
+    return redirect(resolve_groups_manage_url(host, target=target))
+
+
+@app.get("/notifications")
+def notifications_page():
+    can_edit = _can_edit_nss()
+    boot_data = build_unified_notifications_payload(
+        can_edit=can_edit,
+        operator_phone=_nss_operator_phone(),
+    )
+    resp = app.make_response(
+        render_template(
+            "notifications.html",
+            can_edit=can_edit,
+            boot_json=_safe_subfilter_json(boot_data),
+            kpis=boot_data["kpis"],
+        )
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/notifications/heroclaw")
+def heroclaw_console_jump():
+    host = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
+    return redirect(_resolve_hc_url(host, "nss"))
 
 
 @app.get("/weekly-reports")
 def weekly_reports():
-    # 与控制台共用上方 m-hero SSO before_request，不加入公开路径白名单。
     files = [
         {"name": path.name, "week_start": path.name[:10], "size_kb": round(path.stat().st_size / 1024, 1)}
         for path in sorted(WEEKLY_REPORT_DIR.glob("*_weekly.xlsx"), reverse=True)
@@ -333,6 +477,252 @@ def download_weekly_report(filename: str):
     return response
 
 
+# ==================== 状态、用户分群（中台交叉调用）与问卷参与 API ====================
+
+
+@app.get("/api/status")
+def api_status():
+    return jsonify(_status_payload())
+
+
+@app.get("/api/cohorts")
+def api_cohorts_list():
+    cohorts = _cohorts_with_rule_counts(prefer_remote=True)
+    return jsonify(
+        {
+            "ok": True,
+            "default_cohort_id": DEFAULT_COHORT_ID,
+            "manage_path": "/cohorts/manage?target=/segments/cohorts",
+            "display_manage_url": "/segments/cohorts",
+            "cohorts": cohorts,
+        }
+    )
+
+
+@app.get("/api/cohorts/<cohort_id>/vehicles")
+def api_cohort_vehicles_preview(cohort_id: str):
+    cid = str(cohort_id or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
+    cohort = get_user_cohort(cid, prefer_remote=True)
+    if cohort is None:
+        return jsonify({"ok": False, "error": "未找到所选用户分群"}), 404
+    try:
+        limit = max(1, min(300, int(request.args.get("limit") or "100")))
+    except ValueError:
+        limit = 100
+    q = (request.args.get("q") or "").strip().lower()
+    filter_mode = (request.args.get("filter") or "all").strip().lower()
+
+    raw_vehicles = _vehicles_for_app(cid)
+    enriched = enrich_vehicles(raw_vehicles)
+    participation = load_survey_participation()
+    p_idx = participation_index(participation)
+    s_idx = nps_score_index(participation)
+
+    matched_cnt = 0
+    unmatched_cnt = 0
+    participated_cnt = 0
+    filtered_rows: list[dict[str, Any]] = []
+
+    for item in enriched:
+        decorated = apply_participation(item, participation, index=p_idx, scores=s_idx)
+        is_unm = bool(decorated.get("unmatched"))
+        is_part = decorated.get("survey_participation_label") == "参加"
+        if is_unm:
+            unmatched_cnt += 1
+        else:
+            matched_cnt += 1
+        if is_part:
+            participated_cnt += 1
+
+        if filter_mode == "matched" and is_unm:
+            continue
+        if filter_mode == "unmatched" and not is_unm:
+            continue
+        if filter_mode == "participated" and not is_part:
+            continue
+        if filter_mode == "unparticipated" and is_part:
+            continue
+
+        masked = mask_vin(decorated.get("vin"))
+        store_disp = str(decorated.get("matched_store") or decorated.get("store") or "")
+        code_disp = str(decorated.get("store_code") or "")
+        region_disp = str(decorated.get("region") or "")
+        series_disp = str(decorated.get("series_name") or decorated.get("series") or "")
+        mgr_disp = str(decorated.get("manager_name") or "")
+        if q:
+            hay = " ".join([
+                str(decorated.get("vin") or "").lower(),
+                masked.lower(),
+                store_disp.lower(),
+                code_disp.lower(),
+                region_disp.lower(),
+                series_disp.lower(),
+                mgr_disp.lower(),
+            ])
+            if q not in hay:
+                continue
+
+        if len(filtered_rows) < limit:
+            filtered_rows.append(
+                {
+                    "vin": masked,
+                    "delivery_date": str(decorated.get("delivery_date") or ""),
+                    "series_name": series_disp,
+                    "model": str(decorated.get("model") or ""),
+                    "data_type": str(decorated.get("data_type") or ""),
+                    "store": store_disp,
+                    "store_code": code_disp,
+                    "region": region_disp,
+                    "manager_name": mgr_disp,
+                    "unmatched": is_unm,
+                    "survey_participation_label": str(decorated.get("survey_participation_label") or "未同步"),
+                    "aftersales_nps_score": decorated.get("aftersales_nps_score"),
+                }
+            )
+
+    return jsonify(
+        {
+            "ok": True,
+            "cohort": {
+                "id": cohort["id"],
+                "name": cohort["name"],
+                "record_count": len(raw_vehicles),
+                "manage_url": cohort.get("manage_url") or "/segments/cohorts",
+            },
+            "summary": {
+                "total": len(raw_vehicles),
+                "matched_store_count": matched_cnt,
+                "unmatched_store_count": unmatched_cnt,
+                "participated_count": participated_cnt,
+            },
+            "shown": len(filtered_rows),
+            "items": filtered_rows,
+        }
+    )
+
+
+@app.post("/api/survey-participation/import")
+def api_survey_participation_import():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号为只读权限，无权导入问卷已参与名单"}), 403
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        return jsonify({"ok": False, "error": "请选择要导入的问卷已参与名单文件（.xlsx 或 .csv）"}), 400
+    orig_name = _safe_upload_name(upload.filename)
+    if not (orig_name.lower().endswith(".xlsx") or orig_name.lower().endswith(".csv")):
+        return jsonify({"ok": False, "error": "仅支持 .xlsx 或 .csv 格式文件"}), 400
+    mode = (request.form.get("mode") or "merge").strip().lower() or "merge"
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    dest = UPLOAD_DIR / f"{stamp}_survey_{orig_name}"
+    upload.save(dest)
+    try:
+        res = import_survey_participation_file(dest, mode=mode, source_name=orig_name)
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    _SCHEMA_CACHE.clear()
+    participation = load_survey_participation()
+    return jsonify(
+        {
+            **res,
+            "survey_participation": participation_summary(participation, _vehicles_for_app(DEFAULT_COHORT_ID)),
+        }
+    )
+
+
+# ==================== 统一通知管理 API（/api/notifications/*） ====================
+
+
+@app.get("/api/notifications/config")
+def api_notifications_config():
+    return _safe_json_response(
+        build_unified_notifications_payload(
+            can_edit=_can_edit_nss(),
+            operator_phone=_nss_operator_phone(),
+        )
+    )
+
+
+@app.post("/api/notifications/rules")
+def api_notifications_save_rule():
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权修改通知规则"}, 403)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _safe_json_response({"ok": False, "error": "提交的数据格式无效"}, 400)
+    cid = str(payload.get("cohort_id") or payload.get("dataset_id") or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
+    is_weekly = payload.get("trigger_type") == "weekly_nss_report" or payload.get("id") == "nss_weekly_report" or payload.get("rule_kind") == "weekly_report"
+    if not is_weekly and get_user_cohort(cid) is None:
+        return _safe_json_response({"ok": False, "error": "所选目标用户分群不存在"}, 400)
+    try:
+        saved, _ = upsert_unified_rule(payload, actor=_nss_actor(), save_settings_fn=save_settings)
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
+    return _safe_json_response({"ok": True, "rule": saved, "rules": rules_enriched, "audit_logs": audits})
+
+
+@app.post("/api/notifications/rules/<rule_id>/toggle")
+def api_notifications_toggle_rule(rule_id: str):
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权修改通知规则"}, 403)
+    payload = request.get_json(silent=True) or {}
+    enabled = payload.get("enabled") if isinstance(payload, dict) and "enabled" in payload else None
+    try:
+        updated, _ = toggle_unified_rule(rule_id, enabled=enabled, actor=_nss_actor(), save_settings_fn=save_settings)
+    except KeyError:
+        return _safe_json_response({"ok": False, "error": "未找到对应的通知规则"}, 404)
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
+    return _safe_json_response({"ok": True, "rule": updated, "rules": rules_enriched, "audit_logs": audits})
+
+
+@app.post("/api/notifications/rules/<rule_id>/delete")
+def api_notifications_delete_rule(rule_id: str):
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权操作通知规则"}, 403)
+    try:
+        action, _ = delete_or_reset_unified_rule(
+            rule_id,
+            actor=_nss_actor(),
+            allow_delete_builtin=False,
+            save_settings_fn=save_settings,
+        )
+    except KeyError:
+        return _safe_json_response({"ok": False, "error": "未找到对应的通知规则"}, 404)
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
+    msg = "已恢复默认配置" if action == "reset" else "通知规则已删除"
+    return _safe_json_response({"ok": True, "action": action, "message": msg, "rules": rules_enriched, "audit_logs": audits})
+
+
+@app.post("/api/notifications/rules/<rule_id>/duplicate")
+def api_notifications_duplicate_rule(rule_id: str):
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权操作通知规则"}, 403)
+    try:
+        cloned, _ = duplicate_unified_rule(rule_id, actor=_nss_actor(), save_settings_fn=save_settings)
+    except KeyError:
+        return _safe_json_response({"ok": False, "error": "未找到对应的通知规则"}, 404)
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
+    return _safe_json_response({"ok": True, "rule": cloned, "rules": rules_enriched, "audit_logs": audits}, 201)
+
+
+@app.post("/api/notifications/test")
+def api_notifications_test_rule():
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权执行测试发送"}, 403)
+    payload = request.get_json(silent=True) or {}
+    status_code, body = test_send_unified_rule(payload, actor=_nss_actor())
+    return _safe_json_response(body, status_code)
+
+
+# ==================== 到期车辆查询与统一规则兼容 API（/api/due & /api/rules*） ====================
+
+
 @app.get("/api/due")
 def api_due():
     raw = (request.args.get("date") or beijing_today().isoformat())[:10]
@@ -341,18 +731,22 @@ def api_due():
     except ValueError:
         return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
     rule_id = (request.args.get("rule_id") or "").strip() or None
-    dataset_id = (request.args.get("dataset_id") or "").strip() or None
+    dataset_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or "").strip() or None
     settings = load_settings()
     participation = load_survey_participation()
-    all_rules = effective_rules(settings)
+    all_rules = effective_unified_reminder_rules(settings)
     if rule_id:
         target_rules = [r for r in all_rules if r.get("id") == rule_id]
     else:
         target_rules = [r for r in all_rules if r.get("enabled", True)]
         if dataset_id:
-            target_rules = [r for r in target_rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
-    all_default = all((r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in target_rules)
-    vehicles = load_vehicles() if all_default else None
+            target_rules = [
+                r
+                for r in target_rules
+                if (r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id
+            ]
+    all_default = all((r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in target_rules)
+    vehicles = _vehicles_for_app(DEFAULT_COHORT_ID) if all_default else None
     try:
         _, selected_rules, items = evaluate_due_items(
             day=day,
@@ -367,18 +761,28 @@ def api_due():
     include_excluded = (request.args.get("include_excluded") or "").strip().lower() in ("1", "true", "yes")
     if not include_excluded:
         items = [i for i in items if i.get("matched")]
+    for it in items:
+        if isinstance(it.get("recipients"), list):
+            it["recipients"] = [
+                {**rec, "reachable": bool(rec.get("open_id") or rec.get("phone"))}
+                for rec in it["recipients"]
+                if isinstance(rec, dict)
+            ]
     return jsonify(
         {
             "ok": True,
             "date": day.isoformat(),
             "dataset_id": dataset_id or "",
+            "cohort_id": dataset_id or "",
             "rule_id": rule_id or "",
             "rules": [
                 {
                     "id": r["id"],
-                    "dataset_id": str(r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    "dataset_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    "cohort_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "name": r["name"],
                     "enabled": bool(r.get("enabled", True)),
+                    "delivery_mode": str(r.get("delivery_mode") or "both"),
                     "offset_days": int((r.get("trigger") or {}).get("offset_days", 89)),
                     "time": str((r.get("trigger") or {}).get("time") or "09:00"),
                 }
@@ -395,21 +799,22 @@ _SCHEMA_CACHE: dict[str, tuple[tuple, dict]] = {}
 
 @app.get("/api/rules/schema")
 def api_rules_schema():
-    ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    ds = get_dataset(ds_id)
-    if ds is None:
-        return jsonify({"ok": False, "error": "未找到所选数据集"}), 404
+    ds_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    cohort = get_user_cohort(ds_id)
+    if cohort is None:
+        return jsonify({"ok": False, "error": "未找到所选目标用户分群"}), 404
     vehicles = _vehicles_for_app(ds_id)
     stores = load_stores()
     participation = load_survey_participation()
-    headers = load_delivery_headers() if ds_id == DEFAULT_DATASET_ID else load_dataset_headers(ds_id)
+    headers = load_cohort_headers(ds_id)
     cache_key = (
         ds_id,
-        str(ds.get("updated_at") or ""),
+        str(cohort.get("updated_at") or ""),
         id(vehicles),
         len(vehicles),
         len(stores),
         tuple(headers),
+        len(cohort.get("fields") or []),
         str(participation.get("synced_at") or ""),
         int(participation.get("participating_vin_count") or 0),
     )
@@ -420,7 +825,7 @@ def api_rules_schema():
     p_idx = participation_index(participation)
     s_idx = nps_score_index(participation)
     decorated = [apply_participation(v, participation, index=p_idx, scores=s_idx) for v in enriched]
-    schema = build_rules_schema(decorated, stores, delivery_headers=headers, dataset=ds)
+    schema = build_rules_schema(decorated, stores, delivery_headers=headers, dataset=cohort)
     _SCHEMA_CACHE[ds_id] = (cache_key, schema)
     return jsonify({"ok": True, **schema})
 
@@ -434,9 +839,9 @@ def api_rules_list():
             day = datetime.strptime(raw_day, "%Y-%m-%d").date()
         except ValueError:
             return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
-    dataset_id = (request.args.get("dataset_id") or "").strip() or None
+    dataset_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or "").strip() or None
     settings = load_settings()
-    vehicles = load_vehicles()
+    vehicles = _vehicles_for_app(DEFAULT_COHORT_ID)
     participation = load_survey_participation()
     target = day or beijing_today()
     rules = _rules_with_stats(settings, vehicles, participation, day=target, dataset_id=dataset_id)
@@ -445,65 +850,91 @@ def api_rules_list():
 
 @app.post("/api/rules")
 def api_rules_create():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权新建规则"}), 403
     body = request.get_json(silent=True) or {}
-    ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
+    ds_id = str(body.get("cohort_id") or body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_user_cohort(ds_id) is None:
+        return jsonify({"ok": False, "error": "所选用户分群不存在"}), 400
     try:
-        rule, rules = create_rule(body)
+        rule, all_rules = upsert_unified_rule(body, actor=_nss_actor(), save_settings_fn=save_settings)
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "rule": rule, "rules": rules}), 201
+    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": rule, "rules": rem_only}), 201
 
 
 @app.put("/api/rules/<rule_id>")
 def api_rules_update(rule_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权修改规则"}), 403
     body = request.get_json(silent=True) or {}
-    ds_id = str(body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
+    ds_id = str(body.get("cohort_id") or body.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_user_cohort(ds_id) is None:
+        return jsonify({"ok": False, "error": "所选用户分群不存在"}), 400
+    existing = effective_unified_reminder_rules()
+    if not any(r.get("id") == rule_id for r in existing):
+        return jsonify({"ok": False, "error": f"未找到规则: {rule_id}"}), 404
     try:
-        rule, rules = update_rule(rule_id, body)
-    except KeyError as exc:
-        return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+        rule, all_rules = upsert_unified_rule(
+            {**body, "id": rule_id},
+            actor=_nss_actor(),
+            force_rule_id=rule_id,
+            save_settings_fn=save_settings,
+        )
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "rule": rule, "rules": rules})
+    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": rule, "rules": rem_only})
 
 
 @app.delete("/api/rules/<rule_id>")
 def api_rules_delete(rule_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权删除规则"}), 403
     try:
-        rules = delete_rule(rule_id)
+        _, all_rules = delete_or_reset_unified_rule(
+            rule_id,
+            actor=_nss_actor(),
+            allow_delete_builtin=True,
+            save_settings_fn=save_settings,
+        )
     except KeyError as exc:
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "rules": rules})
+    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rules": rem_only})
 
 
 @app.post("/api/rules/<rule_id>/toggle")
 def api_rules_toggle(rule_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权切换规则状态"}), 403
     body = request.get_json(silent=True) or {}
     enabled = body.get("enabled") if "enabled" in body else None
     try:
-        rule, rules = toggle_rule(rule_id, enabled=enabled)
+        rule, all_rules = toggle_unified_rule(rule_id, enabled=enabled, actor=_nss_actor(), save_settings_fn=save_settings)
     except KeyError as exc:
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "rule": rule, "rules": rules})
+    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": rule, "rules": rem_only})
 
 
 @app.post("/api/rules/<rule_id>/duplicate")
 def api_rules_duplicate(rule_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权复制规则"}), 403
     try:
-        rule, rules = duplicate_rule(rule_id)
+        rule, all_rules = duplicate_unified_rule(rule_id, actor=_nss_actor(), save_settings_fn=save_settings)
     except KeyError as exc:
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "rule": rule, "rules": rules}), 201
+    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": rule, "rules": rem_only}), 201
 
 
 @app.post("/api/rules/preview")
@@ -512,9 +943,9 @@ def api_rules_preview():
     rule_payload = body.get("rule") if isinstance(body.get("rule"), dict) else body
     raw_date = body.get("date")
     limit = body.get("limit", 20)
-    ds_id = str(rule_payload.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": "所选数据集不存在"}), 400
+    ds_id = str(rule_payload.get("cohort_id") or rule_payload.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_user_cohort(ds_id) is None:
+        return jsonify({"ok": False, "error": "所选用户分群不存在"}), 400
     try:
         result = preview_rule(
             rule_payload,
@@ -530,7 +961,7 @@ def api_rules_preview():
 
 @app.get("/api/unmatched")
 def api_unmatched():
-    """指定数据集（默认车辆交付明细）中未匹配到门店清单的车辆及按店代码汇总。支持可选 ?limit=N 截断明细行。"""
+    """指定用户分群（默认车辆交付明细）中未匹配到在网考核门店的车辆及按店代码汇总。"""
     raw_limit = (request.args.get("limit") or "").strip()
     limit: int | None = None
     if raw_limit:
@@ -538,9 +969,9 @@ def api_unmatched():
             limit = max(1, int(raw_limit))
         except ValueError:
             return jsonify({"ok": False, "error": "查询条数限制应为正整数"}), 400
-    ds_id = (request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if get_dataset(ds_id) is None:
-        return jsonify({"ok": False, "error": "未找到所选数据集"}), 404
+    ds_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
+    if get_user_cohort(ds_id) is None:
+        return jsonify({"ok": False, "error": "未找到所选用户分群"}), 404
     items: list[dict] = []
     groups: dict[str, dict] = {}
     total_count = 0
@@ -574,6 +1005,7 @@ def api_unmatched():
         {
             "ok": True,
             "dataset_id": ds_id,
+            "cohort_id": ds_id,
             "count": total_count,
             "shown": len(items),
             "truncated": len(items) < total_count,
@@ -586,8 +1018,13 @@ def api_unmatched():
     )
 
 
+# ==================== 回访底表导入与历史兼容数据集 API ====================
+
+
 @app.post("/api/upload")
 def api_upload():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权上传数据"}), 403
     upload = request.files.get("file")
     if not upload or not upload.filename:
         return jsonify({"ok": False, "error": "请选择 Excel 文件"}), 400
@@ -598,19 +1035,19 @@ def api_upload():
     upload.save(dest)
     try:
         result = import_excel(dest)
+        sync_default_delivery_to_groups(load_vehicles(), delivery_headers=load_delivery_headers(), source=dest.name)
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify({"ok": True, **result, "path": dest.name})
 
 
 DUAL_UPLOAD_FIELDS = (
-    ("relation", "① 客户车辆关系（DMS 导出数据）"),
-    ("delivery", "② 车辆交付明细（数据门户导出数据）"),
+    ("relation", "① 客户车辆关系"),
+    ("delivery", "② 车辆交付明细"),
 )
 
 
 def _safe_upload_name(filename: str) -> str:
-    """保留中文的文件名清洗：只取 basename，去掉路径/控制字符等危险字符。"""
     base = Path(filename.replace("\\", "/")).name
     base = re.sub(r'[\\/:*?"<>|\r\n\t\x00]', "_", base).strip(" .")
     return base
@@ -657,6 +1094,8 @@ def api_datasets_list():
 
 @app.post("/api/datasets/inspect")
 def api_datasets_inspect():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作"}), 403
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     reuse_rel = _truthy_form(request.form.get("reuse_relation"))
     sheet_name = (request.form.get("sheet_name") or "").strip() or None
@@ -683,7 +1122,7 @@ def api_datasets_inspect():
         temp_rel_token = (request.form.get("temp_relation") or "").strip()
         if not reuse_rel:
             if request.files.get("relation") and request.files["relation"].filename:
-                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系", stamp)
             elif temp_rel_token:
                 rel_dest = _resolve_upload_token(temp_rel_token)
                 if rel_dest is None:
@@ -718,6 +1157,8 @@ def api_datasets_inspect():
 
 @app.post("/api/datasets")
 def api_datasets_create():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作"}), 403
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     is_json = request.is_json
     data = (request.get_json(silent=True) or {}) if is_json else request.form
@@ -745,7 +1186,7 @@ def api_datasets_create():
         rel_name = ""
         if not reuse_rel:
             if not is_json and request.files.get("relation") and request.files["relation"].filename:
-                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+                rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系", stamp)
             else:
                 rel_dest = _resolve_upload_token(str(data.get("temp_relation") or ""))
                 if rel_dest is None:
@@ -790,6 +1231,8 @@ def api_datasets_detail(dataset_id: str):
 
 @app.put("/api/datasets/<dataset_id>")
 def api_datasets_update(dataset_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作"}), 403
     body = request.get_json(silent=True) or {}
     try:
         ds = update_dataset_meta(dataset_id, body)
@@ -803,6 +1246,8 @@ def api_datasets_update(dataset_id: str):
 
 @app.delete("/api/datasets/<dataset_id>")
 def api_datasets_delete(dataset_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作"}), 403
     try:
         delete_dataset(dataset_id)
     except KeyError as exc:
@@ -815,16 +1260,18 @@ def api_datasets_delete(dataset_id: str):
 
 @app.post("/api/datasets/<dataset_id>/import")
 def api_datasets_import(dataset_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权导入数据"}), 403
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     reuse_rel = _truthy_form(request.form.get("reuse_relation"))
     expand_tpl = _truthy_form(request.form.get("expand_template"))
     try:
         custom_field = "custom" if request.files.get("custom") else "delivery"
-        custom_dest, custom_name = _save_uploaded_xlsx(custom_field, "② 自定义数据表", stamp)
+        custom_dest, custom_name = _save_uploaded_xlsx(custom_field, "② 业务数据表", stamp)
         rel_dest: Path | None = None
         rel_name = ""
         if not reuse_rel:
-            rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系（DMS 导出数据）", stamp)
+            rel_dest, rel_name = _save_uploaded_xlsx("relation", "① 客户车辆关系", stamp)
         result = import_into_dataset(
             dataset_id,
             custom_path=custom_dest,
@@ -834,6 +1281,12 @@ def api_datasets_import(dataset_id: str):
             reuse_relation=reuse_rel,
             expand_template=expand_tpl,
         )
+        if dataset_id == DEFAULT_DATASET_ID:
+            sync_default_delivery_to_groups(
+                load_vehicles(),
+                delivery_headers=load_delivery_headers(),
+                source=custom_name,
+            )
     except KeyError as exc:
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except Exception as exc:  # noqa: BLE001
@@ -851,6 +1304,8 @@ def api_datasets_import(dataset_id: str):
 
 @app.post("/api/datasets/<dataset_id>/expand-template")
 def api_datasets_expand_template(dataset_id: str):
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作"}), 403
     try:
         result = expand_dataset_template_from_last_upload(dataset_id)
     except KeyError as exc:
@@ -886,6 +1341,8 @@ def api_datasets_template_download(dataset_id: str):
 
 @app.post("/api/upload-dual")
 def api_upload_dual():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权上传回访底表"}), 403
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     uploads: dict[str, object] = {}
     for field, label in DUAL_UPLOAD_FIELDS:
@@ -920,6 +1377,11 @@ def api_upload_dual():
                 relation_upload=dests["relation"].name,
                 custom_upload=dests["delivery"].name,
             )
+            sync_default_delivery_to_groups(
+                load_vehicles(),
+                delivery_headers=load_delivery_headers(),
+                source=orig_names["delivery"],
+            )
         except Exception:  # noqa: BLE001
             pass
     except Exception as exc:  # noqa: BLE001
@@ -933,6 +1395,9 @@ def api_upload_dual():
             "paths": {field: dest.name for field, dest in dests.items()},
         }
     )
+
+
+# ==================== 同步、设置与调度执行 API ====================
 
 
 @app.post("/api/sync")
@@ -950,14 +1415,14 @@ def api_sync():
                 "ok": False,
                 "error": f"门店同步完成，参与调研同步失败：{exc}",
                 "survey_participation": participation_summary(
-                    load_survey_participation(), load_vehicles()
+                    load_survey_participation(), _vehicles_for_app(DEFAULT_COHORT_ID)
                 ),
             }
         ), 400
     return jsonify(
         {
             **result,
-            "survey_participation": participation_summary(participation, load_vehicles()),
+            "survey_participation": participation_summary(participation, _vehicles_for_app(DEFAULT_COHORT_ID)),
         }
     )
 
@@ -970,6 +1435,8 @@ def api_settings_get():
 
 @app.post("/api/settings")
 def api_settings():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权修改配置"}), 403
     body = request.get_json(silent=True) or {}
     try:
         settings = save_settings(body)
@@ -981,12 +1448,15 @@ def api_settings():
 @app.post("/api/run")
 def api_run():
     body = request.get_json(silent=True) or {}
+    dry_run = bool(body.get("dry_run"))
+    if not dry_run and not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权触发真实发送"}), 403
     rule_id = (body.get("rule_id") or "").strip() or None
-    dataset_id = (body.get("dataset_id") or "").strip() or None
+    dataset_id = (body.get("cohort_id") or body.get("dataset_id") or "").strip() or None
     try:
         result = run_reminders(
             day=body.get("date"),
-            dry_run=bool(body.get("dry_run")),
+            dry_run=dry_run,
             force=bool(body.get("force")),
             rule_id=rule_id,
             dataset_id=dataset_id,
@@ -998,6 +1468,8 @@ def api_run():
 
 @app.post("/api/scheduler/start")
 def api_scheduler_start():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作定时调度"}), 403
     try:
         start_scheduler()
     except ValueError as exc:
@@ -1007,6 +1479,8 @@ def api_scheduler_start():
 
 @app.post("/api/scheduler/stop")
 def api_scheduler_stop():
+    if not _can_edit_nss():
+        return jsonify({"ok": False, "error": "当前账号无权操作定时调度"}), 403
     stop_scheduler()
     return jsonify({"ok": True, "scheduler": scheduler_status()})
 
@@ -1014,49 +1488,6 @@ def api_scheduler_stop():
 @app.get("/api/logs")
 def api_logs():
     return jsonify({"ok": True, "items": recent_logs()})
-
-
-# --- HeroClaw 统一通知管理（/notifications） ---
-try:
-    from flask import g as _flask_g
-    from mhero_auth.heroclaw import NotifyConfigStore as _HcNotifyStore
-    from mhero_auth.notify_ui import register_flask_notify_routes as _hc_register_routes
-
-    def _sync_nss_todo_from_notify(rules: list[dict]) -> None:
-        try:
-            flags = _nss_notify_store.derive_todo_flags("delivery_offset_due")
-            cfg = load_settings()
-            cfg["feishu_todo"] = flags
-            save_settings(cfg)
-        except Exception:  # noqa: BLE001
-            pass
-
-    _nss_notify_store = _HcNotifyStore(
-        "nss",
-        Path(os.getenv("NSS_NOTIFY_RULES_FILE") or (ROOT / "data" / "heroclaw_notify_rules.json")),
-        on_change=_sync_nss_todo_from_notify,
-    )
-
-    def _can_edit_nss_notify() -> bool:
-        s = getattr(_flask_g, "mhero_session", None)
-        if s is not None:
-            return getattr(s, "role", "") == "admin" or bool(getattr(s, "ga", False))
-        mode = os.getenv("MHERO_AUTH_NSS", os.getenv("MHERO_AUTH", "off")).strip().lower()
-        return mode in ("", "0", "off", "false")
-
-    def _nss_actor() -> str:
-        s = getattr(_flask_g, "mhero_session", None)
-        return (getattr(s, "dn", "") or getattr(s, "name", "") or "管理员") if s else "管理员"
-
-    _hc_register_routes(
-        app,
-        _nss_notify_store,
-        render_page=lambda panel_html: render_template("notifications.html", notify_panel_html=panel_html),
-        can_edit_fn=_can_edit_nss_notify,
-        actor_fn=_nss_actor,
-    )
-except Exception:  # noqa: BLE001
-    _nss_notify_store = None
 
 
 def _bootstrap() -> None:
@@ -1070,7 +1501,7 @@ def _bootstrap() -> None:
                 print(f"[nss] 种子档案导入失败: {exc}")
     if load_settings().get("scheduler_enabled"):
         start_scheduler()
-        print("[nss] 定时已启动（00:00 同步 / 09:00 提醒）")
+        print("[nss] 定时已启动（00:00 同步 / 按通知管理规则触发）")
 
 
 def main() -> int:

@@ -597,11 +597,12 @@ def next_due_date(
     settings: dict[str, Any] | None = None,
     vehicles: list[dict[str, Any]] | None = None,
 ) -> str:
-    from nss.rules import DEFAULT_DATASET_ID, effective_rules, rule_due_date
+    from nss.notify_store import effective_unified_reminder_rules
+    from nss.rules import DEFAULT_DATASET_ID, rule_due_date
 
     today = beijing_today().isoformat()
     cfg = settings if settings is not None else load_settings()
-    enabled_rules = [r for r in effective_rules(cfg) if r.get("enabled", True)]
+    enabled_rules = [r for r in effective_unified_reminder_rules(cfg) if r.get("enabled", True)]
     if not enabled_rules:
         return ""
     ds_cache: dict[str, list[dict[str, Any]]] = {}
@@ -610,14 +611,11 @@ def next_due_date(
         if vehicles is not None:
             pool = vehicles
         else:
-            r_ds = str(rule.get("dataset_id") or DEFAULT_DATASET_ID)
+            r_ds = str(rule.get("cohort_id") or rule.get("dataset_id") or DEFAULT_DATASET_ID)
             if r_ds not in ds_cache:
-                if r_ds == DEFAULT_DATASET_ID:
-                    ds_cache[r_ds] = load_vehicles()
-                else:
-                    from nss.datasets import load_dataset_vehicles
+                from nss.cohorts import load_cohort_vehicles
 
-                    ds_cache[r_ds] = load_dataset_vehicles(r_ds)
+                ds_cache[r_ds] = load_cohort_vehicles(r_ds)
             pool = ds_cache[r_ds]
         for vehicle in pool:
             due = rule_due_date(vehicle, rule)

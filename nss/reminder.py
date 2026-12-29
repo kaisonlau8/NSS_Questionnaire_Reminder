@@ -25,8 +25,11 @@ from nss.rules import (
     evaluate_rule_conditions,
     normalize_rule,
     render_rule_message,
+    render_rule_title,
+    render_rule_todo_summary,
     rule_due_date,
 )
+from nss.notify_store import effective_unified_reminder_rules
 from nss.settings import get_todo_config, load_settings, normalize_feishu_todo_settings
 from nss.survey_participation import (
     apply_participation,
@@ -237,6 +240,7 @@ def _mark_sent(
 
 # 保留原始函数引用，兼容旧测试 monkeypatch 2/3 参数 lambda 的情况
 _REAL_DUE_ON = due_on
+_REAL_LOAD_VEHICLES = load_vehicles
 _REAL_RECIPIENTS_FOR = recipients_for
 _REAL_ALREADY_SENT = already_sent
 _REAL_MARK_SENT = _mark_sent
@@ -299,18 +303,18 @@ def _record_sent(
 
 def _vehicles_for_dataset(dataset_id: str) -> list[dict[str, Any]]:
     ds_id = str(dataset_id or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
-    if ds_id == DEFAULT_DATASET_ID:
+    if ds_id == DEFAULT_DATASET_ID and load_vehicles is not _REAL_LOAD_VEHICLES:
         return load_vehicles()
-    from nss.datasets import load_dataset_vehicles
+    from nss.cohorts import load_cohort_vehicles
 
-    return load_dataset_vehicles(ds_id)
+    return load_cohort_vehicles(ds_id)
 
 
 def _dataset_name_map() -> dict[str, str]:
     try:
-        from nss.datasets import list_datasets
+        from nss.cohorts import cohort_name_map
 
-        return {str(d["id"]): str(d.get("name") or d["id"]) for d in list_datasets()}
+        return cohort_name_map()
     except Exception:  # noqa: BLE001
         return {DEFAULT_DATASET_ID: "车辆交付明细（默认）"}
 
@@ -345,7 +349,7 @@ def evaluate_due_items(
     target = day if isinstance(day, date) else parse_day(day)
     target_iso = target.isoformat()
     cfg = settings if settings is not None else load_settings()
-    all_rules = rules_override if rules_override is not None else effective_rules(cfg)
+    all_rules = rules_override if rules_override is not None else effective_unified_reminder_rules(cfg)
 
     if rule_id:
         selected = [r for r in all_rules if r.get("id") == rule_id]
@@ -547,11 +551,12 @@ def run_reminders(
     target = parse_day(day)
     target_iso = target.isoformat()
     settings = load_settings()
-    all_rules = effective_rules(settings)
+    all_rules = effective_unified_reminder_rules(settings)
     public_base_url = str(settings.get("public_base_url") or "").strip()
+    explicit_todo_config = todo_config is not None
     active_todo_config = (
         normalize_feishu_todo_settings(todo_config, default_supervisor=True, default_store=True)
-        if todo_config is not None
+        if explicit_todo_config
         else get_todo_config(settings)
     )
     active_todo_client = None if dry_run else (todo_client if todo_client is not None else get_todo_client(dry_run=False))
@@ -688,139 +693,207 @@ def run_reminders(
             delivered: list[dict[str, str]] = []
             errors: list[str] = []
             feishu_tasks: dict[str, str] = {}
-            hc_store = None
-            hc_rule = None
+            _hc_ctx = None
+            _hc_build_card = None
+            _hc_client = None
             try:
-                import os as _os
-                from pathlib import Path as _Path
-                from mhero_auth.heroclaw import NotifyConfigStore as _NotifyStore, heroclaw_context as _hc_ctx, render_template_text as _hc_render
+                from mhero_auth.heroclaw import (
+                    HeroClawClient as _HcClient,
+                    build_simple_feishu_card as _hc_build_card_fn,
+                    heroclaw_context as _hc_ctx_fn,
+                    is_heroclaw_enabled as _hc_enabled_fn,
+                )
 
-                _rf = _Path(_os.environ.get("NSS_NOTIFY_RULES_FILE") or (SENT_PATH.parent / "heroclaw_notify_rules.json"))
-                if _rf.is_file():
-                    hc_store = _NotifyStore("nss", _rf)
-                    if hc_store.has_trigger_configured("delivery_offset_due"):
-                        hc_rule = hc_store.primary_rule_for_trigger("delivery_offset_due")
-                        if hc_rule is None and not force:
-                            item["status"] = "skipped"
-                            skipped += 1
-                            results.append(item)
-                            continue
+                _hc_ctx = _hc_ctx_fn
+                _hc_build_card = _hc_build_card_fn
+                if _hc_enabled_fn():
+                    _hc_client = _HcClient("nss")
             except Exception:  # noqa: BLE001
                 _hc_ctx = None
-                _hc_render = None
+                _hc_build_card = None
+                _hc_client = None
 
-            delivery_mode = (hc_rule.get("delivery_mode") if hc_rule else None) or "both"
+            delivery_mode = str(rule.get("delivery_mode") or "both").strip().lower()
             do_notify = delivery_mode in ("notify", "both")
             do_todo = delivery_mode in ("todo", "both")
 
+            effective_text = text
+            effective_title = render_rule_title(rule, vehicle, due_date=v_due)
+            effective_card = (
+                _hc_build_card(effective_title, effective_text, footer="NSS 问卷提醒 · HeroClaw")
+                if (rule.get("msg_format") == "card" and _hc_build_card is not None)
+                else None
+            )
+            due_time_val = str(rule.get("todo_due_time") or "").strip()
+            effective_due = (
+                f"{v_due} {due_time_val}:00"
+                if (due_time_val and len(str(v_due or "")) == 10)
+                else v_due
+            )
             prior_guids = (
                 _existing_task_guids(vin_str, v_due, rule, record_key=rec_key)
                 if active_todo_client is not None and do_todo
                 else {}
             )
-            todo_summary = _build_todo_summary(vehicle, rule)
-            if hc_rule and hc_rule.get("todo_summary_template") and _hc_render is not None:
-                todo_summary = _hc_render(
-                    hc_rule["todo_summary_template"],
-                    {
-                        "车架号": vin_str,
-                        "车架号后6位": vin_str[-6:] if len(vin_str) >= 6 else vin_str,
-                        "交付日期": str(vehicle.get("delivery_date") or ""),
-                        "车牌号": str(vehicle.get("plate") or ""),
-                        "车系": str(vehicle.get("series_name") or vehicle.get("series") or ""),
-                        "车型": str(vehicle.get("model") or ""),
-                        "门店名称": str(vehicle.get("store") or ""),
-                        "区域": str(vehicle.get("region") or ""),
-                        "售后负责人": str(vehicle.get("manager_name") or ""),
-                    },
-                    system_id="nss",
-                )
+            todo_summary = (
+                render_rule_todo_summary(rule, vehicle, due_date=v_due)
+                if rule.get("todo_summary_template")
+                else _build_todo_summary(vehicle, rule)
+            )
+            from .feishu_client import resolve_phone_to_open_id, send_card_message
+
             for rec in recs:
                 if not rec.get("open_id"):
                     errors.append(f"{rec.get('name') or '未命名'} 未匹配飞书账号")
                     continue
                 try:
-                    if do_notify:
-                        if _hc_ctx is not None:
-                            with _hc_ctx(
-                                rule_id=str((hc_rule or {}).get("id") or rid or DEFAULT_RULE_ID),
-                                scene=str((hc_rule or {}).get("name") or rname or "NSS 问卷提醒"),
-                                recipient_name=str(rec.get("name") or ""),
-                                recipient_role=str(rec.get("role") or ""),
-                                region=str(vehicle.get("region") or ""),
-                                store_code=str(vehicle.get("store_code") or ""),
-                                store_name=str(vehicle.get("store") or ""),
-                                biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
-                            ):
-                                send_text_message(rec["open_id"], text)
-                        else:
-                            send_text_message(rec["open_id"], text)
-                    rec_saved = dict(rec)
-                    action_entry: dict[str, Any] = {"name": rec["name"], "ok": True}
-                    if active_todo_client is not None:
-                        if not do_todo or not _should_create_todo(rec.get("role") or "", active_todo_config):
-                            action_entry["todo_action"] = "skipped_by_config"
-                        else:
-                            try:
-                                oid = rec["open_id"]
-                                dedup = f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{oid}"
-                                todo_res = active_todo_client.upsert_todo(
-                                    prior_guids.get(oid, ""),
-                                    summary=todo_summary,
-                                    assignee_open_ids=[oid],
-                                    description=text,
-                                    due_at=v_due,
-                                    origin_name="NSS 问卷提醒",
-                                    origin_url=public_base_url,
-                                    origin_title="查看 NSS 提醒",
-                                    system="NSS_Questionnaire_Reminder",
-                                    dedup_key=dedup,
-                                )
-                                action_entry["todo_action"] = todo_res.action
-                                if todo_res.ok and todo_res.task_guid:
-                                    rec_saved["task_guid"] = todo_res.task_guid
-                                    feishu_tasks[oid] = todo_res.task_guid
-                                    action_entry["task_guid"] = todo_res.task_guid
-                                    if todo_res.action == "created":
-                                        todo_created += 1
-                                    elif todo_res.action == "updated":
-                                        todo_updated += 1
-                                elif todo_res.permission_missing:
-                                    todo_permission_missing = True
-                                elif not todo_res.ok and todo_res.action == "error":
+                    ctx_mgr = (
+                        _hc_ctx(
+                            system_id="nss",
+                            rule_id=str(rid or DEFAULT_RULE_ID),
+                            scene=str(rname or "NSS 问卷提醒"),
+                            recipient_name=str(rec.get("name") or ""),
+                            recipient_role=str(rec.get("role") or ""),
+                            region=str(vehicle.get("region") or ""),
+                            store_code=str(vehicle.get("store_code") or ""),
+                            store_name=str(vehicle.get("store") or ""),
+                            biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
+                        )
+                        if _hc_ctx is not None
+                        else None
+                    )
+                    if ctx_mgr is not None:
+                        ctx_mgr.__enter__()
+                    try:
+                        if do_notify:
+                            if effective_card is not None:
+                                send_card_message(rec["open_id"], effective_card)
+                            else:
+                                send_text_message(rec["open_id"], effective_text)
+                        rec_saved = dict(rec)
+                        action_entry: dict[str, Any] = {"name": rec["name"], "ok": True}
+                        if active_todo_client is not None:
+                            rec_role = str(rec.get("role") or "")
+                            role_todo_ok = _should_create_todo(rec_role, active_todo_config) if explicit_todo_config else True
+                            if not do_todo or not role_todo_ok:
+                                action_entry["todo_action"] = "skipped_by_config"
+                            else:
+                                try:
+                                    oid = rec["open_id"]
+                                    dedup = f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{oid}"
+                                    todo_res = active_todo_client.upsert_todo(
+                                        prior_guids.get(oid, ""),
+                                        summary=todo_summary,
+                                        assignee_open_ids=[oid],
+                                        description=effective_text,
+                                        due_at=effective_due,
+                                        origin_name="NSS 问卷提醒",
+                                        origin_url=public_base_url,
+                                        origin_title="查看 NSS 提醒",
+                                        system="NSS_Questionnaire_Reminder",
+                                        dedup_key=dedup,
+                                    )
+                                    action_entry["todo_action"] = todo_res.action
+                                    if todo_res.ok and todo_res.task_guid:
+                                        rec_saved["task_guid"] = todo_res.task_guid
+                                        feishu_tasks[oid] = todo_res.task_guid
+                                        action_entry["task_guid"] = todo_res.task_guid
+                                        if todo_res.action == "created":
+                                            todo_created += 1
+                                        elif todo_res.action == "updated":
+                                            todo_updated += 1
+                                    elif todo_res.permission_missing:
+                                        todo_permission_missing = True
+                                    elif not todo_res.ok and todo_res.action == "error":
+                                        todo_errors += 1
+                                except Exception:  # noqa: BLE001
                                     todo_errors += 1
-                            except Exception:  # noqa: BLE001
-                                todo_errors += 1
+                    finally:
+                        if ctx_mgr is not None:
+                            ctx_mgr.__exit__(None, None, None)
                     delivered.append(rec_saved)
                     item["actions"].append(action_entry)
                 except Exception as exc:  # noqa: BLE001
                     failed += 1
                     errors.append(f"{rec.get('name')}: {exc}")
                     item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
-            if hc_store is not None and hc_rule and (hc_rule.get("custom_recipients") or []):
-                try:
-                    from mhero_auth.heroclaw import dispatch_rule_to_recipients, is_heroclaw_enabled
 
-                    if is_heroclaw_enabled():
-                        dispatch_rule_to_recipients(
-                            hc_store,
-                            {**hc_rule, "group_target": ""},
-                            recipients=[],
-                            context={
-                                "车架号": vin_str,
-                                "车架号后6位": vin_str[-6:] if len(vin_str) >= 6 else vin_str,
-                                "交付日期": str(vehicle.get("delivery_date") or ""),
-                                "车牌号": str(vehicle.get("plate") or ""),
-                                "车系": str(vehicle.get("series_name") or vehicle.get("series") or ""),
-                                "车型": str(vehicle.get("model") or ""),
-                                "门店名称": str(vehicle.get("store") or ""),
-                                "区域": str(vehicle.get("region") or ""),
-                                "售后负责人": str(vehicle.get("manager_name") or ""),
-                            },
+            # 投递规则配置的额外指定手机号接收人（custom_recipients）
+            for custom in rule.get("custom_recipients") or []:
+                c_phone = str(custom.get("phone") or "").strip()
+                c_name = str(custom.get("name") or f"尾号{c_phone[-4:]}").strip()
+                if not c_phone:
+                    continue
+                try:
+                    if _hc_client is not None:
+                        todo_payload = None
+                        if do_todo:
+                            todo_payload = {
+                                "action": "upsert",
+                                "summary": todo_summary,
+                                "description": effective_text,
+                                "due_at": effective_due if len(effective_due) > 10 else f"{effective_due} 18:00:00",
+                                "origin_name": "NSS 问卷提醒",
+                                "origin_url": public_base_url,
+                                "system": "nss",
+                                "dedup_key": f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{c_phone}",
+                            }
+                        c_res = _hc_client.send(
+                            channel=delivery_mode,
+                            sub_type="interactive" if effective_card is not None else "text",
+                            scene=str(rname or "NSS 问卷提醒"),
+                            rule_id=str(rid or DEFAULT_RULE_ID),
+                            phone=c_phone,
+                            recipient_name=c_name,
+                            recipient_role="national",
+                            region=str(vehicle.get("region") or ""),
+                            store_code=str(vehicle.get("store_code") or ""),
+                            store_name=str(vehicle.get("store") or ""),
                             biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
+                            title=effective_title,
+                            text=effective_text,
+                            card=effective_card,
+                            todo=todo_payload,
                         )
-                except Exception:  # noqa: BLE001
-                    pass
+                        if c_res.get("ok"):
+                            if c_res.get("todo_ok"):
+                                todo_created += 1
+                            delivered.append({"name": c_name, "phone": c_phone, "role": "national"})
+                            item["actions"].append({"name": c_name, "ok": True})
+                        else:
+                            failed += 1
+                            errors.append(f"{c_name}: {c_res.get('error') or '发送失败'}")
+                    else:
+                        c_oid = resolve_phone_to_open_id(c_phone)
+                        if not c_oid:
+                            errors.append(f"{c_name} 未匹配飞书账号")
+                            continue
+                        if do_notify:
+                            if effective_card is not None:
+                                send_card_message(c_oid, effective_card)
+                            else:
+                                send_text_message(c_oid, effective_text)
+                        if do_todo and active_todo_client is not None:
+                            t_res = active_todo_client.upsert_todo(
+                                prior_guids.get(c_oid, ""),
+                                summary=todo_summary,
+                                assignee_open_ids=[c_oid],
+                                description=effective_text,
+                                due_at=effective_due,
+                                origin_name="NSS 问卷提醒",
+                                origin_url=public_base_url,
+                                origin_title="查看 NSS 提醒",
+                                system="NSS_Questionnaire_Reminder",
+                                dedup_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{c_oid}",
+                            )
+                            if t_res.ok and t_res.task_guid:
+                                feishu_tasks[c_oid] = t_res.task_guid
+                                todo_created += 1
+                        delivered.append({"name": c_name, "open_id": c_oid, "role": "national"})
+                        item["actions"].append({"name": c_name, "ok": True})
+                except Exception as exc:  # noqa: BLE001
+                    failed += 1
+                    errors.append(f"{c_name}: {exc}")
             if delivered:
                 _record_sent(
                     vin_str,

@@ -458,3 +458,184 @@ def sync_survey_participation(
     }
     save_json(cache_path, payload)
     return payload
+
+
+_VIN_IMPORT_EXACT = frozenset({
+    "vin",
+    "vin码",
+    "vin号",
+    "车架号",
+    "底盘号",
+    "车辆识别代号",
+    "车辆识别号",
+    "vin_code",
+    "vincode",
+})
+_VIN_IMPORT_HINT_RE = re.compile(r"(?:^vin|vin码|车架号|底盘号|车辆识别)", re.IGNORECASE)
+_VIN_17_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
+_NPS_IMPORT_HINT_RE = re.compile(
+    r"(?:^12\s*[.．、:：)）]|第\s*12\s*题|售后\s*nps|用户打分.*售后|售后服务.*满意)",
+    re.IGNORECASE,
+)
+
+
+def _read_tabular_rows(path: Path) -> list[list[Any]]:
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        import csv
+
+        raw_bytes = path.read_bytes()
+        text = ""
+        for enc in ("utf-8-sig", "utf-8", "gb18030"):
+            try:
+                text = raw_bytes.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            text = raw_bytes.decode("utf-8", errors="replace")
+        return [list(row) for row in csv.reader(text.splitlines())]
+    if suffix == ".xlsx":
+        from openpyxl import load_workbook
+
+        wb = load_workbook(path, data_only=True)
+        try:
+            chosen = None
+            for ws in wb.worksheets:
+                peek = list(ws.iter_rows(min_row=1, max_row=4, values_only=True))
+                if any(any(str(c or "").strip() for c in r) for r in peek):
+                    chosen = ws
+                    break
+            ws = chosen or wb.active
+            return [list(r) for r in ws.iter_rows(values_only=True)]
+        finally:
+            wb.close()
+    raise ValueError("仅支持上传 .xlsx 或 .csv 格式的问卷已参与名单")
+
+
+def import_survey_participation_file(
+    file_path: Path | str,
+    *,
+    mode: str = "merge",
+    source_name: str = "",
+    cache_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """从上传的 .xlsx / .csv 文件导入「NSS 问卷已参与名单」（用于剔除已填问卷客户）。
+
+    - 自动识别表头行、VIN/车架号列及可选的售后 NPS 打分列（第 12 题 / 售后 NPS，0~10 整数）。
+    - mode="merge"（默认）：与现有已参与名单合并去重；mode="replace"：以本次上传名单整体替换。
+    """
+    if mode not in ("merge", "replace"):
+        raise ValueError("导入模式仅支持合并（merge）或替换（replace）")
+    src_path = Path(file_path)
+    rows = _read_tabular_rows(src_path)
+    non_empty_rows = [r for r in rows if r and any(str(c or "").strip() for c in r)]
+    if not non_empty_rows:
+        raise ValueError("上传的问卷名单为空，请检查文件内容")
+
+    # 在前 5 行内定位表头行与 VIN 列
+    header_idx = -1
+    vin_col_idx = -1
+    nps_col_idx = -1
+    scan_limit = min(5, len(non_empty_rows))
+    for r_i in range(scan_limit):
+        cells = [str(c or "").strip() for c in non_empty_rows[r_i]]
+        for c_i, col_name in enumerate(cells):
+            if col_name.lower() in _VIN_IMPORT_EXACT or _VIN_IMPORT_HINT_RE.search(col_name):
+                header_idx = r_i
+                vin_col_idx = c_i
+                break
+        if vin_col_idx >= 0:
+            for c_i, col_name in enumerate(cells):
+                if c_i == vin_col_idx or not col_name:
+                    continue
+                if col_name == AFTERSALES_NPS_FIELD or _NPS_IMPORT_HINT_RE.search(col_name):
+                    nps_col_idx = c_i
+                    break
+            break
+
+    # 若无显式 VIN 表头，按 17 位标准 VIN 抽样自动探测（兼容单列纯 VIN 名单）
+    if vin_col_idx < 0:
+        max_cols = max(len(r) for r in non_empty_rows[:50])
+        best_col = -1
+        best_hits = 0
+        for c_i in range(max_cols):
+            hits = 0
+            for r in non_empty_rows[:50]:
+                if c_i < len(r):
+                    cand = normalize_vin(r[c_i])
+                    if _VIN_17_RE.fullmatch(cand):
+                        hits += 1
+            if hits > best_hits:
+                best_hits = hits
+                best_col = c_i
+        if best_col >= 0 and best_hits >= 1:
+            vin_col_idx = best_col
+            first_val = normalize_vin(non_empty_rows[0][best_col] if best_col < len(non_empty_rows[0]) else "")
+            header_idx = -1 if _VIN_17_RE.fullmatch(first_val) else 0
+        else:
+            raise ValueError("未识别到车架号（VIN）列，请确认文件包含「VIN」或「车架号」表头")
+
+    data_slice = non_empty_rows[header_idx + 1 :] if header_idx >= 0 else non_empty_rows
+    records: list[dict[str, Any]] = []
+    for r in data_slice:
+        raw_vin = r[vin_col_idx] if vin_col_idx < len(r) else ""
+        rec: dict[str, Any] = {VIN_FIELD: raw_vin}
+        if nps_col_idx >= 0 and nps_col_idx < len(r):
+            rec[AFTERSALES_NPS_FIELD] = r[nps_col_idx]
+        records.append(rec)
+
+    built = build_participation(records)
+    imported_vins = set(built["participating_vins"])
+    if not imported_vins:
+        raise ValueError("文件中未提取到有效的车架号（VIN），请核对名单内容")
+
+    target_cache = Path(cache_path) if cache_path is not None else Path(SURVEY_PARTICIPATION_PATH)
+    previous = load_survey_participation(target_cache)
+    prev_vins = participation_index(previous) if mode == "merge" else set()
+    prev_scores = nps_score_index(previous) if mode == "merge" else {}
+
+    merged_vins = sorted(prev_vins | imported_vins)
+    merged_scores = dict(prev_scores)
+    merged_scores.update(built["aftersales_nps_scores"])
+    merged_scores = dict(sorted(merged_scores.items()))
+    new_vin_count = len(imported_vins - prev_vins)
+    now_str = beijing_strftime("%Y-%m-%d %H:%M:%S")
+    display_src = str(source_name or src_path.name).strip()
+
+    payload = {
+        "ok": True,
+        "synced_at": now_str,
+        "last_attempt_at": now_str,
+        "last_error": "",
+        "source": {
+            **(dict(previous.get("source") or {}) if isinstance(previous.get("source"), dict) else {}),
+            "last_import_file": display_src,
+            "last_import_mode": mode,
+            "last_import_at": now_str,
+        },
+        "participating_vins": merged_vins,
+        "participating_vin_count": len(merged_vins),
+        "aftersales_nps_scores": merged_scores,
+        "aftersales_nps_scored_count": len(merged_scores),
+        "diagnostics": {
+            "table_row_count": len(data_slice),
+            "empty_vin_count": int(built["diagnostics"]["empty_vin_count"]),
+            "unique_vin_count": len(merged_vins),
+            "duplicate_vin_count": int(built["diagnostics"]["duplicate_vin_count"]),
+        },
+    }
+    save_json(target_cache, payload)
+    return {
+        "ok": True,
+        "mode": mode,
+        "source_name": display_src,
+        "synced_at": now_str,
+        "imported_vin_count": len(imported_vins),
+        "new_vin_count": new_vin_count,
+        "imported_scored_count": len(built["aftersales_nps_scores"]),
+        "total_participating_count": len(merged_vins),
+        "total_scored_count": len(merged_scores),
+        "empty_vin_count": int(built["diagnostics"]["empty_vin_count"]),
+        "duplicate_vin_count": int(built["diagnostics"]["duplicate_vin_count"]),
+    }

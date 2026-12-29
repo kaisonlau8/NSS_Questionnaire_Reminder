@@ -302,10 +302,12 @@ def test_nss_api_settings_persists_feishu_todo_and_dashboard_renders(
     assert r_post2.status_code == 200
     assert r_post2.get_json()["feishu_todo"] == {"todo_for_supervisor": True, "todo_for_store": False}
 
-    # 首页渲染包含配置项
+    # 首页与通知管理页统一收敛：首页不再重复放置双套待办开关，统一引导至 /notifications 管理发送方式与接收对象
     html = client.get("/").get_data(as_text=True)
-    assert "飞书待办创建对象" in html
-    assert "给督导创建待办" in html
-    assert "给门店联络人创建待办" in html
-    assert 'id="nss-todo-supervisor"' in html
-    assert 'id="nss-todo-store"' in html
+    assert 'href="/notifications"' in html
+    assert 'id="nss-todo-supervisor"' not in html
+    notify_html = client.get("/notifications").get_data(as_text=True)
+    assert "同时发飞书通知与待办" in notify_html
+    assert "仅发飞书待办" in notify_html
+    assert "区域服务督导" in notify_html
+    assert "门店服务经理" in notify_html

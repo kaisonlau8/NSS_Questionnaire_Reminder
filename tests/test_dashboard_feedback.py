@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HTML = (ROOT / "templates" / "dashboard.html").read_text(encoding="utf-8")
+NOTIFY_HTML = (ROOT / "templates" / "notifications.html").read_text(encoding="utf-8")
 WEEKLY_HTML = (ROOT / "templates" / "weekly_reports.html").read_text(encoding="utf-8")
 CSS = (ROOT / "ds" / "antd-lite.css").read_text(encoding="utf-8")
 SPRITE = (ROOT / "ds" / "sprite.svg").read_text(encoding="utf-8")
@@ -15,6 +16,7 @@ def test_uses_boardui_blue_and_avoids_animation_libraries():
     assert "--ant-primary: var(--color-accent-600)" in CSS
     for banned in ("anime.js", "lottie", "framer-motion", "gsap", "unpkg.com/antd", "cdn.jsdelivr.net/npm/antd"):
         assert banned not in HTML
+        assert banned not in NOTIFY_HTML
         assert banned not in WEEKLY_HTML
         assert banned not in CSS
 
@@ -35,12 +37,16 @@ def test_feedback_styles_match_antd_components():
 
 
 def test_dashboard_is_rule_driven_without_legacy_90_day_copy():
-    assert 'id="panel-rules"' in HTML
-    assert 'id="rule-drawer"' in HTML
+    # 提醒规则与通知管理已彻底合并为唯一「通知管理」（/notifications），dashboard 不再保留独立 panel-rules
+    assert 'id="panel-rules"' not in HTML
     assert 'id="due-rule-filter"' in HTML
-    assert 'id="ed-cond-groups"' in HTML
+    assert 'id="due-cohort-filter"' in HTML
+    assert 'id="nm-drawer"' in NOTIFY_HTML
+    assert 'id="ed-cond-groups"' in NOTIFY_HTML
     assert "+90 天" not in HTML
     assert "交付 90 天" not in HTML
+    assert "+90 天" not in NOTIFY_HTML
+    assert "交付 90 天" not in NOTIFY_HTML
 
 
 def test_dashboard_wires_loading_spin_upload_and_toasts():
@@ -83,10 +89,11 @@ def test_primary_actions_keep_existing_api_payloads_and_rule_apis():
     assert 'api("/api/scheduler/stop", { method: "POST" })' in HTML
     assert 'api("/api/run"' in HTML
     assert "{ date, dry_run: dry }" in HTML
-    assert 'api("/api/rules/schema")' in HTML
-    assert 'api("/api/rules")' in HTML
-    assert 'api("/api/rules/preview"' in HTML
+    assert 'apiJson("/api/rules/schema' in NOTIFY_HTML
+    assert 'apiJson("/api/rules/preview"' in NOTIFY_HTML
+    assert 'apiJson("/api/notifications/rules"' in NOTIFY_HTML
     assert "confirm(" not in HTML
+    assert "confirm(" not in NOTIFY_HTML
 
 
 def test_weekly_reports_page_uses_boardui_back_navigation():
@@ -105,17 +112,22 @@ def test_dual_upload_summary_wraps_long_content_without_overflow():
 def test_dashboard_results_show_only_matched_without_excluded_sections():
     for forbidden in ("今日排除", "已排除", "规则排除", "排除分布", "排除样本", "未满足的规则条件"):
         assert forbidden not in HTML
+        assert forbidden not in NOTIFY_HTML
     assert "今日命中" in HTML
-    assert "命中总数" in HTML
+    assert "试算命中车辆" in NOTIFY_HTML
 
 
 def test_dashboard_api_urls_compatible_with_nginx_prefix_sub_filter():
     # 网关 /nss/ 使用 nginx sub_filter 重写 `"/api/` 与 `'/api/`，禁止反引号模板字面量 `\`/api/`
     assert "`/api/" not in HTML
-    assert '"/api/rules/" + encodeURIComponent(id) + "/duplicate"' in HTML
-    assert '"/api/rules/" + encodeURIComponent(id) + "/toggle"' in HTML
-    assert '"/api/rules/" + encodeURIComponent(id)' in HTML
-    assert '.ant-menu-item[data-nav="rules"] a' in HTML
+    assert "`/api/" not in NOTIFY_HTML
+    assert 'data-nav="rules"' not in HTML
+    assert 'data-nav="rules"' not in NOTIFY_HTML
+    assert 'data-nav="rules"' not in WEEKLY_HTML
+    assert '"/api/cohorts/" + encodeURIComponent(cid) + "/vehicles?' in HTML
+    assert '"/api/notifications/rules/" + encodeURIComponent(rid) + "/duplicate"' in NOTIFY_HTML
+    assert '"/api/notifications/rules/" + encodeURIComponent(rid) + "/toggle"' in NOTIFY_HTML
+    assert '"/api/notifications/rules/" + encodeURIComponent(rid) + "/delete"' in NOTIFY_HTML
 
 
 def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
@@ -127,26 +139,38 @@ def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
     assert "confirm-kv-grid" in HTML
 
 
-def test_dashboard_has_dataset_management_and_rule_binding_ui():
-    for marker in (
+def test_dashboard_integrates_groups_cohorts_and_strips_self_built_dataset_ui():
+    # NSS 前端移除自建数据集/自定义用户分群上传、模板固化与管理界面
+    for removed in (
         'id="datasets-card"',
         'id="datasets-grid"',
         'id="dataset-create-modal"',
         'id="dataset-template-modal"',
         'id="import-dataset-select"',
-        'id="chk-reuse-relation"',
         'id="chk-expand-template"',
-        'id="new-cols-banner"',
-        'id="due-dataset-filter"',
-        'id="rules-dataset-filter"',
-        'id="ed-dataset"',
         "function openDatasetCreateModal",
         "function expandDatasetTemplateNow",
-        "function onEditorDatasetChange",
-        '"/api/datasets/" + encodeURIComponent(',
+    ):
+        assert removed not in HTML
+        assert removed not in NOTIFY_HTML
+
+    # 统一改由「门店与用户分群」中台交叉调用 API 并提供跳转链接，/data 聚焦回访底表预览与已参与名单导入
+    for marker in (
+        'id="due-cohort-filter"',
+        'id="data-cohort-select"',
+        'id="file-survey-list"',
+        'id="btn-import-survey"',
+        '"/api/survey-participation/import"',
+        "/cohorts/manage?target=/segments/cohorts",
+        "前往门店与用户分群管理",
     ):
         assert marker in HTML
-    assert "`/api/" not in HTML
+    for notify_marker in (
+        'id="ed-cohort"',
+        "/cohorts/manage?target=/segments/cohorts",
+        "前往门店与用户分群管理",
+    ):
+        assert notify_marker in NOTIFY_HTML
 
 
 def test_dashboard_and_rules_copy_avoid_internal_jargon():
@@ -166,8 +190,9 @@ def test_dashboard_and_rules_copy_avoid_internal_jargon():
         "▾",
     ):
         assert forbidden not in HTML
+        assert forbidden not in NOTIFY_HTML
         assert forbidden not in WEEKLY_HTML
-    assert 'href="#i-down"' in HTML
+    assert 'href="#i-down"' in NOTIFY_HTML
     assert "DMS reportdb" not in rules_py
 
 
@@ -181,7 +206,10 @@ def test_nss_heroclaw_notifications_and_routing(tmp_path, monkeypatch):
     import json
     import app as nss_app
     from nss import feishu_client as nss_fc
+    import nss.settings as settings_mod
 
+    monkeypatch.setattr(settings_mod, "SETTINGS_PATH", tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "SETTINGS_EXAMPLE_PATH", tmp_path / "settings.example.json")
     rules_file = tmp_path / "nss_notify_rules.json"
     monkeypatch.setenv("NSS_NOTIFY_RULES_FILE", str(rules_file))
     monkeypatch.setattr(nss_app, "save_settings", lambda cfg: None)
@@ -200,11 +228,12 @@ def test_nss_heroclaw_notifications_and_routing(tmp_path, monkeypatch):
     r_save = client.post(
         "/api/notifications/rules",
         json={
+            "id": "nss_90d_reminder",
             "name": "NSS 交付满89天提醒与待办",
             "trigger_type": "delivery_offset_due",
             "delivery_mode": "both",
             "msg_format": "card",
-            "recipient_roles": ["store", "supervisor"],
+            "recipient_roles": ["store"],
             "title_template": "NSS调研回访 · {门店名称}",
             "body_template": "车架号：{车架号}",
             "todo_summary_template": "跟进NSS回访：{门店名称}",
@@ -234,3 +263,35 @@ def test_nss_heroclaw_notifications_and_routing(tmp_path, monkeypatch):
     assert nss_fc.send_text_message("ou_nss_138", "您好") == {"message_id": "om_nss_1"}
     assert nss_fc.send_chat_text("oc_nss_group", "周报") == {"message_id": "om_nss_1"}
     assert len(hc_calls) == 3
+
+    # 验证 run_reminders 真正应用通知管理规则（卡片格式、角色过滤仅发 store、自定义待办摘要与上下文元数据）
+    from nss import reminder as nss_rem
+
+    monkeypatch.setattr(nss_rem, "SENT_PATH", tmp_path / "sent_log.json")
+    monkeypatch.setattr(nss_rem, "JOB_LOG_PATH", tmp_path / "job_log.jsonl")
+    sample_v = {
+        "vin": "LSVTEST0000099999",
+        "delivery_date": "2026-10-01",
+        "due_date": "2026-12-29",
+        "store": "武汉光谷店",
+        "store_code": "S02",
+        "region": "华中区",
+        "plate": "鄂A99999",
+        "series": "全新M817",
+        "series_name": "全新M817",
+        "model": "全新M817 HERO",
+        "aftersales_series": "全新M817",
+        "data_type": "客户",
+        "managers": [{"name": "李经理", "open_id": "ou_mgr_9"}],
+        "supervisors": [{"name": "张督导", "open_id": "ou_sup_9"}],
+    }
+    monkeypatch.setattr(nss_rem, "due_on", lambda day=None: [dict(sample_v)])
+    monkeypatch.setattr(nss_rem, "enrich_vehicles", lambda vs, stores=None: [dict(v) for v in vs])
+    hc_calls.clear()
+    res_rem = nss_rem.run_reminders(day="2026-12-29", dry_run=False)
+    assert res_rem["sent"] == 1
+    send_bodies = [b for u, b in hc_calls if u.endswith("/api/v1/notify/send")]
+    # 仅发给 store 角色（ou_mgr_9）：1 条 interactive 卡片 + 1 条 todo，ou_sup_9 被角色过滤
+    assert any(b.get("channel") == "notify" and b.get("sub_type") == "interactive" and b.get("open_id") == "ou_mgr_9" and b.get("store_name") == "武汉光谷店" for b in send_bodies)
+    assert any(b.get("channel") == "todo" and b.get("open_id") == "ou_mgr_9" and b["todo"]["summary"] == "跟进NSS回访：武汉光谷店" for b in send_bodies)
+    assert not any(b.get("open_id") == "ou_sup_9" for b in send_bodies)

@@ -358,10 +358,13 @@ def test_rules_api_crud_preview_and_pages(tmp_path, monkeypatch):
 
     client = app_module.app.test_client()
 
-    # 页面路由全部 200
-    for path in ("/", "/rules", "/data", "/weekly-reports"):
+    # 主导航页面路由全部 200，旧 /rules 自动 302 跳转至合并后的 /notifications
+    for path in ("/", "/data", "/weekly-reports", "/notifications"):
         resp = client.get(path)
         assert resp.status_code == 200, path
+    legacy_rules = client.get("/rules")
+    assert legacy_rules.status_code == 302
+    assert legacy_rules.headers["Location"].endswith("/notifications")
 
     # Schema API 返回真实候选值
     schema_resp = client.get("/api/rules/schema")
@@ -463,12 +466,15 @@ def test_rules_endpoints_respect_sso_roles(tmp_path, monkeypatch):
     assert client.get("/rules").status_code == 302
     assert client.get("/api/rules", headers={"Accept": "application/json"}).status_code == 401
 
-    # 督导可查看规则与 schema，但不能增删改
+    # 督导可查看通知管理、规则与 schema，旧 /rules 302 跳转至 /notifications，但不能增删改
     client.set_cookie(auth.cfg.cookie_name, auth._sign({
         "app": "nss", "sub": "sup1", "name": "督导", "role": "supervisor",
         "exp": auth.cfg.clock() + 3600,
     }))
-    assert client.get("/rules").status_code == 200
+    sup_legacy = client.get("/rules")
+    assert sup_legacy.status_code == 302
+    assert sup_legacy.headers["Location"].endswith("/notifications")
+    assert client.get("/notifications").status_code == 200
     assert client.get("/api/rules").status_code == 200
     assert client.get("/api/rules/schema").status_code == 200
     assert client.post("/api/rules", json={"name": "越权规则"}).status_code == 403

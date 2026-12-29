@@ -11,10 +11,20 @@ from nss.jsonutil import load_json, save_json
 from nss.paths import SETTINGS_EXAMPLE_PATH, SETTINGS_PATH
 from nss.rules import (
     DEFAULT_RULE_ID,
+    DEFAULT_WEEKLY_BODY_TEMPLATE,
+    DEFAULT_WEEKLY_TITLE_TEMPLATE,
+    DEFAULT_WEEKLY_TODO_TEMPLATE,
+    DELIVERY_MODES,
+    HERO_DEFAULT_REMINDER_ID,
+    MSG_FORMATS,
+    TIME_RE,
+    WEEKLY_NOTIFY_RULE_ID,
     build_default_rule,
     generate_rule_id,
+    normalize_custom_recipients,
     normalize_rule,
     normalize_rules_list,
+    validate_template,
 )
 
 try:
@@ -80,6 +90,161 @@ def _migrate_legacy_source_ids(source: dict[str, Any]) -> dict[str, Any]:
     return source
 
 
+WEEKDAY_LABELS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+VALID_WEEKLY_ROLES = frozenset({"group", "national", "supervisor", "store"})
+
+
+def build_default_weekly_notify_rule(weekly_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    w = weekly_cfg if isinstance(weekly_cfg, dict) else {}
+    weekday = int(w.get("weekday", 0) or 0)
+    hour = int(w.get("hour", 9) if w.get("hour") is not None else 9)
+    minute = int(w.get("minute", 30) if w.get("minute") is not None else 30)
+    hhmm = f"{hour:02d}:{minute:02d}"
+    return {
+        "id": WEEKLY_NOTIFY_RULE_ID,
+        "rule_kind": "weekly_report",
+        "trigger_type": "weekly_nss_report",
+        "name": "NSS 问卷填写率周报推送",
+        "description": "每周汇总各区域提醒台数与问卷填写率，生成明细报表并推送简报",
+        "enabled": bool(w.get("enabled", False)),
+        "is_builtin": True,
+        "weekday": weekday,
+        "time": hhmm,
+        "dry_run": bool(w.get("dry_run", True)),
+        "trigger_params": {
+            "weekday": weekday,
+            "time": hhmm,
+            "trigger_time": f"{WEEKDAY_LABELS[weekday % 7]} {hhmm}",
+        },
+        "delivery_mode": "notify",
+        "msg_format": "text",
+        "recipient_roles": ["group", "national"],
+        "custom_recipients": [],
+        "group_target": str(w.get("chat_id") or "oc_ba8af247db2e2dc4955b1d01652add82").strip(),
+        "title_template": DEFAULT_WEEKLY_TITLE_TEMPLATE,
+        "body_template": DEFAULT_WEEKLY_BODY_TEMPLATE,
+        "todo_summary_template": DEFAULT_WEEKLY_TODO_TEMPLATE,
+        "todo_due_time": "18:00",
+        "updated_at": "",
+        "updated_by": "系统默认",
+    }
+
+
+def normalize_weekly_notify_rule(raw: Any, weekly_cfg: dict[str, Any]) -> dict[str, Any]:
+    base = build_default_weekly_notify_rule(weekly_cfg)
+    if not isinstance(raw, dict):
+        return base
+    name = str(raw.get("name") or base["name"]).strip()
+    if not name:
+        raise ValueError("周报规则名称不能为空")
+    if len(name) > 80:
+        raise ValueError("周报规则名称不能超过 80 个字符")
+    description = str(raw.get("description") if raw.get("description") is not None else base["description"]).strip()[:240]
+
+    delivery_mode = str(raw.get("delivery_mode") or base["delivery_mode"]).strip().lower()
+    if delivery_mode not in DELIVERY_MODES:
+        raise ValueError(f"不支持的发送方式: {delivery_mode}")
+    msg_format = str(raw.get("msg_format") or base["msg_format"]).strip().lower()
+    if msg_format not in MSG_FORMATS:
+        raise ValueError(f"不支持的消息样式: {msg_format}")
+
+    custom_recipients = normalize_custom_recipients(
+        raw.get("custom_recipients") if "custom_recipients" in raw else base["custom_recipients"]
+    )
+    raw_roles = raw.get("recipient_roles") if "recipient_roles" in raw else base["recipient_roles"]
+    if isinstance(raw_roles, str):
+        raw_roles = [x.strip() for x in raw_roles.split(",") if x.strip()]
+    roles: list[str] = []
+    for item in (raw_roles if isinstance(raw_roles, list) else []):
+        rk = str(item or "").strip()
+        if rk == "manager":
+            rk = "store"
+        if rk in VALID_WEEKLY_ROLES and rk not in roles:
+            roles.append(rk)
+    if not roles and not custom_recipients:
+        raise ValueError("周报规则请至少选择 1 个接收对象或填写额外指定接收人")
+
+    group_target = str(
+        raw.get("group_target")
+        if ("group_target" in raw and raw.get("group_target") is not None)
+        else weekly_cfg.get("chat_id") or base["group_target"]
+    ).strip()[:300]
+
+    title_tpl = str(
+        raw.get("title_template") if ("title_template" in raw and raw.get("title_template") is not None) else base["title_template"]
+    ).strip()
+    body_tpl = str(
+        raw.get("body_template")
+        if ("body_template" in raw and raw.get("body_template") is not None)
+        else (raw.get("message_template") if raw.get("message_template") is not None else base["body_template"])
+    ).strip()
+    todo_tpl = str(
+        raw.get("todo_summary_template")
+        if ("todo_summary_template" in raw and raw.get("todo_summary_template") is not None)
+        else base["todo_summary_template"]
+    ).strip()
+
+    if delivery_mode in ("notify", "both"):
+        validate_template(body_tpl, label="周报通知正文模板", allow_weekly=True)
+        if msg_format == "card":
+            validate_template(title_tpl, label="周报通知标题模板", allow_weekly=True)
+        elif title_tpl:
+            validate_template(title_tpl, label="周报通知标题模板", allow_weekly=True)
+        else:
+            title_tpl = DEFAULT_WEEKLY_TITLE_TEMPLATE
+    else:
+        if body_tpl:
+            validate_template(body_tpl, label="周报通知正文模板", allow_weekly=True)
+        else:
+            body_tpl = DEFAULT_WEEKLY_BODY_TEMPLATE
+        if title_tpl:
+            validate_template(title_tpl, label="周报通知标题模板", allow_weekly=True)
+        else:
+            title_tpl = DEFAULT_WEEKLY_TITLE_TEMPLATE
+
+    if delivery_mode in ("todo", "both"):
+        validate_template(todo_tpl, label="周报飞书待办模板", allow_weekly=True)
+    elif todo_tpl:
+        validate_template(todo_tpl, label="周报飞书待办模板", allow_weekly=True)
+    else:
+        todo_tpl = DEFAULT_WEEKLY_TODO_TEMPLATE
+
+    todo_due_time = str(raw.get("todo_due_time") or base["todo_due_time"]).strip()
+    if not TIME_RE.fullmatch(todo_due_time):
+        raise ValueError("待办截止时刻格式应为 HH:MM（如 18:00）")
+
+    weekday = int(weekly_cfg.get("weekday", 0))
+    hhmm = f"{int(weekly_cfg.get('hour', 9)):02d}:{int(weekly_cfg.get('minute', 30)):02d}"
+    return {
+        "id": WEEKLY_NOTIFY_RULE_ID,
+        "rule_kind": "weekly_report",
+        "trigger_type": "weekly_nss_report",
+        "name": name,
+        "description": description,
+        "enabled": bool(weekly_cfg.get("enabled", False)),
+        "is_builtin": True,
+        "weekday": weekday,
+        "time": hhmm,
+        "dry_run": bool(weekly_cfg.get("dry_run", True)),
+        "trigger_params": {
+            "weekday": weekday,
+            "time": hhmm,
+            "trigger_time": f"{WEEKDAY_LABELS[weekday % 7]} {hhmm}",
+        },
+        "delivery_mode": delivery_mode,
+        "msg_format": msg_format,
+        "recipient_roles": roles,
+        "custom_recipients": custom_recipients,
+        "group_target": group_target,
+        "title_template": title_tpl,
+        "body_template": body_tpl,
+        "todo_summary_template": todo_tpl,
+        "todo_due_time": todo_due_time,
+        "updated_at": str(raw.get("updated_at") or ""),
+        "updated_by": str(raw.get("updated_by") or "系统默认"),
+    }
+
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "offset_days": 89,
     "remind_hour": 9,
@@ -128,6 +293,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "view_id": "vewlkVO06W",
         },
     },
+    "weekly_notify_rule": build_default_weekly_notify_rule(),
+    "rule_audit_logs": [],
 }
 
 
@@ -323,6 +490,22 @@ def load_settings() -> dict[str, Any]:
         default_store=True,
     )
     data["weekly_report"] = _weekly_env_overrides(normalize_weekly_report_settings(data["weekly_report"]))
+    raw_wn = raw.get("weekly_notify_rule")
+    if isinstance(raw_wn, dict) and os.getenv("NSS_WEEKLY_CHAT_ID") is not None:
+        raw_wn = {**raw_wn, "group_target": data["weekly_report"]["chat_id"]}
+    try:
+        data["weekly_notify_rule"] = normalize_weekly_notify_rule(
+            raw_wn,
+            data["weekly_report"],
+        )
+    except ValueError:
+        data["weekly_notify_rule"] = build_default_weekly_notify_rule(data["weekly_report"])
+    raw_audits = raw.get("rule_audit_logs")
+    data["rule_audit_logs"] = [
+        dict(item)
+        for item in (raw_audits if isinstance(raw_audits, list) else [])
+        if isinstance(item, dict)
+    ][:100]
     data["survey_participation"] = _survey_env_overrides(
         normalize_survey_participation_settings(
             raw.get("survey_participation"),
@@ -387,6 +570,24 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
             else:
                 weekly[key] = value
         merged["weekly_report"] = normalize_weekly_report_settings(weekly)
+        wn_seed = copy.deepcopy(merged.get("weekly_notify_rule") or {})
+        if "chat_id" in raw:
+            wn_seed["group_target"] = merged["weekly_report"]["chat_id"]
+        merged["weekly_notify_rule"] = normalize_weekly_notify_rule(
+            wn_seed,
+            merged["weekly_report"],
+        )
+    if "weekly_notify_rule" in data:
+        raw_wn = data["weekly_notify_rule"]
+        if not isinstance(raw_wn, dict):
+            raise ValueError("weekly_notify_rule 必须是配置对象")
+        merged["weekly_notify_rule"] = normalize_weekly_notify_rule(raw_wn, merged["weekly_report"])
+        if "group_target" in raw_wn and not (
+            "weekly_report" in data and isinstance(data["weekly_report"], dict) and "chat_id" in data["weekly_report"]
+        ):
+            merged["weekly_report"]["chat_id"] = merged["weekly_notify_rule"]["group_target"]
+    if "rule_audit_logs" in data and isinstance(data["rule_audit_logs"], list):
+        merged["rule_audit_logs"] = [dict(x) for x in data["rule_audit_logs"] if isinstance(x, dict)][:100]
     if "survey_participation" in data:
         raw = data["survey_participation"]
         if not isinstance(raw, dict):

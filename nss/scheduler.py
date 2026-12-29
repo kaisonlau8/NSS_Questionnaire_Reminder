@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from nss.bitable import sync_all
+from nss.notify_store import effective_unified_reminder_rules
 from nss.reminder import run_reminders
 from nss.rules import effective_rules
 from nss.settings import load_settings, save_settings, validate_weekly_report_schedule
@@ -38,7 +39,7 @@ def scheduler_status() -> dict[str, Any]:
             "time": r["trigger"]["time"],
             "offset_days": r["trigger"]["offset_days"],
         }
-        for r in effective_rules(settings)
+        for r in effective_unified_reminder_rules(settings)
         if r.get("enabled", True)
     ]
     return {
@@ -104,7 +105,7 @@ def _run_weekly_if_due(now: datetime, settings: dict[str, Any], fired: dict[str,
 def _run_rules_if_due(now: datetime, settings: dict[str, Any], fired_rules: dict[str, str]) -> None:
     hm = now.strftime("%H:%M")
     stamp = f"{now.date().isoformat()} {hm}"
-    for rule in effective_rules(settings):
+    for rule in effective_unified_reminder_rules(settings):
         if not rule.get("enabled", True):
             continue
         rid = str(rule.get("id") or "")

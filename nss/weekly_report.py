@@ -497,9 +497,18 @@ def run_weekly_report(
                 if started is None or (beijing_now() - started).total_seconds() < cfg["sending_timeout_seconds"]:
                     return skipped("sending")
 
+        from nss.notify_store import get_unified_weekly_rule, render_weekly_template_string
+        from nss.rules import DEFAULT_WEEKLY_BODY_TEMPLATE, DEFAULT_WEEKLY_TITLE_TEMPLATE, DEFAULT_WEEKLY_TODO_TEMPLATE
+
+        w_rule, eff_w_cfg = get_unified_weekly_rule(settings)
+        if os.getenv("NSS_WEEKLY_CHAT_ID") is not None:
+            target_chat_id = cfg["chat_id"]
+        else:
+            target_chat_id = str(w_rule.get("group_target") or "").strip() or eff_w_cfg["chat_id"] or cfg["chat_id"]
+
         def record(status: str, **extra: Any) -> None:
             state[week] = {
-                "status": status, "chat_id": cfg["chat_id"],
+                "status": status, "chat_id": target_chat_id,
                 "at": beijing_now().isoformat(timespec="seconds"), **extra,
             }
             save_state(state_file, state)
@@ -521,63 +530,115 @@ def run_weekly_report(
                 record("dry_run")
             return result
 
-        w_store = None
-        w_rule = None
-        w_configured = False
-        try:
-            import os as _os
-            from mhero_auth.heroclaw import NotifyConfigStore as _NotifyStore
+        delivery_mode = str(w_rule.get("delivery_mode") or "notify")
+        w_roles = set(w_rule.get("recipient_roles") or ["group", "national"])
+        rep_obj = result.get("report") or {}
+        regions = [row for row in (rep_obj.get("summary") or {}).get("by_region", []) if row.get("region") != NO_REGION]
 
-            _rf = Path(_os.environ.get("NSS_NOTIFY_RULES_FILE") or (DATA_DIR / "heroclaw_notify_rules.json"))
-            if _rf.is_file():
-                w_store = _NotifyStore("nss", _rf)
-                w_configured = w_store.has_trigger_configured("weekly_nss_report")
-                w_rule = w_store.primary_rule_for_trigger("weekly_nss_report")
-        except Exception:  # noqa: BLE001
-            w_store = None
-            w_rule = None
-        if w_configured and w_rule is None and not force:
-            return skipped("rule_disabled")
+        def _rank_text(rev: bool) -> str:
+            ranked = sorted(
+                regions,
+                key=lambda r: (-r["fill_rate"] if rev else r["fill_rate"], -r["reminder_count"], r["region"]),
+            )[:3]
+            return "；".join(f"{r['region']} {r['filled_count']}/{r['reminder_count']}（{r['fill_rate']:.1%}）" for r in ranked) or "暂无可归属大区"
 
-        target_chat_id = (str(w_rule.get("group_target") or "").strip() if w_rule else "") or cfg["chat_id"]
-        delivery_mode = (w_rule.get("delivery_mode") if w_rule else None) or "notify"
+        w_ctx = {
+            "周期起止": f"{rep_obj.get('week_start', week)} ~ {rep_obj.get('week_end', '')}",
+            "week_range": f"{rep_obj.get('week_start', week)} ~ {rep_obj.get('week_end', '')}",
+            "提醒台数": str(rep_obj.get("reminder_count", 0)),
+            "reminder_count": str(rep_obj.get("reminder_count", 0)),
+            "已填台数": str(rep_obj.get("filled_count", 0)),
+            "filled_count": str(rep_obj.get("filled_count", 0)),
+            "填写率": f"{float(rep_obj.get('fill_rate', 0.0)) * 100:.1f}%",
+            "fill_rate": f"{float(rep_obj.get('fill_rate', 0.0)) * 100:.1f}%",
+            "大区前列": _rank_text(True),
+            "top_regions": _rank_text(True),
+            "大区待提升": _rank_text(False),
+            "bottom_regions": _rank_text(False),
+            "未提醒已填台数": str(rep_obj.get("unreminded_vin_count", 0)),
+            "unreminded_vin_count": str(rep_obj.get("unreminded_vin_count", 0)),
+            "下载链接": str(result.get("download_url") or ""),
+            "download_url": str(result.get("download_url") or ""),
+        }
+        send_text = result["brief"]
+        if w_rule.get("body_template") and w_rule["body_template"] != DEFAULT_WEEKLY_BODY_TEMPLATE:
+            send_text = render_weekly_template_string(w_rule["body_template"], w_ctx) or send_text
+        w_title = render_weekly_template_string(
+            w_rule.get("title_template") or DEFAULT_WEEKLY_TITLE_TEMPLATE,
+            w_ctx,
+        )
+        w_todo_summary = render_weekly_template_string(
+            w_rule.get("todo_summary_template") or DEFAULT_WEEKLY_TODO_TEMPLATE,
+            w_ctx,
+        )
+        send_card = None
+        if w_rule.get("msg_format") == "card":
+            try:
+                from mhero_auth.heroclaw import build_simple_feishu_card
+
+                send_card = build_simple_feishu_card(w_title, send_text, footer="NSS 问卷提醒 · HeroClaw")
+            except Exception:  # noqa: BLE001
+                send_card = None
 
         # 发送前必须成功落盘；进程中断或发送成功后落盘失败时保留 sending。
         record("sending")
         try:
             message = {}
-            if delivery_mode in ("notify", "both"):
+            if delivery_mode in ("notify", "both") and "group" in w_roles:
+                from .feishu_client import send_chat_card
+
                 try:
                     from mhero_auth.heroclaw import heroclaw_context as _hc_ctx
                 except Exception:  # noqa: BLE001
                     _hc_ctx = None
                 if _hc_ctx is not None:
                     with _hc_ctx(
-                        rule_id=str((w_rule or {}).get("id") or "nss_weekly_report"),
-                        scene=str((w_rule or {}).get("name") or "NSS 问卷填写率周报推送"),
+                        system_id="nss",
+                        rule_id=str(w_rule.get("id") or "nss_weekly_report"),
+                        scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
                         biz_key=f"nss-weekly-{week}",
                     ):
-                        message = send_chat_text(target_chat_id, result["brief"])
+                        message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
                 else:
-                    message = send_chat_text(target_chat_id, result["brief"])
-            if w_store is not None and w_rule and (w_rule.get("custom_recipients") or []):
+                    message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
+            if w_rule.get("custom_recipients"):
                 try:
-                    from mhero_auth.heroclaw import dispatch_rule_to_recipients, is_heroclaw_enabled
+                    from mhero_auth.heroclaw import HeroClawClient, is_heroclaw_enabled
 
                     if is_heroclaw_enabled():
-                        rep = result.get("report") or {}
-                        dispatch_rule_to_recipients(
-                            w_store,
-                            {**w_rule, "group_target": ""},
-                            recipients=[],
-                            context={
-                                "周期起止": f"{rep.get('week_start', week)} ~ {rep.get('week_end', '')}",
-                                "提醒台数": str(rep.get("reminder_count", 0)),
-                                "已填台数": str(rep.get("filled_count", 0)),
-                                "填写率": f"{float(rep.get('fill_rate', 0.0)) * 100:.1f}%",
-                            },
-                            biz_key=f"nss-weekly-{week}",
-                        )
+                        hc = HeroClawClient("nss")
+                        due_tm = str(w_rule.get("todo_due_time") or "18:00").strip()
+                        today_iso = beijing_today().isoformat()
+                        for custom in w_rule.get("custom_recipients") or []:
+                            c_phone = str(custom.get("phone") or "").strip()
+                            c_name = str(custom.get("name") or f"尾号{c_phone[-4:]}").strip()
+                            if not c_phone:
+                                continue
+                            todo_obj = None
+                            if delivery_mode in ("todo", "both"):
+                                todo_obj = {
+                                    "action": "upsert",
+                                    "summary": w_todo_summary,
+                                    "description": send_text,
+                                    "due_at": f"{today_iso} {due_tm}:00",
+                                    "origin_name": "NSS 问卷提醒",
+                                    "system": "nss",
+                                    "dedup_key": f"nss_weekly_report:{week}:{c_phone}",
+                                }
+                            hc.send(
+                                channel=delivery_mode,
+                                sub_type="interactive" if send_card is not None else "text",
+                                scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
+                                rule_id=str(w_rule.get("id") or "nss_weekly_report"),
+                                phone=c_phone,
+                                recipient_name=c_name,
+                                recipient_role="national",
+                                biz_key=f"nss-weekly-{week}",
+                                title=w_title,
+                                text=send_text,
+                                card=send_card,
+                                todo=todo_obj,
+                            )
                 except Exception:  # noqa: BLE001
                     pass
         except Exception:

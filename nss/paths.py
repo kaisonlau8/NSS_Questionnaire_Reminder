@@ -21,10 +21,21 @@ STORES_PATH = DATA_DIR / "stores.json"
 SUPERVISORS_PATH = DATA_DIR / "supervisors.json"
 SENT_PATH = DATA_DIR / "sent_log.json"
 SURVEY_PARTICIPATION_PATH = DATA_DIR / "survey_participation.json"
+COHORTS_CACHE_PATH = DATA_DIR / "cohorts_cache.json"
+COHORTS_RECORDS_CACHE_DIR = DATA_DIR / "cohorts_records_cache"
+NOTIFY_RULES_PATH = DATA_DIR / "heroclaw_notify_rules.json"
 SYNC_STATE_PATH = RUNTIME_DIR / "bitable-sync-state.json"
 JOB_LOG_PATH = RUNTIME_DIR / "jobs.jsonl"
 
 
 def ensure_dirs() -> None:
-    for path in (DATA_DIR, DATASETS_DIR, RUNTIME_DIR, UPLOAD_DIR, DATASOURCE_DIR, CONFIG_DIR):
+    for path in (
+        DATA_DIR,
+        DATASETS_DIR,
+        COHORTS_RECORDS_CACHE_DIR,
+        RUNTIME_DIR,
+        UPLOAD_DIR,
+        DATASOURCE_DIR,
+        CONFIG_DIR,
+    ):
         path.mkdir(parents=True, exist_ok=True)

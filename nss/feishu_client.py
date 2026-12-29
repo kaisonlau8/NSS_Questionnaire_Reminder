@@ -81,6 +81,26 @@ def send_text_message(open_id: str, text: str) -> dict:
     return data.get("data") or {}
 
 
+def send_card_message(open_id: str, card: dict) -> dict:
+    hc = _heroclaw()
+    if hc is not None:
+        res = hc.send_card(open_id, card)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("error") or "飞书卡片发送失败")
+        return {"message_id": res.get("external_id") or res.get("message_id") or ""}
+    resp = requests.post(
+        f"{BASE_URL}/im/v1/messages?receive_id_type=open_id",
+        headers={**auth_headers(), "Content-Type": "application/json"},
+        json={"receive_id": open_id, "msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False)},
+        timeout=20,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("code") != 0:
+        raise RuntimeError(data.get("msg") or f"发送失败: {data}")
+    return data.get("data") or {}
+
+
 def send_chat_text(chat_id: str, text: str) -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
@@ -100,6 +120,28 @@ def send_chat_text(chat_id: str, text: str) -> dict:
     data = resp.json()
     if data.get("code") != 0:
         raise RuntimeError(data.get("msg") or "群消息发送失败")
+    return data.get("data") or {}
+
+
+def send_chat_card(chat_id: str, card: dict) -> dict:
+    if not chat_id or not chat_id.strip():
+        raise ValueError("缺少飞书群 chat_id")
+    hc = _heroclaw()
+    if hc is not None:
+        res = hc.send_chat_card(chat_id.strip(), card)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("error") or "群卡片发送失败")
+        return {"message_id": res.get("external_id") or res.get("message_id") or ""}
+    resp = requests.post(
+        f"{BASE_URL}/im/v1/messages?receive_id_type=chat_id",
+        headers={**auth_headers(), "Content-Type": "application/json"},
+        json={"receive_id": chat_id.strip(), "msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False)},
+        timeout=20,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("code") != 0:
+        raise RuntimeError(data.get("msg") or "群卡片发送失败")
     return data.get("data") or {}
 
 

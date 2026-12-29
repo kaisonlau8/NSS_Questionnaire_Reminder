@@ -11,6 +11,7 @@ __pycache__/
 *.xlsx
 data/*.json
 data/datasets/
+data/cohorts_records_cache/
 data/uploads/
 data/weekly_reports/
 data/weekly_report.lock
