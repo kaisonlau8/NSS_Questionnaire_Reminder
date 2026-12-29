@@ -118,7 +118,7 @@ def ds_brand(name: str):
 
 # --- m-hero SSO (Casdoor): inert unless MHERO_AUTH[_NSS]=audit|on is set (see docs/SSO_CASDOOR.md) ---
 from mhero_auth.flask_adapter import init_app as _mhero_auth_init
-_mhero_auth_init(app, "nss", default_mode="off", public_get_paths=["/ds/brand/*"])
+_mhero_auth_init(app, "nss", default_mode="off", public_get_paths=["/ds/brand/*"], userbar=True)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
 
 
