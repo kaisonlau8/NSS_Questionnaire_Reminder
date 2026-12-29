@@ -16,6 +16,9 @@ from nss.rules import (
     DEFAULT_WEEKLY_TODO_TEMPLATE,
     DELIVERY_MODES,
     HERO_DEFAULT_REMINDER_ID,
+    LEGACY_DEFAULT_WEEKLY_BODY_TEMPLATES,
+    LEGACY_DEFAULT_WEEKLY_TITLE_TEMPLATES,
+    LEGACY_DEFAULT_WEEKLY_TODO_TEMPLATES,
     MSG_FORMATS,
     TIME_RE,
     WEEKLY_NOTIFY_RULE_ID,
@@ -173,16 +176,22 @@ def normalize_weekly_notify_rule(raw: Any, weekly_cfg: dict[str, Any]) -> dict[s
     title_tpl = str(
         raw.get("title_template") if ("title_template" in raw and raw.get("title_template") is not None) else base["title_template"]
     ).strip()
+    if title_tpl in LEGACY_DEFAULT_WEEKLY_TITLE_TEMPLATES:
+        title_tpl = DEFAULT_WEEKLY_TITLE_TEMPLATE
     body_tpl = str(
         raw.get("body_template")
         if ("body_template" in raw and raw.get("body_template") is not None)
         else (raw.get("message_template") if raw.get("message_template") is not None else base["body_template"])
     ).strip()
+    if body_tpl in LEGACY_DEFAULT_WEEKLY_BODY_TEMPLATES:
+        body_tpl = DEFAULT_WEEKLY_BODY_TEMPLATE
     todo_tpl = str(
         raw.get("todo_summary_template")
         if ("todo_summary_template" in raw and raw.get("todo_summary_template") is not None)
         else base["todo_summary_template"]
     ).strip()
+    if todo_tpl in LEGACY_DEFAULT_WEEKLY_TODO_TEMPLATES:
+        todo_tpl = DEFAULT_WEEKLY_TODO_TEMPLATE
 
     if delivery_mode in ("notify", "both"):
         validate_template(body_tpl, label="周报通知正文模板", allow_weekly=True)

@@ -24,6 +24,7 @@ SURVEY_PARTICIPATION_PATH = DATA_DIR / "survey_participation.json"
 COHORTS_CACHE_PATH = DATA_DIR / "cohorts_cache.json"
 COHORTS_RECORDS_CACHE_DIR = DATA_DIR / "cohorts_records_cache"
 NOTIFY_RULES_PATH = DATA_DIR / "heroclaw_notify_rules.json"
+NATIONAL_RECIPIENTS_PATH = DATA_DIR / "national_recipients.json"
 SYNC_STATE_PATH = RUNTIME_DIR / "bitable-sync-state.json"
 JOB_LOG_PATH = RUNTIME_DIR / "jobs.jsonl"
 

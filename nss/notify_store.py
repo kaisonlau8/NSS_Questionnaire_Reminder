@@ -23,6 +23,12 @@ from nss import paths as paths_mod
 from nss import settings as settings_mod
 from nss.cohorts import cohort_name_map, list_user_cohorts
 from nss.jsonutil import load_json, save_json
+from nss.national_recipients import (
+    list_national_recipients,
+    list_staff_directory_for_ui,
+    lookup_staff_member,
+    resolve_display_name,
+)
 from nss.rules import (
     DEFAULT_DATASET_ID,
     DEFAULT_MESSAGE_TEMPLATE,
@@ -57,7 +63,7 @@ ROLE_DISPLAY_LABELS = {
     "manager": "门店服务经理",
     "supervisor": "区域服务督导",
     "group": "目标飞书群组",
-    "national": "额外指定接收人",
+    "national": "全国收件人",
 }
 SAMPLE_REMINDER_VEHICLE: dict[str, Any] = {
     "vin": "LDP917NSS00005678",
@@ -239,14 +245,91 @@ def render_weekly_template_string(template: str, context: dict[str, Any]) -> str
     return PLACEHOLDER_RE.sub(_rep, str(template or ""))
 
 
+def _sanitize_custom_recipients_for_ui(customs: Any) -> list[dict[str, str]]:
+    """前端自定义收件人投影：只输出真实用户姓名与 open_id，严禁输出手机号。"""
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for c in customs or []:
+        if not isinstance(c, dict):
+            continue
+        oid = str(c.get("open_id") or "").strip()
+        ph = str(c.get("phone") or "").strip()
+        nm = resolve_display_name(c.get("name"), open_id=oid, phone=ph, fallback="指定联系人")
+        if not oid:
+            hit = lookup_staff_member(name=nm, phone=ph)
+            if hit and hit.get("open_id"):
+                oid = hit["open_id"]
+        key = oid or f"name:{nm}"
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"name": nm, "open_id": oid})
+    return out
+
+
+def _rehydrate_custom_recipients(raw_custom: Any, existing_customs: Any) -> Any:
+    """前端只回传姓名胶囊（不含手机号）时，自动复用服务端已保存或目录中的凭证。"""
+    if not isinstance(raw_custom, list):
+        return raw_custom
+    prev_by_name: dict[str, dict[str, str]] = {}
+    for prev in existing_customs or []:
+        if isinstance(prev, dict):
+            p_oid = str(prev.get("open_id") or "").strip()
+            p_ph = str(prev.get("phone") or "").strip()
+            p_nm = resolve_display_name(prev.get("name"), open_id=p_oid, phone=p_ph, fallback="")
+            if p_nm and p_nm not in prev_by_name:
+                prev_by_name[p_nm] = {"name": p_nm, "open_id": p_oid, "phone": p_ph}
+
+    rehydrated: list[Any] = []
+    for item in raw_custom:
+        if not isinstance(item, dict):
+            rehydrated.append(item)
+            continue
+        nm = str(item.get("name") or "").strip()
+        oid = str(item.get("open_id") or "").strip()
+        ph = str(item.get("phone") or "").strip()
+        if not oid and not ph and nm:
+            if nm in prev_by_name:
+                rehydrated.append(dict(prev_by_name[nm]))
+                continue
+            hit = lookup_staff_member(name=nm)
+            if hit and (hit.get("open_id") or hit.get("phone")):
+                rehydrated.append(
+                    {
+                        "name": hit.get("name") or nm,
+                        "open_id": hit.get("open_id") or "",
+                        "phone": hit.get("phone") or "",
+                    }
+                )
+                continue
+        rehydrated.append(item)
+    return rehydrated
+
+
 def _recipient_summary_text(rule: dict[str, Any]) -> str:
-    roles = rule.get("recipient_roles") or []
-    parts = [ROLE_DISPLAY_LABELS.get(r, r) for r in roles if r != "national"]
+    roles = list(rule.get("recipient_roles") or [])
     customs = rule.get("custom_recipients") or []
-    if customs:
-        parts.extend(f"{c.get('name') or '指定人'}({c.get('phone')})" for c in customs[:3])
-        if len(customs) > 3:
-            parts.append(f"等{len(customs)}人")
+    # 周报规则历史默认 recipient_roles=["group", "national"]：当已配置全国收件人或用户显式勾选时展示「全国收件人」
+    parts: list[str] = []
+    for r in roles:
+        lbl = ROLE_DISPLAY_LABELS.get(r, r)
+        if lbl not in parts:
+            parts.append(lbl)
+    custom_names: list[str] = []
+    for c in customs:
+        if isinstance(c, dict):
+            nm = resolve_display_name(
+                c.get("name"),
+                open_id=c.get("open_id"),
+                phone=c.get("phone"),
+                fallback="指定联系人",
+            )
+            if nm and nm not in custom_names:
+                custom_names.append(nm)
+    if custom_names:
+        parts.extend(custom_names[:4])
+        if len(custom_names) > 4:
+            parts.append(f"等{len(custom_names)}人")
     return "、".join(parts) or "未指定"
 
 
@@ -290,14 +373,14 @@ def to_heroclaw_registry_item(rule: dict[str, Any], cohort_names: dict[str, str]
         "msg_format": str(rule.get("msg_format") or "text"),
         "recipient_roles": list(rule.get("recipient_roles") or []),
         "recipient_summary": _recipient_summary_text(rule),
-        "custom_recipients": list(rule.get("custom_recipients") or []),
+        "custom_recipients": _sanitize_custom_recipients_for_ui(rule.get("custom_recipients")),
         "group_target": str(rule.get("group_target") or ""),
         "title_template": str(rule.get("title_template") or ""),
         "body_template": str(rule.get("body_template") or rule.get("message_template") or ""),
         "todo_summary_template": str(rule.get("todo_summary_template") or ""),
         "todo_due_time": str(rule.get("todo_due_time") or "18:00"),
         "updated_at": str(rule.get("updated_at") or ""),
-        "updated_by": str(rule.get("updated_by") or "系统默认"),
+        "updated_by": resolve_display_name(rule.get("updated_by"), fallback="系统默认") if rule.get("updated_by") else "系统默认",
     }
 
 
@@ -329,7 +412,7 @@ def _persist_unified_state(
     save_settings_fn: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     now_str = beijing_strftime("%Y-%m-%d %H:%M:%S")
-    clean_actor = str(actor or "管理员").strip() or "管理员"
+    clean_actor = resolve_display_name(actor, fallback="管理员")
     audit_entry = {
         "at": now_str,
         "actor": clean_actor,
@@ -412,7 +495,15 @@ def list_audit_logs(settings: dict[str, Any] | None = None, *, limit: int = 30) 
         doc = load_json(mirror_path, {})
         if isinstance(doc, dict) and isinstance(doc.get("audit_logs"), list):
             logs = [dict(x) for x in doc["audit_logs"] if isinstance(x, dict)]
-    return logs[: max(1, int(limit))]
+    cleaned: list[dict[str, Any]] = []
+    for entry in logs[: max(1, int(limit))]:
+        cleaned.append(
+            {
+                **entry,
+                "actor": resolve_display_name(entry.get("actor"), fallback="管理员"),
+            }
+        )
+    return cleaned
 
 
 def list_all_unified_rules_with_stats(
@@ -467,6 +558,8 @@ def list_all_unified_rules_with_stats(
                 "dataset_id": cid,
                 "cohort_name": c_names.get(cid, cid),
                 "dataset_name": c_names.get(cid, cid),
+                "custom_recipients": _sanitize_custom_recipients_for_ui(r.get("custom_recipients")),
+                "updated_by": resolve_display_name(r.get("updated_by"), fallback="系统默认") if r.get("updated_by") else "系统默认",
                 "conditions_summary": cond_text,
                 "recipient_summary": _recipient_summary_text(r),
                 "delivery_mode_label": DELIVERY_MODE_LABELS.get(str(r.get("delivery_mode") or "both"), "同时发飞书通知与待办"),
@@ -482,6 +575,8 @@ def list_all_unified_rules_with_stats(
     wk_enriched = {
         **weekly_rule,
         "rule_kind": "weekly_report",
+        "custom_recipients": _sanitize_custom_recipients_for_ui(weekly_rule.get("custom_recipients")),
+        "updated_by": resolve_display_name(weekly_rule.get("updated_by"), fallback="系统默认") if weekly_rule.get("updated_by") else "系统默认",
         "conditions_summary": f"每周{settings_mod.WEEKDAY_LABELS[int(weekly_rule.get('weekday', 0)) % 7][1:]} {weekly_rule.get('time', '09:30')} 汇总上一完整自然周问卷填写率",
         "recipient_summary": _recipient_summary_text(weekly_rule),
         "delivery_mode_label": DELIVERY_MODE_LABELS.get(str(weekly_rule.get("delivery_mode") or "notify"), "仅发飞书通知"),
@@ -490,7 +585,39 @@ def list_all_unified_rules_with_stats(
     return out, cohorts, list_audit_logs(cfg)
 
 
-def build_unified_notifications_payload(*, can_edit: bool = True, operator_phone: str = "") -> dict[str, Any]:
+def _sanitize_recent_logs_for_ui(raw_logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    cleaned: list[dict[str, Any]] = []
+    for log in raw_logs:
+        if not isinstance(log, dict):
+            continue
+        r_key = str(log.get("recipient_key") or log.get("open_id") or "").strip()
+        is_grp = r_key.startswith("oc_") or str(log.get("recipient_role") or "") == "group"
+        rec_name = resolve_display_name(
+            log.get("recipient_name"),
+            open_id=r_key if r_key.startswith("ou_") else "",
+            phone=log.get("phone") or (r_key if not r_key.startswith(("ou_", "oc_")) else ""),
+            fallback="飞书群组" if is_grp else "业务联系人",
+        )
+        cleaned.append(
+            {
+                "created_at": str(log.get("created_at") or ""),
+                "scene": str(log.get("scene") or ""),
+                "channel": str(log.get("channel") or "notify"),
+                "recipient_name": rec_name,
+                "title": str(log.get("title") or ""),
+                "status": str(log.get("status") or ""),
+            }
+        )
+    return cleaned
+
+
+def build_unified_notifications_payload(
+    *,
+    can_edit: bool = True,
+    operator_name: str = "",
+    operator_open_id: str = "",
+    operator_phone: str = "",
+) -> dict[str, Any]:
     rules, cohorts, audit_logs = list_all_unified_rules_with_stats(prefer_remote_cohorts=True)
     remote_logs: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}
@@ -513,10 +640,24 @@ def build_unified_notifications_payload(*, can_edit: bool = True, operator_phone
     raw_7d = summary.get("people_7d")
     people_7d = int(raw_7d) if raw_7d is not None else max(notify_7d, todo_7d)
 
+    op_hit = lookup_staff_member(name=operator_name, open_id=operator_open_id, phone=operator_phone)
+    eff_op_oid = str(operator_open_id or (op_hit.get("open_id") if op_hit else "") or "").strip()
+    eff_op_name = resolve_display_name(
+        operator_name or (op_hit.get("name") if op_hit else ""),
+        open_id=eff_op_oid,
+        phone=operator_phone,
+        fallback="当前操作人",
+    )
+
     return {
         "ok": True,
         "can_edit": bool(can_edit),
-        "operator_phone": normalize_mobile_phone(operator_phone),
+        "operator": {
+            "name": eff_op_name,
+            "open_id": eff_op_oid,
+        },
+        "staff_directory": list_staff_directory_for_ui(),
+        "national_recipients": list_national_recipients(for_ui=True),
         "groups_manage_path": "/cohorts/manage?target=/segments/cohorts",
         "groups_display_path": "/segments/cohorts",
         "system": {
@@ -548,7 +689,7 @@ def build_unified_notifications_payload(*, can_edit: bool = True, operator_phone
             "recent_todo_people": todo_7d,
         },
         "audit_logs": audit_logs,
-        "recent_logs": remote_logs,
+        "recent_logs": _sanitize_recent_logs_for_ui(remote_logs),
         "sample_vehicle": SAMPLE_REMINDER_VEHICLE,
         "sample_weekly": SAMPLE_WEEKLY_CONTEXT,
         "defaults": {
@@ -576,7 +717,7 @@ def upsert_unified_rule(
     reminder_rules = effective_unified_reminder_rules(cfg)
     weekly_rule, weekly_cfg = get_unified_weekly_rule(cfg)
     now_str = beijing_strftime("%Y-%m-%d %H:%M:%S")
-    clean_actor = str(actor or "管理员").strip() or "管理员"
+    clean_actor = resolve_display_name(actor, fallback="管理员")
 
     incoming_raw_id = force_rule_id if force_rule_id is not None else payload.get("id")
     cid = canonical_rule_id(incoming_raw_id)
@@ -617,6 +758,11 @@ def upsert_unified_rule(
             "updated_at": now_str,
             "updated_by": clean_actor,
         }
+        if "custom_recipients" in payload:
+            merged_w_input["custom_recipients"] = _rehydrate_custom_recipients(
+                payload.get("custom_recipients"),
+                weekly_rule.get("custom_recipients"),
+            )
         saved_weekly = settings_mod.normalize_weekly_notify_rule(merged_w_input, new_w_cfg)
         summary = (
             f"更新周报规则（{'启用' if saved_weekly['enabled'] else '停用'} · "
@@ -642,6 +788,11 @@ def upsert_unified_rule(
     if existing_idx is not None:
         base_existing = copy.deepcopy(reminder_rules[existing_idx])
         merged_input = {**base_existing, **payload, "id": cid}
+        if "custom_recipients" in payload:
+            merged_input["custom_recipients"] = _rehydrate_custom_recipients(
+                payload.get("custom_recipients"),
+                base_existing.get("custom_recipients"),
+            )
         # 若调用方仅传了 recipient_roles（未传 recipients），以新的 recipient_roles 为准
         if "recipient_roles" in payload and "recipients" not in payload:
             merged_input.pop("recipients", None)
@@ -660,6 +811,8 @@ def upsert_unified_rule(
         act_kind = "update"
     else:
         new_input = dict(payload)
+        if "custom_recipients" in payload:
+            new_input["custom_recipients"] = _rehydrate_custom_recipients(payload.get("custom_recipients"), [])
         if cid:
             new_input["id"] = cid
         new_input["updated_at"] = now_str
@@ -847,24 +1000,44 @@ def test_send_unified_rule(
     *,
     actor: str = "管理员",
 ) -> tuple[int, dict[str, Any]]:
-    """安全单人测试发送：真实发送强制要求 11 位测试手机号，严禁向门店/督导/群组群发！"""
+    """安全单人测试发送：支持按姓名选择目录内单人 open_id 或外部单人 11 位手机号，严禁群发门店/督导/群聊！"""
     from nss.rules import render_rule_message, render_rule_title, render_rule_todo_summary
 
     if not isinstance(payload, dict):
         return 400, {"ok": False, "error": "测试请求格式不正确"}
 
-    phone = normalize_mobile_phone(payload.get("test_phone") or "")
-    # 默认仅当显式传入 dry_run=False 时真实发送；且真实发送必须指定单个 11 位手机号
+    test_open_id = str(payload.get("test_open_id") or "").strip()
+    raw_phone_in = str(payload.get("test_phone") or "").strip()
+    phone = normalize_mobile_phone(raw_phone_in) if raw_phone_in else ""
+
+    if test_open_id.startswith("oc_") or raw_phone_in.startswith("oc_"):
+        return 400, {"ok": False, "error": "真实测试发送仅限单个个人接收账号，严禁向群聊群发"}
+
     if "dry_run" in payload:
         dry_run = bool(payload.get("dry_run"))
     else:
-        dry_run = not bool(phone)
+        dry_run = not bool(test_open_id or phone)
 
-    if not dry_run and (len(phone) != 11 or not phone.startswith("1")):
-        return 400, {
-            "ok": False,
-            "error": "真实测试发送必须填写有效的 11 位测试接收手机号，严禁在未指定测试人时群发",
-        }
+    has_valid_phone = len(phone) == 11 and phone.startswith("1")
+    if not dry_run:
+        if raw_phone_in and not has_valid_phone and not test_open_id:
+            return 400, {
+                "ok": False,
+                "error": "真实测试发送请填写有效的 11 位测试接收手机号，或从人员目录选择单个测试接收人",
+            }
+        if not test_open_id and not has_valid_phone:
+            return 400, {
+                "ok": False,
+                "error": "真实测试发送必须指定单个测试接收人（禁止未指定接收人直接群发）",
+            }
+
+    clean_actor = resolve_display_name(actor, fallback="管理员")
+    recipient_display_name = resolve_display_name(
+        payload.get("recipient_name"),
+        open_id=test_open_id,
+        phone=phone,
+        fallback=clean_actor if (test_open_id or has_valid_phone) else "测试接收人",
+    )
 
     cfg = settings_mod.load_settings()
     reminder_rules = effective_unified_reminder_rules(cfg)
@@ -950,8 +1123,9 @@ def test_send_unified_rule(
                 sub_type="interactive" if card_obj else "text",
                 scene=f"{target_rule['name']}（安全单人测试）",
                 rule_id=target_rule["id"],
-                phone=phone,
-                recipient_name=str(payload.get("recipient_name") or actor or "测试接收人"),
+                open_id=test_open_id,
+                phone=phone if has_valid_phone else "",
+                recipient_name=recipient_display_name,
                 recipient_role="admin",
                 title=title,
                 text=body,
@@ -972,21 +1146,21 @@ def test_send_unified_rule(
                 "dry_run": dry_run,
                 "rendered": rendered,
                 "heroclaw": res,
-                "message": "演练验证完成（已登记演练记录，未打扰任何业务人员）" if dry_run else f"已仅向指定测试手机号（尾号 {phone[-4:]}）发送测试消息",
+                "message": "演练验证完成（未打扰任何业务人员）" if dry_run else f"已仅向 {recipient_display_name} 发送测试消息",
             }
     except Exception as exc:  # noqa: BLE001
         if not dry_run:
             return 502, {"ok": False, "error": f"测试发送未成功：{exc}", "rendered": rendered}
 
     if not dry_run:
-        # 本地未配置 MHERO_HEROCLAW_URL 时的单人安全回退（仍严格仅发 test_phone）
+        # 本地未配置 MHERO_HEROCLAW_URL 时的单人安全回退（仍严格仅发单个指定接收人）
         try:
             from nss.feishu_client import resolve_phone_to_open_id, send_card_message, send_text_message
             from nss.reminder import get_todo_client
 
-            oid = resolve_phone_to_open_id(phone)
+            oid = test_open_id or (resolve_phone_to_open_id(phone) if has_valid_phone else "")
             if not oid:
-                return 502, {"ok": False, "error": f"测试手机号尾号 {phone[-4:]} 未匹配到企业飞书账号", "rendered": rendered}
+                return 502, {"ok": False, "error": f"{recipient_display_name} 暂未匹配到企业飞书账号", "rendered": rendered}
             if mode in ("notify", "both"):
                 if card_obj is not None:
                     send_card_message(oid, card_obj)
@@ -1009,7 +1183,7 @@ def test_send_unified_rule(
                 "ok": True,
                 "dry_run": False,
                 "rendered": rendered,
-                "message": f"已仅向指定测试手机号（尾号 {phone[-4:]}）发送测试消息",
+                "message": f"已仅向 {recipient_display_name} 发送测试消息",
             }
         except Exception as exc:  # noqa: BLE001
             return 502, {"ok": False, "error": f"测试发送未成功：{exc}", "rendered": rendered}

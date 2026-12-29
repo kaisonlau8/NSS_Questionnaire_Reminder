@@ -111,8 +111,13 @@ def test_data_page_removes_legacy_dual_upload_form_and_guides_to_groups():
         "function uploadDual",
     ):
         assert legacy_dual not in HTML
-    assert "回访车辆底表与用户分群统一由「门店与用户分群」管理" in HTML
     assert "/cohorts/manage?target=/segments/cohorts" in HTML
+    assert "前往门店与用户分群管理" in HTML
+    # 全站移除解释性页面副标题（.ant-page-header-sub）与单边粗色条
+    for tpl in (HTML, NOTIFY_HTML, WEEKLY_HTML):
+        assert "ant-page-header-sub" not in tpl
+    assert "border-left:" not in HTML
+    assert "border-left:" not in NOTIFY_HTML
 
 
 def test_dashboard_results_show_only_matched_without_excluded_sections():
@@ -140,6 +145,10 @@ def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
     assert "ant-message-custom-content ant-message-" in HTML
     assert "ant-notification-notice--" in HTML
     assert "function setBanner(" in HTML
+    assert "function syncBodyScrollLock(" in HTML
+    assert "function syncScrollLock(" in NOTIFY_HTML
+    assert "overscroll-behavior: contain" in HTML
+    assert "overscroll-behavior: contain" in NOTIFY_HTML
     assert "modal-icon-badge" in HTML
     assert "feishu-preview-body" in HTML
     assert "confirm-kv-grid" in HTML

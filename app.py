@@ -49,6 +49,15 @@ from nss.datasets import (  # noqa: E402
 )
 from nss.eligibility import mask_vin  # noqa: E402
 from nss.matching import enrich_vehicles  # noqa: E402
+from nss.national_recipients import (  # noqa: E402
+    delete_national_recipient,
+    list_national_recipients,
+    list_staff_directory_for_ui,
+    lookup_staff_member,
+    resolve_display_name,
+    toggle_national_recipient,
+    upsert_national_recipient,
+)
 from nss.notify_store import (  # noqa: E402
     build_unified_notifications_payload,
     delete_or_reset_unified_rule,
@@ -141,6 +150,30 @@ _mhero_auth_init(app, "nss", default_mode="off", public_get_paths=["/ds/brand/*"
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
 _nss_notify_store = None
 
+
+@app.before_request
+def _enrich_session_display_name() -> None:
+    """若登录会话 display 为手机号/占位符，按人员目录静默反查为真实姓名，确保顶栏与页面全程只展示用户姓名。"""
+    import dataclasses
+    from nss.national_recipients import is_placeholder_or_phone_name
+
+    s = getattr(g, "mhero_session", None)
+    if s is None or getattr(s, "via", "") == "auth-off":
+        return
+    disp = str(getattr(s, "display", "") or "").strip()
+    if disp and not is_placeholder_or_phone_name(disp):
+        return
+    resolved = resolve_display_name(disp or getattr(s, "name", ""), phone=_nss_operator_phone(), fallback="")
+    if not resolved:
+        return
+    try:
+        g.mhero_session = dataclasses.replace(s, display=resolved)
+    except Exception:  # noqa: BLE001
+        try:
+            s.display = resolved
+        except Exception:  # noqa: BLE001
+            pass
+
 try:
     from mhero_auth.heroclaw import safe_json_for_subfilter as _safe_subfilter_json
     from mhero_auth.notify_ui import resolve_heroclaw_console_url as _resolve_hc_url
@@ -170,13 +203,15 @@ def _can_edit_nss() -> bool:
 def _nss_actor() -> str:
     s = getattr(g, "mhero_session", None)
     if s is not None and getattr(s, "via", "") != "auth-off":
-        return str(
+        raw_disp = (
             getattr(s, "display", "")
             or getattr(s, "dn", "")
             or getattr(s, "name", "")
-            or "管理员"
-        ).strip() or "管理员"
-    return os.getenv("NSS_DEV_USER", "管理员").strip() or "管理员"
+            or ""
+        )
+        raw_ph = _nss_operator_phone()
+        return resolve_display_name(raw_disp, phone=raw_ph, fallback="管理员")
+    return resolve_display_name(os.getenv("NSS_DEV_USER", "管理员"), fallback="管理员")
 
 
 def _nss_operator_phone() -> str:
@@ -187,6 +222,14 @@ def _nss_operator_phone() -> str:
             if len(cand) == 11 and cand.startswith("1"):
                 return cand
     return normalize_mobile_phone(os.getenv("NSS_TEST_DEFAULT_PHONE", ""))
+
+
+def _nss_operator_identity() -> tuple[str, str, str]:
+    actor_name = _nss_actor()
+    ph = _nss_operator_phone()
+    hit = lookup_staff_member(name=actor_name, phone=ph)
+    oid = str((hit or {}).get("open_id") or "").strip()
+    return actor_name, oid, ph
 
 
 def _directory_rows() -> list[dict]:
@@ -456,9 +499,12 @@ def jump_to_groups_cohorts():
 @app.get("/notifications")
 def notifications_page():
     can_edit = _can_edit_nss()
+    op_name, op_oid, op_ph = _nss_operator_identity()
     boot_data = build_unified_notifications_payload(
         can_edit=can_edit,
-        operator_phone=_nss_operator_phone(),
+        operator_name=op_name,
+        operator_open_id=op_oid,
+        operator_phone=op_ph,
     )
     resp = app.make_response(
         render_template(
@@ -651,15 +697,78 @@ def api_survey_participation_import():
     )
 
 
-# ==================== 统一通知管理 API（/api/notifications/*） ====================
+# ==================== 统一通知管理 API（/api/notifications/* 与 /api/national-recipients*） ====================
+
+
+@app.get("/api/national-recipients")
+def api_national_recipients_list():
+    return _safe_json_response(
+        {
+            "ok": True,
+            "can_edit": _can_edit_nss(),
+            "items": list_national_recipients(for_ui=True),
+            "staff_directory": list_staff_directory_for_ui(),
+        }
+    )
+
+
+@app.post("/api/national-recipients")
+def api_national_recipients_upsert():
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权管理全国收件人"}, 403)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _safe_json_response({"ok": False, "error": "提交的数据格式无效"}, 400)
+    try:
+        saved, items = upsert_national_recipient(payload, actor=_nss_actor())
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    return _safe_json_response(
+        {
+            "ok": True,
+            "item": saved,
+            "items": items,
+            "staff_directory": list_staff_directory_for_ui(),
+        }
+    )
+
+
+@app.post("/api/national-recipients/<rid>/toggle")
+def api_national_recipients_toggle(rid: str):
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权管理全国收件人"}, 403)
+    payload = request.get_json(silent=True) or {}
+    enabled = payload.get("enabled") if isinstance(payload, dict) and "enabled" in payload else None
+    try:
+        updated, items = toggle_national_recipient(rid, enabled=enabled, actor=_nss_actor())
+    except KeyError:
+        return _safe_json_response({"ok": False, "error": "未找到对应的全国收件人"}, 404)
+    except (ValueError, TypeError) as exc:
+        return _safe_json_response({"ok": False, "error": str(exc)}, 400)
+    return _safe_json_response({"ok": True, "item": updated, "items": items})
+
+
+@app.route("/api/national-recipients/<rid>/delete", methods=["POST"])
+@app.route("/api/national-recipients/<rid>", methods=["DELETE"])
+def api_national_recipients_delete(rid: str):
+    if not _can_edit_nss():
+        return _safe_json_response({"ok": False, "error": "当前账号无权管理全国收件人"}, 403)
+    try:
+        items = delete_national_recipient(rid)
+    except KeyError:
+        return _safe_json_response({"ok": False, "error": "未找到对应的全国收件人"}, 404)
+    return _safe_json_response({"ok": True, "items": items, "staff_directory": list_staff_directory_for_ui()})
 
 
 @app.get("/api/notifications/config")
 def api_notifications_config():
+    op_name, op_oid, op_ph = _nss_operator_identity()
     return _safe_json_response(
         build_unified_notifications_payload(
             can_edit=_can_edit_nss(),
-            operator_phone=_nss_operator_phone(),
+            operator_name=op_name,
+            operator_open_id=op_oid,
+            operator_phone=op_ph,
         )
     )
 

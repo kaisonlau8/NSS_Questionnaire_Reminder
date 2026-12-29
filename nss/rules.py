@@ -24,27 +24,60 @@ HERO_DEFAULT_REMINDER_ID = "nss_90d_reminder"
 WEEKLY_NOTIFY_RULE_ID = "nss_weekly_report"
 DEFAULT_RULE_NAME = "全新M817 · 90天NSS调研前日提醒"
 DEFAULT_RULE_DESC = "交付 89 天后，当天 09:00 提醒门店服务经理与对应督导（仅「全新M817」车系，试驾车除外）"
-DEFAULT_TITLE_TEMPLATE = "NSS 满意度问卷回访提醒 · {门店名称}"
+DEFAULT_TITLE_TEMPLATE = "NSS 满意度调研回访提醒 · {门店名称}"
+LEGACY_DEFAULT_TITLE_TEMPLATES = frozenset({
+    "NSS 满意度问卷回访提醒 · {门店名称}",
+})
+LEGACY_DEFAULT_MESSAGE_TEMPLATES = frozenset({
+    (
+        "VIN：{vin}\n"
+        "交付日期：{delivery_date}\n"
+        "车牌号：{plate}\n"
+        "车系：{series_name}\n"
+        "车型：{model}\n"
+        "交付门店：{store}\n"
+        "门店服务经理：{manager_name}\n"
+        "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+    ),
+})
 DEFAULT_MESSAGE_TEMPLATE = (
-    "VIN：{vin}\n"
-    "交付日期：{delivery_date}\n"
-    "车牌号：{plate}\n"
-    "车系：{series_name}\n"
-    "车型：{model}\n"
-    "交付门店：{store}\n"
-    "门店服务经理：{manager_name}\n"
-    "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+    "车架号：{车架号}\n"
+    "交付日期：{交付日期}\n"
+    "车牌号：{车牌号}\n"
+    "车系：{车系}\n"
+    "车型：{车型}\n"
+    "交付门店：{门店名称}\n"
+    "门店服务经理：{售后负责人}\n"
+    "该客户明日将收到 NSS 满意度调研问卷，请提前做好回访关怀与服务跟进。"
 )
-DEFAULT_TODO_SUMMARY_TEMPLATE = "[{rule_name}] {store} {vin_tail}"
-DEFAULT_WEEKLY_TITLE_TEMPLATE = "NSS 周报｜{周期起止}"
+LEGACY_DEFAULT_TODO_TEMPLATES = frozenset({
+    "[{rule_name}] {store} {vin_tail}",
+})
+DEFAULT_TODO_SUMMARY_TEMPLATE = "NSS 调研前日回访：{门店名称} {车架号后6位}"
+LEGACY_DEFAULT_WEEKLY_TITLE_TEMPLATES = frozenset({
+    "NSS 周报｜{周期起止}",
+})
+DEFAULT_WEEKLY_TITLE_TEMPLATE = "NSS 满意度调研周报｜{周期起止}"
+LEGACY_DEFAULT_WEEKLY_BODY_TEMPLATES = frozenset({
+    (
+        "NSS 周报｜{周期起止}（北京时间）\n"
+        "提醒 {提醒台数} 台（按车架号去重），已填写 {已填台数} 台（填写率 {填写率}）\n"
+        "大区前列：{大区前列}\n"
+        "大区待提升：{大区待提升}\n"
+        "明细下载：{下载链接}"
+    ),
+})
 DEFAULT_WEEKLY_BODY_TEMPLATE = (
-    "NSS 周报｜{周期起止}（北京时间）\n"
-    "提醒 {提醒台数} 台（按车架号去重），已填写 {已填台数} 台（填写率 {填写率}）\n"
-    "大区前列：{大区前列}\n"
-    "大区待提升：{大区待提升}\n"
-    "明细下载：{下载链接}"
+    "NSS 满意度调研周报｜{周期起止}\n"
+    "本周回访提醒 {提醒台数} 台，已完成问卷 {已填台数} 台（填写率 {填写率}）\n"
+    "区域填写率前列：{大区前列}\n"
+    "待重点提升区域：{大区待提升}\n"
+    "周报明细下载：{下载链接}"
 )
-DEFAULT_WEEKLY_TODO_TEMPLATE = "审阅 NSS 问卷填写率周报（{周期起止}）"
+LEGACY_DEFAULT_WEEKLY_TODO_TEMPLATES = frozenset({
+    "审阅 NSS 问卷填写率周报（{周期起止}）",
+})
+DEFAULT_WEEKLY_TODO_TEMPLATE = "审阅 NSS 满意度调研周报（{周期起止}）"
 
 DELIVERY_MODES = ("notify", "todo", "both")
 MSG_FORMATS = ("text", "card")
@@ -70,6 +103,7 @@ VALID_DATE_FIELDS = frozenset(item["value"] for item in DATE_FIELD_DEFS)
 RECIPIENT_ROLE_DEFS: tuple[dict[str, str], ...] = (
     {"value": "manager", "label": "门店服务经理"},
     {"value": "supervisor", "label": "对应门店督导"},
+    {"value": "national", "label": "全国收件人"},
 )
 VALID_RECIPIENT_ROLES = frozenset(item["value"] for item in RECIPIENT_ROLE_DEFS)
 
@@ -636,9 +670,10 @@ def normalize_mobile_phone(raw_phone: Any) -> str:
 
 
 def normalize_custom_recipients(raw: Any) -> list[dict[str, str]]:
+    """归一化额外指定接收人：支持目录姓名+open_id 直选，或外部人员姓名+11位手机号。"""
     if raw is None or raw == "" or raw == []:
         return []
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, str]] = []
     if isinstance(raw, str):
         for token in re.split(r"[,，;\n]+", raw):
             part = token.strip()
@@ -646,36 +681,56 @@ def normalize_custom_recipients(raw: Any) -> list[dict[str, str]]:
                 continue
             if ":" in part or "：" in part:
                 nm, ph = re.split(r"[:：]", part, maxsplit=1)
-                entries.append((nm.strip(), ph.strip()))
+                entries.append((nm.strip(), "", ph.strip()))
             else:
-                entries.append(("", part))
+                entries.append(("", "", part))
     elif isinstance(raw, list):
         for item in raw:
             if isinstance(item, dict):
                 nm = str(item.get("name") or "").strip()
+                oid = str(item.get("open_id") or "").strip()
                 ph = str(item.get("phone") or "").strip()
-                if nm or ph:
-                    entries.append((nm, ph))
+                if nm or oid or ph:
+                    entries.append((nm, oid, ph))
             elif isinstance(item, str) and item.strip():
                 part = item.strip()
                 if ":" in part or "：" in part:
                     nm, ph = re.split(r"[:：]", part, maxsplit=1)
-                    entries.append((nm.strip(), ph.strip()))
+                    entries.append((nm.strip(), "", ph.strip()))
                 else:
-                    entries.append(("", part))
+                    entries.append(("", "", part))
     else:
         raise ValueError("额外指定接收人格式不正确")
 
     out: list[dict[str, str]] = []
-    seen_phones: set[str] = set()
-    for nm, raw_ph in entries:
-        phone = normalize_mobile_phone(raw_ph)
-        if len(phone) != 11 or not phone.startswith("1"):
+    seen_keys: set[str] = set()
+    for nm, raw_oid, raw_ph in entries:
+        oid = raw_oid.strip()
+        if oid.startswith("oc_"):
+            raise ValueError("额外指定接收人仅支持个人账号，不能填写群聊标识")
+        phone = normalize_mobile_phone(raw_ph) if raw_ph else ""
+        if raw_ph and (len(phone) != 11 or not phone.startswith("1")):
             raise ValueError(f"额外指定接收人手机号格式不正确（需 11 位手机号）：{raw_ph or nm}")
-        if phone in seen_phones:
+        if not oid and not phone:
+            raise ValueError(f"额外指定接收人缺少飞书账号或有效 11 位手机号：{nm or '(空)'}")
+        dedup_k = oid or phone
+        if dedup_k in seen_keys:
             continue
-        seen_phones.add(phone)
-        out.append({"name": nm or f"尾号{phone[-4:]}", "phone": phone})
+        seen_keys.add(dedup_k)
+        clean_nm = nm
+        if not clean_nm or clean_nm.startswith("尾号") or re.fullmatch(r"1\d{10}", clean_nm):
+            try:
+                from nss.national_recipients import resolve_display_name
+
+                clean_nm = resolve_display_name(clean_nm, open_id=oid, phone=phone, fallback="指定联系人")
+            except Exception:  # noqa: BLE001
+                clean_nm = "指定联系人"
+        entry_out: dict[str, str] = {"name": clean_nm}
+        if oid:
+            entry_out["open_id"] = oid
+        if phone:
+            entry_out["phone"] = phone
+        out.append(entry_out)
     return out
 
 
@@ -821,6 +876,8 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         template = DEFAULT_MESSAGE_TEMPLATE
     if not isinstance(template, str):
         raise ValueError("消息模板必须为文本")
+    if template.strip() in LEGACY_DEFAULT_MESSAGE_TEMPLATES:
+        template = DEFAULT_MESSAGE_TEMPLATE
     if delivery_mode in ("notify", "both") or template.strip():
         validate_template(template, label="消息模板")
     else:
@@ -833,6 +890,8 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         if not isinstance(raw_title, str):
             raise ValueError("通知标题模板必须为文本")
         title_template = raw_title.strip()
+        if title_template in LEGACY_DEFAULT_TITLE_TEMPLATES:
+            title_template = DEFAULT_TITLE_TEMPLATE
         if delivery_mode in ("notify", "both") and msg_format == "card":
             validate_template(title_template, label="通知标题模板")
         elif title_template:
@@ -847,6 +906,8 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
         if not isinstance(raw_todo_tpl, str):
             raise ValueError("飞书待办模板必须为文本")
         todo_summary_template = raw_todo_tpl.strip()
+        if todo_summary_template in LEGACY_DEFAULT_TODO_TEMPLATES:
+            todo_summary_template = DEFAULT_TODO_SUMMARY_TEMPLATE
         if delivery_mode in ("todo", "both"):
             validate_template(todo_summary_template, label="飞书待办模板")
         elif todo_summary_template:

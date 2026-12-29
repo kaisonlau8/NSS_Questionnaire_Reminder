@@ -818,16 +818,39 @@ def run_reminders(
                     errors.append(f"{rec.get('name')}: {exc}")
                     item["actions"].append({"name": rec.get("name"), "ok": False, "error": str(exc)})
 
-            # 投递规则配置的额外指定手机号接收人（custom_recipients）
-            for custom in rule.get("custom_recipients") or []:
-                c_phone = str(custom.get("phone") or "").strip()
-                c_name = str(custom.get("name") or f"尾号{c_phone[-4:]}").strip()
-                if not c_phone:
+            # 投递全国收件人（当规则勾选 national 角色时）与额外指定接收人（custom_recipients）
+            from nss.national_recipients import list_national_recipients, resolve_display_name
+
+            rule_roles_set = set((rule.get("recipients") or {}).get("roles") or []) | set(rule.get("recipient_roles") or [])
+            extra_people: list[dict[str, Any]] = []
+            if "national" in rule_roles_set:
+                extra_people.extend(list_national_recipients(only_enabled=True))
+            extra_people.extend(rule.get("custom_recipients") or [])
+
+            seen_extra_oids = {str(r.get("open_id") or "") for r in delivered if r.get("open_id")}
+            seen_extra_phones: set[str] = set()
+            for custom in extra_people:
+                if not isinstance(custom, dict):
                     continue
+                c_oid = str(custom.get("open_id") or "").strip()
+                c_phone = str(custom.get("phone") or "").strip()
+                if not c_oid and not c_phone:
+                    continue
+                if c_oid and c_oid in seen_extra_oids:
+                    continue
+                if c_phone and c_phone in seen_extra_phones:
+                    continue
+                c_name = resolve_display_name(
+                    custom.get("name"),
+                    open_id=c_oid,
+                    phone=c_phone,
+                    fallback="全国收件人",
+                )
                 try:
                     if _hc_client is not None:
                         todo_payload = None
                         if do_todo:
+                            dedup_ident = c_oid or c_phone
                             todo_payload = {
                                 "action": "upsert",
                                 "summary": todo_summary,
@@ -836,14 +859,15 @@ def run_reminders(
                                 "origin_name": "NSS 问卷提醒",
                                 "origin_url": public_base_url,
                                 "system": "nss",
-                                "dedup_key": f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{c_phone}",
+                                "dedup_key": f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{dedup_ident}",
                             }
                         c_res = _hc_client.send(
                             channel=delivery_mode,
                             sub_type="interactive" if effective_card is not None else "text",
                             scene=str(rname or "NSS 问卷提醒"),
                             rule_id=str(rid or DEFAULT_RULE_ID),
-                            phone=c_phone,
+                            open_id=c_oid,
+                            phone=c_phone if not c_oid else "",
                             recipient_name=c_name,
                             recipient_role="national",
                             region=str(vehicle.get("region") or ""),
@@ -858,38 +882,47 @@ def run_reminders(
                         if c_res.get("ok"):
                             if c_res.get("todo_ok"):
                                 todo_created += 1
-                            delivered.append({"name": c_name, "phone": c_phone, "role": "national"})
+                            if c_oid:
+                                seen_extra_oids.add(c_oid)
+                            if c_phone:
+                                seen_extra_phones.add(c_phone)
+                            delivered.append({"name": c_name, "open_id": c_oid, "role": "national"})
                             item["actions"].append({"name": c_name, "ok": True})
                         else:
                             failed += 1
                             errors.append(f"{c_name}: {c_res.get('error') or '发送失败'}")
                     else:
-                        c_oid = resolve_phone_to_open_id(c_phone)
-                        if not c_oid:
+                        resolved_oid = c_oid or (resolve_phone_to_open_id(c_phone) if c_phone else "")
+                        if not resolved_oid:
                             errors.append(f"{c_name} 未匹配飞书账号")
+                            continue
+                        if resolved_oid in seen_extra_oids:
                             continue
                         if do_notify:
                             if effective_card is not None:
-                                send_card_message(c_oid, effective_card)
+                                send_card_message(resolved_oid, effective_card)
                             else:
-                                send_text_message(c_oid, effective_text)
+                                send_text_message(resolved_oid, effective_text)
                         if do_todo and active_todo_client is not None:
                             t_res = active_todo_client.upsert_todo(
-                                prior_guids.get(c_oid, ""),
+                                prior_guids.get(resolved_oid, ""),
                                 summary=todo_summary,
-                                assignee_open_ids=[c_oid],
+                                assignee_open_ids=[resolved_oid],
                                 description=effective_text,
                                 due_at=effective_due,
                                 origin_name="NSS 问卷提醒",
                                 origin_url=public_base_url,
                                 origin_title="查看 NSS 提醒",
                                 system="NSS_Questionnaire_Reminder",
-                                dedup_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{c_oid}",
+                                dedup_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{resolved_oid}",
                             )
                             if t_res.ok and t_res.task_guid:
-                                feishu_tasks[c_oid] = t_res.task_guid
+                                feishu_tasks[resolved_oid] = t_res.task_guid
                                 todo_created += 1
-                        delivered.append({"name": c_name, "open_id": c_oid, "role": "national"})
+                        seen_extra_oids.add(resolved_oid)
+                        if c_phone:
+                            seen_extra_phones.add(c_phone)
+                        delivered.append({"name": c_name, "open_id": resolved_oid, "role": "national"})
                         item["actions"].append({"name": c_name, "ok": True})
                 except Exception as exc:  # noqa: BLE001
                     failed += 1

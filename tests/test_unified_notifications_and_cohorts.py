@@ -15,6 +15,7 @@ import app as app_module
 import nss.cohorts as cohorts_mod
 import nss.feishu_client as feishu_mod
 import nss.matching as matching_mod
+import nss.national_recipients as nat_mod
 import nss.notify_store as notify_store_mod
 import nss.paths as paths_mod
 import nss.reminder as reminder_mod
@@ -34,8 +35,10 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reminder_mod, "SENT_PATH", tmp_path / "sent_log.json")
     monkeypatch.setattr(reminder_mod, "JOB_LOG_PATH", tmp_path / "jobs.jsonl")
     monkeypatch.setenv("NSS_NOTIFY_RULES_FILE", str(tmp_path / "heroclaw_notify_rules.json"))
+    monkeypatch.setenv("NSS_NATIONAL_RECIPIENTS_FILE", str(tmp_path / "national_recipients.json"))
     monkeypatch.setenv("NSS_DMS_REGION_DB", str(tmp_path / "missing.sqlite3"))
     cohorts_mod.clear_cohorts_memory_cache()
+    nat_mod.clear_directory_cache()
     app_module._SCHEMA_CACHE.clear()
 
 
@@ -678,4 +681,223 @@ def test_gzip_decompression_versioned_memory_cache_and_sub150ms_11k_benchmark(tm
     # 空列已被稀疏剔除
     assert "空列A" not in loaded_after_restart[0]["custom_fields"]
     assert loaded_after_restart[0]["custom_fields"]["交付城市"] == "武汉"
+
+
+def test_national_recipients_crud_staff_name_picker_zero_phone_exposure_and_delivery(tmp_path, monkeypatch):
+    from mhero_auth.core import AuthConfig
+
+    _isolate_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("MHERO_HEROCLAW_URL", "http://127.0.0.1:9017")
+    monkeypatch.setenv("MHERO_HEROCLAW_TOKEN", "hc-nat-token")
+
+    # 准备模拟联络人目录文件（含姓名、open_id、phone），验证前端只出姓名不出手机号且手机号登录反查姓名
+    contacts_export = tmp_path / "store_directory.json"
+    contacts_export.write_text(
+        json.dumps(
+            {
+                "supervisors": [
+                    {"name": "余飞", "open_id": "ou_yufei", "phone": "13500001111", "region": "华中区"},
+                    {"name": "刘明轩", "open_id": "ou_lmx", "phone": "13600002222", "region": "全国"},
+                ],
+                "stores": [
+                    {
+                        "code": "S001",
+                        "name": "武汉光谷用户中心",
+                        "region": "华中区",
+                        "managers": [{"name": "张经理", "open_id": "ou_mgr_1", "phone": "13700003333"}],
+                        "supervisors": [{"name": "余飞", "open_id": "ou_yufei", "phone": "13500001111"}],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MHERO_CONTACTS_EXPORT_PATH", str(contacts_export))
+    nat_mod.clear_directory_cache()
+
+    stores = [
+        {
+            "name": "武汉光谷用户中心",
+            "code": "S001",
+            "region": "华中区",
+            "managers": [{"name": "张经理", "open_id": "ou_mgr_1"}],
+            "supervisors": [{"name": "余飞", "open_id": "ou_yufei"}],
+        }
+    ]
+    monkeypatch.setattr(app_module, "load_stores", lambda: stores)
+    monkeypatch.setattr(matching_mod, "load_stores", lambda: stores)
+    monkeypatch.setattr(
+        app_module,
+        "load_vehicles",
+        lambda: [
+            {
+                "vin": "LSVNAT00000000001",
+                "delivery_date": "2026-10-01",
+                "store": "武汉光谷用户中心",
+                "store_code": "S001",
+                "region": "华中区",
+                "series_name": "全新M817",
+                "model": "全新M817 增程版",
+                "data_type": "客户",
+            }
+        ],
+    )
+
+    hc_sent: list[dict] = []
+
+    def fake_urlopen(req, timeout=15):
+        url = req.full_url
+        body = json.loads(req.data.decode("utf-8")) if req.data else {}
+        if url.endswith("/api/v1/notify/send"):
+            hc_sent.append(body)
+            return io.BytesIO(json.dumps({"ok": True, "external_id": f"om_nat_{len(hc_sent)}"}).encode("utf-8"))
+        if "/api/v1/logs" in url:
+            # 模拟历史日志含手机号/尾号，验证前端清洗为真实姓名
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "logs": [{"created_at": "2026-12-29 10:00", "scene": "测试", "channel": "notify", "recipient_name": "尾号1111", "title": "提醒", "status": "sent"}],
+                        "summary": {"people_7d": 1},
+                    }
+                ).encode("utf-8")
+            )
+        return io.BytesIO(json.dumps({"ok": True}).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    auth = app_module.app.extensions["mhero_auth"]
+    cfg = AuthConfig.from_env(
+        "nss",
+        env={},
+        mode="on",
+        issuer="http://127.0.0.1:18000",
+        client_id="mock",
+        client_secret="mock",
+        base_url="http://localhost",
+        session_secret="local-test-session-key-32-characters",
+        public_get_paths=["/ds/brand/*"],
+    )
+    monkeypatch.setattr(auth, "cfg", cfg)
+    client = app_module.app.test_client()
+
+    # 1. 只读账号写全国收件人返回 403
+    client.set_cookie(
+        auth.cfg.cookie_name,
+        auth._sign({"app": "nss", "sub": "ro1", "name": "观察员", "role": "readonly_admin", "exp": auth.cfg.clock() + 3600}),
+    )
+    assert client.get("/api/national-recipients").status_code == 200
+    assert client.post("/api/national-recipients", json={"name": "余飞", "open_id": "ou_yufei"}).status_code == 403
+
+    # 2. 管理员以手机号登录名（无 display）登录，验证 actor 自动通过目录反查为「刘明轩」而非手机号
+    client.set_cookie(
+        auth.cfg.cookie_name,
+        auth._sign({"app": "nss", "sub": "13600002222", "name": "13600002222", "role": "admin", "exp": auth.cfg.clock() + 3600}),
+    )
+
+    # 3. 全国收件人 CRUD：按目录姓名+open_id 添加「余飞」，再按外部姓名+手机号添加「庄帅」，以及备注更新、启停、删除
+    r_add1 = client.post("/api/national-recipients", json={"name": "余飞", "open_id": "ou_yufei", "note": "华中督导"})
+    assert r_add1.status_code == 200
+    nr1 = r_add1.get_json()["item"]
+    assert nr1["name"] == "余飞" and nr1["updated_by"] == "刘明轩"
+    assert "phone" not in nr1
+
+    r_add2 = client.post("/api/national-recipients", json={"name": "庄帅", "phone": "13900004444", "note": "总部运营"})
+    assert r_add2.status_code == 200
+    nr2 = r_add2.get_json()["item"]
+    assert nr2["name"] == "庄帅" and "phone" not in nr2
+
+    r_add3 = client.post("/api/national-recipients", json={"name": "临时人员", "phone": "13900005555"})
+    assert r_add3.status_code == 200
+    nr3_id = r_add3.get_json()["item"]["id"]
+    assert client.post(f"/api/national-recipients/{nr3_id}/toggle", json={"enabled": False}).get_json()["item"]["enabled"] is False
+    assert client.post(f"/api/national-recipients/{nr3_id}/delete").status_code == 200
+
+    # 4. 保存规则：同时勾选 national 角色 + 按姓名 open_id 选择额外接收人「刘明轩」+ 外部手机接收人「胡进」
+    r_rule = client.post(
+        "/api/notifications/rules",
+        json={
+            "id": "nat_closed_loop_rule",
+            "name": "全国收件人闭环测试规则",
+            "trigger_type": "delivery_offset_due",
+            "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+            "delivery_mode": "notify",
+            "msg_format": "card",
+            "recipient_roles": ["store", "national"],
+            "custom_recipients": [
+                {"name": "刘明轩", "open_id": "ou_lmx"},
+                {"name": "胡进", "phone": "13900006666"},
+            ],
+        },
+    )
+    assert r_rule.status_code == 200
+    saved_rule = r_rule.get_json()["rule"]
+    assert saved_rule["updated_by"] == "刘明轩"
+
+    # 验证 /notifications HTML 与 /api/notifications/config JSON 全程零手机号外露，且历史日志尾号自动还原为「余飞」
+    page_html = client.get("/notifications").get_data(as_text=True)
+    cfg_raw = client.get("/api/notifications/config").get_data(as_text=True)
+    for secret_ph in ("13500001111", "13600002222", "13700003333", "13900004444", "13900006666"):
+        assert secret_ph not in page_html
+        assert secret_ph not in cfg_raw
+    cfg_json = json.loads(cfg_raw)
+    assert cfg_json["recent_logs"][0]["recipient_name"] == "余飞"
+    ui_rule = next(r for r in cfg_json["rules"] if r["id"] == "nat_closed_loop_rule")
+    assert "13900006666" not in ui_rule["recipient_summary"]
+    assert "胡进" in ui_rule["recipient_summary"] and "全国收件人" in ui_rule["recipient_summary"]
+
+    # 前端仅回传姓名胶囊（不含手机号）二次保存规则时，后端自动保留「胡进」的持久化手机号不丢失
+    r_resave = client.post(
+        "/api/notifications/rules",
+        json={
+            "id": "nat_closed_loop_rule",
+            "name": "全国收件人闭环测试规则",
+            "trigger_type": "delivery_offset_due",
+            "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+            "delivery_mode": "notify",
+            "msg_format": "card",
+            "recipient_roles": ["store", "national"],
+            "custom_recipients": ui_rule["custom_recipients"],
+        },
+    )
+    assert r_resave.status_code == 200
+
+    # 5. 测试发送支持直接按姓名+open_id 单人发送（无需手机号），群聊 oc_ 严格 400 拦截
+    assert client.post(
+        "/api/notifications/test",
+        json={"rule_id": "nat_closed_loop_rule", "dry_run": False, "test_open_id": "oc_group_bad"},
+    ).status_code == 400
+    hc_sent.clear()
+    r_test_oid = client.post(
+        "/api/notifications/test",
+        json={"rule_id": "nat_closed_loop_rule", "dry_run": False, "test_open_id": "ou_lmx", "recipient_name": "刘明轩"},
+    )
+    assert r_test_oid.status_code == 200
+    assert "刘明轩" in r_test_oid.get_json()["message"]
+    assert len(hc_sent) == 1 and hc_sent[0]["open_id"] == "ou_lmx" and hc_sent[0]["recipient_name"] == "刘明轩"
+
+    # 6. 执行 run_reminders 验证门店经理（张经理）+ 全国收件人（余飞、庄帅）+ 额外指定人（刘明轩、胡进）全部真实送达且全传真实姓名
+    monkeypatch.setattr(
+        reminder_mod,
+        "load_vehicles",
+        lambda: [
+            {
+                "vin": "LSVNAT00000000001",
+                "delivery_date": "2026-10-01",
+                "store": "武汉光谷用户中心",
+                "store_code": "S001",
+                "region": "华中区",
+                "series_name": "全新M817",
+                "model": "全新M817 增程版",
+                "data_type": "客户",
+            }
+        ],
+    )
+    hc_sent.clear()
+    rem_res = reminder_mod.run_reminders(day="2026-12-29", dry_run=False, rule_id="nat_closed_loop_rule")
+    assert rem_res["sent"] == 1
+    sent_names = {b.get("recipient_name") for b in hc_sent}
+    assert {"张经理", "余飞", "庄帅", "刘明轩", "胡进"}.issubset(sent_names)
+
 

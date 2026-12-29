@@ -206,7 +206,7 @@
     .feishu-preview {
       margin-top: 12px; padding: 12px 14px; border-radius: 12px;
       background: linear-gradient(180deg, #f3f7ff 0%, #f8faff 100%);
-      border: 1px solid #d6e4ff; border-left: 3.5px solid var(--ant-primary);
+      border: 1px solid #d6e4ff;
       color: var(--color-text-primary);
     }
     .feishu-preview-head {
@@ -254,11 +254,11 @@
     .modal-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--color-text-primary); line-height: 1.35; overflow-wrap: anywhere; }
     .modal-sub { font-size: 12px; color: var(--color-text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
     .modal-head-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-    .modal-body { padding: 24px; overflow-y: auto; font-size: 13.5px; line-height: 1.6; }
+    .modal-body { flex: 1 1 auto; min-height: 0; padding: 24px; overflow-y: auto; overscroll-behavior: contain; font-size: 13.5px; line-height: 1.6; }
     .modal-foot {
       padding: 14px 24px; border-top: 1px solid var(--color-separator-border);
       background: var(--color-background-secondary-default);
-      display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-shrink: 0;
     }
 
     .detail-kv-grid, .confirm-kv-grid {
@@ -312,12 +312,8 @@
       padding: 14px 16px; gap: 12px; border-radius: 14px;
       background: rgba(255, 255, 255, .98);
       border: 1px solid var(--color-separator-border);
-      border-left: 3.5px solid var(--ant-primary);
       box-shadow: 0 16px 40px rgba(15, 23, 42, .14);
     }
-    .ant-notification-notice--success { border-left-color: #16a34a; }
-    .ant-notification-notice--error { border-left-color: #dc2626; }
-    .ant-notification-notice--warning { border-left-color: #d97706; }
     .ant-notification-notice-icon { width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
     .ant-notification-notice-icon .ai { width: 17px; height: 17px; display: block; }
     .ant-notification-notice--success .ant-notification-notice-icon { background: rgba(22, 163, 74, .12); color: #16a34a; }
@@ -396,10 +392,6 @@
                   <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
                   {% endif %}
                 </div>
-              </div>
-              <div class="notify-link-bar">
-                <span>通知规则、目标用户分群、接收对象及飞书通知与待办模板统一在「通知管理」维护。</span>
-                <a class="ant-btn ant-btn-sm" href="/notifications"><svg class="ai" aria-hidden="true"><use href="#i-control"/></svg>前往通知管理</a>
               </div>
             </div>
           </div>
@@ -483,7 +475,6 @@
           <header class="ant-page-header">
             <div class="ant-page-header-heading">
               <h1>回访车辆数据</h1>
-              <p class="ant-page-header-sub">查看来自「门店与用户分群」的回访车辆底表与门店匹配情况，导入 NSS 问卷已参与名单用于剔除已填问卷客户。</p>
             </div>
             <div class="ant-page-header-actions">
               <a class="ant-btn" href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener">
@@ -496,14 +487,11 @@
           <!-- 1. 导入「NSS 问卷已参与名单」（剔除已填问卷客户） -->
           <div class="ant-card">
             <div class="ant-card-head">
-              <h2 class="ant-card-head-title">NSS 问卷已参与名单（剔除已填问卷客户）</h2>
+              <h2 class="ant-card-head-title">NSS 问卷已参与名单</h2>
               <div class="ant-card-extra"><span class="ant-card-head-sub" id="survey-part-badge">已登记 0 台</span></div>
             </div>
             <div class="ant-card-body">
-              <div class="nss-banner is-info ant-mb-2" id="survey-part-status">
-                <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">导入已填写 NSS 满意度问卷的客户车架号名单后，可在「通知管理」中开启「自动剔除已参与 NSS 问卷客户」避免重复打扰。</div>
-              </div>
+              <div class="nss-banner is-success ant-mb-2" id="survey-part-status" hidden></div>
               {% if can_edit %}
               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
                 <input type="file" id="file-survey-list" accept=".xlsx,.csv" hidden onchange="onSurveyFilePicked()">
@@ -549,10 +537,6 @@
               </div>
             </div>
             <div class="ant-card-body">
-              <div class="nss-banner is-info ant-mb-2">
-                <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">回访车辆底表与用户分群统一由「门店与用户分群」管理；如需导入更新交付底表或维护自定义分群，请<a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-weight:600;color:var(--ant-primary)">前往门店与用户分群管理</a>。</div>
-              </div>
               <div class="cohort-kpis">
                 <div class="cohort-kpi"><div class="v is-blue" id="ck-total">0</div><div class="l">当前分群车辆数</div></div>
                 <div class="cohort-kpi"><div class="v" id="ck-matched">0</div><div class="l">已匹配在网门店</div></div>
@@ -603,10 +587,7 @@
           <div class="ant-card">
             <div class="ant-card-head"><h2 class="ant-card-head-title">未匹配门店车辆</h2><div class="ant-card-extra"><span class="ant-card-head-sub" id="unmatched-count">0 台</span></div></div>
             <div class="ant-card-body">
-              <div id="unmatched-summary" class="nss-banner is-info ant-mb-2">
-                <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-info-circle"/></svg></span>
-                <div class="nss-banner-body">未匹配到在网考核门店的车辆将暂停发送提醒，请核对门店档案。</div>
-              </div>
+              <div id="unmatched-summary" class="nss-banner is-info ant-mb-2" hidden></div>
               <div class="tw ant-table-wrap ds-collapse" data-ds-title="未匹配门店车辆"><table><thead><tr><th data-card-title>车架号</th><th>店代码</th><th>门店名称</th><th>交付日期</th><th>默认到期日</th></tr></thead>
                 <tbody id="unmatched-body" data-ds-skeleton><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
               </table></div>
@@ -898,11 +879,17 @@
       finally { if (other && !other.classList.contains("ant-btn-loading")) other.disabled = false; }
     }
 
-    /* ==================== 弹窗辅助 ==================== */
+    /* ==================== 弹窗辅助（锁定背景滚动） ==================== */
+    function syncBodyScrollLock() {
+      const anyOpen = !!document.querySelector(".modal-root.is-mounted");
+      document.documentElement.style.overflow = anyOpen ? "hidden" : "";
+      document.body.style.overflow = anyOpen ? "hidden" : "";
+    }
     function openModal(id) {
       const root = document.getElementById(id);
       if (!root) return;
       root.classList.add("is-mounted");
+      syncBodyScrollLock();
       requestAnimationFrame(() => {
         root.querySelector(".ant-modal-mask")?.classList.add("is-open");
         root.querySelector(".ant-modal")?.classList.add("is-open");
@@ -913,7 +900,10 @@
       if (!root) return;
       root.querySelector(".ant-modal-mask")?.classList.remove("is-open");
       root.querySelector(".ant-modal")?.classList.remove("is-open");
-      window.setTimeout(() => { root.classList.remove("is-mounted"); }, 180);
+      window.setTimeout(() => {
+        root.classList.remove("is-mounted");
+        syncBodyScrollLock();
+      }, 180);
     }
     let confirmAction = null;
     function showConfirmDialog({ title, subtitle, icon, tone, bodyHtml, okText, danger, onOk }) {
@@ -1054,9 +1044,11 @@
         setBanner(
           statusBox,
           "success",
-          `当前已登记 NSS 问卷已参与车辆 <strong>${total}</strong> 台（其中含售后 NPS 打分 <strong>${scored}</strong> 台，最近更新于 ${DS.escapeHtml(sp.synced_at)}）。在「通知管理」中开启「自动剔除已参与 NSS 问卷客户」即可自动跳过。`,
+          `已登记已参与车辆 <strong>${total}</strong> 台 · 含售后 NPS 打分 <strong>${scored}</strong> 台 · 更新于 ${DS.escapeHtml(sp.synced_at)}`,
           { html: true, extraClass: "ant-mb-2" }
         );
+      } else {
+        statusBox.hidden = true;
       }
     }
 

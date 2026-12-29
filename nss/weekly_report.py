@@ -601,21 +601,44 @@ def run_weekly_report(
                         message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
                 else:
                     message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
-            if w_rule.get("custom_recipients"):
+            from nss.national_recipients import list_national_recipients, resolve_display_name
+
+            extra_weekly_people: list[dict[str, Any]] = []
+            if "national" in w_roles:
+                extra_weekly_people.extend(list_national_recipients(only_enabled=True))
+            extra_weekly_people.extend(w_rule.get("custom_recipients") or [])
+
+            if extra_weekly_people:
                 try:
                     from mhero_auth.heroclaw import HeroClawClient, is_heroclaw_enabled
 
-                    if is_heroclaw_enabled():
-                        hc = HeroClawClient("nss")
-                        due_tm = str(w_rule.get("todo_due_time") or "18:00").strip()
-                        today_iso = beijing_today().isoformat()
-                        for custom in w_rule.get("custom_recipients") or []:
-                            c_phone = str(custom.get("phone") or "").strip()
-                            c_name = str(custom.get("name") or f"尾号{c_phone[-4:]}").strip()
-                            if not c_phone:
-                                continue
+                    hc_enabled = is_heroclaw_enabled()
+                    hc = HeroClawClient("nss") if hc_enabled else None
+                    due_tm = str(w_rule.get("todo_due_time") or "18:00").strip()
+                    today_iso = beijing_today().isoformat()
+                    seen_w_oids: set[str] = set()
+                    seen_w_phones: set[str] = set()
+                    for custom in extra_weekly_people:
+                        if not isinstance(custom, dict):
+                            continue
+                        c_oid = str(custom.get("open_id") or "").strip()
+                        c_phone = str(custom.get("phone") or "").strip()
+                        if not c_oid and not c_phone:
+                            continue
+                        if c_oid and c_oid in seen_w_oids:
+                            continue
+                        if c_phone and c_phone in seen_w_phones:
+                            continue
+                        c_name = resolve_display_name(
+                            custom.get("name"),
+                            open_id=c_oid,
+                            phone=c_phone,
+                            fallback="全国收件人",
+                        )
+                        if hc is not None:
                             todo_obj = None
                             if delivery_mode in ("todo", "both"):
+                                dedup_id = c_oid or c_phone
                                 todo_obj = {
                                     "action": "upsert",
                                     "summary": w_todo_summary,
@@ -623,14 +646,15 @@ def run_weekly_report(
                                     "due_at": f"{today_iso} {due_tm}:00",
                                     "origin_name": "NSS 问卷提醒",
                                     "system": "nss",
-                                    "dedup_key": f"nss_weekly_report:{week}:{c_phone}",
+                                    "dedup_key": f"nss_weekly_report:{week}:{dedup_id}",
                                 }
                             hc.send(
                                 channel=delivery_mode,
                                 sub_type="interactive" if send_card is not None else "text",
                                 scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
                                 rule_id=str(w_rule.get("id") or "nss_weekly_report"),
-                                phone=c_phone,
+                                open_id=c_oid,
+                                phone=c_phone if not c_oid else "",
                                 recipient_name=c_name,
                                 recipient_role="national",
                                 biz_key=f"nss-weekly-{week}",
@@ -639,6 +663,18 @@ def run_weekly_report(
                                 card=send_card,
                                 todo=todo_obj,
                             )
+                            if c_oid:
+                                seen_w_oids.add(c_oid)
+                            if c_phone:
+                                seen_w_phones.add(c_phone)
+                        elif delivery_mode in ("notify", "both") and c_oid:
+                            from .feishu_client import send_card_message, send_text_message
+
+                            if send_card is not None:
+                                send_card_message(c_oid, send_card)
+                            else:
+                                send_text_message(c_oid, send_text)
+                            seen_w_oids.add(c_oid)
                 except Exception:  # noqa: BLE001
                     pass
         except Exception:

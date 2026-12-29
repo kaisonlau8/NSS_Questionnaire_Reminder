@@ -191,8 +191,31 @@ def test_render_message_and_schema_facets():
     rule = build_default_rule()
     v = _make_vehicle()
     msg = render_rule_message(rule, v)
-    assert "VIN：LSVRULE0000000001" in msg
+    assert "车架号：LSVRULE0000000001" in msg
     assert "门店服务经理：张经理" in msg
+    assert "该客户明日将收到 NSS 满意度调研问卷" in msg
+
+    # 向后兼容：自定义模板使用 {vin} / {delivery_date} 等英文别名依然准确渲染
+    custom_en = normalize_rule({
+        "id": "r-en",
+        "name": "英文变量兼容",
+        "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+        "message_template": "VIN={vin} 交付={delivery_date}",
+    })
+    assert render_rule_message(custom_en, v) == "VIN=LSVRULE0000000001 交付=2026-09-12"
+
+    # 未手工修改的旧版默认模板自动平滑升级为中文优化模板
+    migrated = normalize_rule({
+        "id": "r-legacy-tpl",
+        "name": "旧默认迁移",
+        "trigger": {"date_field": "delivery_date", "offset_days": 89, "time": "09:00"},
+        "message_template": (
+            "VIN：{vin}\n交付日期：{delivery_date}\n车牌号：{plate}\n车系：{series_name}\n"
+            "车型：{model}\n交付门店：{store}\n门店服务经理：{manager_name}\n"
+            "该用户明天将会收到 NSS 满意度调研问卷，请及时跟进！"
+        ),
+    })
+    assert "{车架号}" in migrated["message_template"]
 
     schema = build_rules_schema(
         [v, _make_vehicle(vin="LSV2", series_name="917", region="华东区", store_code="S002")],
