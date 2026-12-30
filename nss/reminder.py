@@ -398,7 +398,9 @@ def evaluate_due_items(
         return target, selected, []
 
     ordered_keys = sorted(need_enrich_map)
-    enriched_list = enrich_vehicles([need_enrich_map[k] for k in ordered_keys])
+    from nss.cohorts import enrich_records_entity_links
+
+    enriched_list = enrich_records_entity_links(enrich_vehicles([need_enrich_map[k] for k in ordered_keys]))
     part = participation if participation is not None else load_survey_participation()
     p_idx = participation_index(part)
     s_idx = nps_score_index(part)
@@ -420,7 +422,7 @@ def evaluate_due_items(
             ev = evaluate_rule_conditions(decorated, rule)
             recs = _resolve_recipients(decorated, rule)
             vin = str(decorated.get("vin") or "")
-            rec_key = str(decorated.get("record_key") or vin)
+            rec_key = str(decorated.get("record_key") or decorated.get("owner_id") or vin)
             sent_before = _is_sent_in_keys(
                 sent_keys,
                 rec_key,
@@ -500,7 +502,12 @@ def preview_rule(
 
     def _slim(item: dict[str, Any]) -> dict[str, Any]:
         return {
+            "entity_type": item.get("entity_type") or "vehicle",
             "vin": item.get("vin") or "",
+            "owner_id": item.get("owner_id") or "",
+            "customer_name": item.get("customer_name") or "",
+            "vehicle_url": item.get("vehicle_url") or "",
+            "owner_url": item.get("owner_url") or "",
             "delivery_date": item.get("delivery_date") or "",
             "due_date": item.get("due_date") or "",
             "series_name": item.get("series_name") or item.get("series") or "",
@@ -552,6 +559,7 @@ def run_reminders(
     force: bool = False,
     rule_id: str | None = None,
     dataset_id: str | None = None,
+    entity_type: str | None = None,
     todo_client: Any = None,
     todo_config: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
@@ -568,6 +576,10 @@ def run_reminders(
     )
     active_todo_client = None if dry_run else (todo_client if todo_client is not None else get_todo_client(dry_run=False))
 
+    ent_filter = str(entity_type or "").strip().lower()
+    if ent_filter not in ("person", "vehicle"):
+        ent_filter = ""
+
     if rule_id:
         selected_rules = [r for r in all_rules if r.get("id") == rule_id]
         if not selected_rules:
@@ -576,6 +588,19 @@ def run_reminders(
         selected_rules = [r for r in all_rules if r.get("enabled", True)]
         if dataset_id:
             selected_rules = [r for r in selected_rules if (r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id]
+        elif ent_filter:
+            from nss.cohorts import infer_cohort_entity_type, list_user_cohorts
+
+            c_ent_map = {c["id"]: c.get("entity_type") or infer_cohort_entity_type(c["id"]) for c in list_user_cohorts(prefer_remote=True)}
+            selected_rules = [
+                r
+                for r in selected_rules
+                if c_ent_map.get(
+                    str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    str(r.get("entity_type") or infer_cohort_entity_type(r.get("cohort_id") or r.get("dataset_id"))),
+                )
+                == ent_filter
+            ]
 
     # 兼容既有单测：若 due_on 被 monkeypatch，沿用其返回的候选车辆池
     legacy_pool_mode = due_on is not _REAL_DUE_ON
@@ -673,7 +698,7 @@ def run_reminders(
                 continue
             recs = _resolve_recipients(vehicle, rule)
             vin_str = str(vehicle.get("vin") or "")
-            rec_key = str(vehicle.get("record_key") or vin_str)
+            rec_key = str(vehicle.get("record_key") or vehicle.get("owner_id") or vin_str)
             item: dict[str, Any] = {
                 "rule_id": rid,
                 "rule_name": rname,

@@ -109,8 +109,25 @@
 
     /* 到期表筛选区 */
     .due-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .due-toolbar .ant-select { min-width: 185px; max-width: 270px; }
+    .due-toolbar .ant-select { min-width: 175px; max-width: 265px; }
+    .due-toolbar #due-entity-filter { min-width: 132px; max-width: 160px; }
     .due-toolbar .ant-input, .due-toolbar .ant-select, .due-toolbar .ant-btn { height: 36px; box-sizing: border-box; }
+    .entity-link {
+      color: var(--ant-primary, #2563eb);
+      text-decoration: none;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .entity-link.is-vin {
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .entity-link:hover, .entity-link:focus-visible {
+      text-decoration: underline;
+      color: #1d4ed8;
+    }
     .due-status-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .status-chip {
       border: 1px solid var(--color-border-button-default);
@@ -417,8 +434,12 @@
             <div class="ant-card-body">
               <div class="due-toolbar">
                 <input class="ant-input" type="date" id="due-date" style="width:auto" aria-label="到期日期" onchange="loadDue()">
-                <select class="ant-select" id="due-cohort-filter" aria-label="按目标用户分群筛选" onchange="onDueCohortChange()">
-                  <option value="">全部用户分群</option>
+                <select class="ant-select" id="due-entity-filter" aria-label="先选目标实体" onchange="onDueEntityChange()">
+                  <option value="vehicle">车 · 车辆</option>
+                  <option value="person">人 · 车主</option>
+                </select>
+                <select class="ant-select" id="due-cohort-filter" aria-label="再选目标数据集" onchange="onDueCohortChange()">
+                  <option value="">全部当前实体数据集</option>
                 </select>
                 <select class="ant-select" id="due-rule-filter" aria-label="按规则筛选" onchange="loadDue()">
                   <option value="">全部启用规则</option>
@@ -544,8 +565,12 @@
           <div class="ant-card">
             <div class="ant-card-head">
               <h2 class="ant-card-head-title">回访车辆底表与门店匹配核对</h2>
-              <div class="ant-card-extra">
-                <select class="ant-select" id="data-cohort-select" aria-label="选择目标用户分群" onchange="onDataCohortChange()" style="min-width:210px;max-width:290px"></select>
+              <div class="ant-card-extra" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <select class="ant-select" id="data-entity-select" aria-label="先选目标实体" onchange="onDataEntityChange()" style="min-width:146px;height:36px;padding:7px 38px 7px 12px;line-height:20px">
+                  <option value="vehicle">车（VIN）</option>
+                  <option value="person">人（客户编号）</option>
+                </select>
+                <select class="ant-select" id="data-cohort-select" aria-label="再选目标数据集" onchange="onDataCohortChange()" style="min-width:210px;max-width:290px;height:36px;padding:7px 38px 7px 12px;line-height:20px"></select>
                 <a class="ant-btn ant-btn-sm" href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener">前往门店与用户分群管理</a>
               </div>
             </div>
@@ -579,6 +604,7 @@
                   <thead>
                     <tr>
                       <th data-card-title>车架号</th>
+                      <th>车主 / 客户</th>
                       <th>交付日期</th>
                       <th>车系 / 类型</th>
                       <th>所属门店</th>
@@ -589,7 +615,7 @@
                     </tr>
                   </thead>
                   <tbody id="cohort-vehicles-body">
-                    <tr><td colspan="8" class="muted">加载中…</td></tr>
+                    <tr><td colspan="9" class="muted">加载中…</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -712,8 +738,51 @@
     let allStores = [];
     let dueStatusFilter = "all";
     let cohortsCache = [];
+    let activeDueEntity = "vehicle";
+    let dueEntityInitialized = false;
+    let activeDataEntity = "vehicle";
     let activeCohortId = DEFAULT_COHORT_ID;
     let cohortSearchTimer = 0;
+
+    function inferEntityType(c) {
+      if (c && (c.entity_type === "person" || c.entity_type === "vehicle")) return c.entity_type;
+      const cid = String((c && (c.id || c.cohort_id)) || "").toLowerCase();
+      if (cid.startsWith("base-person") || cid.startsWith("builtin-person") || cid.startsWith("person-") || cid.startsWith("person_")) {
+        return "person";
+      }
+      return "vehicle";
+    }
+
+    function fallbackVehicleProfileUrl(vin) {
+      const v = String(vin || "").trim().toUpperCase();
+      if (!v) return "";
+      return "https://sso-after-sales.m-hero.com/segments/vehicles/" + encodeURIComponent(v);
+    }
+
+    function fallbackOwnerProfileUrl(ownerId) {
+      const o = String(ownerId || "").trim();
+      if (!o) return "";
+      return "https://sso-after-sales.m-hero.com/segments/owners/" + encodeURIComponent(o);
+    }
+
+    function renderVinLinkHtml(vin, vehicleUrl) {
+      const cleanVin = String(vin || "").trim();
+      if (!cleanVin) return "—";
+      const url = String(vehicleUrl || "").trim() || fallbackVehicleProfileUrl(cleanVin);
+      return `<a class="entity-link is-vin" href="${DS.escapeHtml(url)}" target="_blank" rel="noopener" data-ds-link="off">${DS.escapeHtml(cleanVin)}</a>`;
+    }
+
+    function renderOwnerLinkHtml(ownerId, customerName, ownerUrl, withPrefix) {
+      const oid = String(ownerId || "").trim();
+      const cname = String(customerName || "").trim();
+      if (!oid && !cname) return withPrefix ? "" : "—";
+      const label = cname || oid;
+      const prefix = withPrefix ? "车主：" : "";
+      if (!oid) return `${prefix}${DS.escapeHtml(label)}`;
+      const url = String(ownerUrl || "").trim() || fallbackOwnerProfileUrl(oid);
+      const idSub = (cname && oid && !withPrefix) ? `<span class="sub-muted">${DS.escapeHtml(oid)}</span>` : "";
+      return `${prefix}<a class="entity-link" href="${DS.escapeHtml(url)}" target="_blank" rel="noopener" data-ds-link="off">${DS.escapeHtml(label)}</a>${idSub}`;
+    }
 
     /* ==================== 通用工具、防卡死请求封装与反馈组件 ==================== */
     async function api(url, opts) {
@@ -1046,6 +1115,15 @@
       if (Array.isArray(s.cohorts) && s.cohorts.length) {
         cohortsCache = s.cohorts;
       }
+      if (!dueEntityInitialized) {
+        const enabledRules = (rs.items || []).filter(r => r.enabled);
+        if (enabledRules.length && enabledRules.every(r => inferEntityType(r) === "person")) {
+          activeDueEntity = "person";
+        }
+        const dueEntEl = document.getElementById("due-entity-filter");
+        if (dueEntEl) dueEntEl.value = activeDueEntity;
+        dueEntityInitialized = true;
+      }
       syncCohortDropdowns(cohortsCache);
       syncRuleDropdown(rs.items || []);
       allStores = s.stores || [];
@@ -1073,22 +1151,50 @@
 
     function syncCohortDropdowns(items) {
       const list = items || [];
+      const dueEntEl = document.getElementById("due-entity-filter");
+      if (dueEntEl) activeDueEntity = dueEntEl.value || activeDueEntity || "vehicle";
+      const dueList = list.filter(c => inferEntityType(c) === activeDueEntity);
       const dueSel = document.getElementById("due-cohort-filter");
       if (dueSel) {
         const prev = dueSel.value;
-        dueSel.innerHTML = '<option value="">全部用户分群</option>' + list.map(c =>
+        const allLabel = activeDueEntity === "person" ? "全部车主数据集" : "全部车辆数据集";
+        dueSel.innerHTML = `<option value="">${allLabel}</option>` + dueList.map(c =>
           `<option value="${DS.escapeHtml(c.id)}">${DS.escapeHtml(c.name)}（${c.record_count ?? 0}）</option>`
         ).join("");
         if (prev && Array.from(dueSel.options).some(o => o.value === prev)) dueSel.value = prev;
+        else dueSel.value = "";
       }
+
+      const dataEntEl = document.getElementById("data-entity-select");
+      if (dataEntEl) activeDataEntity = dataEntEl.value || activeDataEntity || "vehicle";
+      const dataList = list.filter(c => inferEntityType(c) === activeDataEntity);
       const dataSel = document.getElementById("data-cohort-select");
-      if (dataSel && list.length) {
-        dataSel.innerHTML = list.map(c =>
-          `<option value="${DS.escapeHtml(c.id)}">${DS.escapeHtml(c.name)}（${c.record_count ?? 0} 台）</option>`
-        ).join("");
-        if (!list.some(c => c.id === activeCohortId)) activeCohortId = list[0].id;
-        dataSel.value = activeCohortId;
+      if (dataSel) {
+        const unit = activeDataEntity === "person" ? "人" : "台";
+        if (dataList.length) {
+          dataSel.innerHTML = dataList.map(c =>
+            `<option value="${DS.escapeHtml(c.id)}">${DS.escapeHtml(c.name)}（${c.record_count ?? 0} ${unit}）</option>`
+          ).join("");
+          if (!dataList.some(c => c.id === activeCohortId)) {
+            const preferred = dataList.find(c => c.is_default || c.is_base) || dataList[0];
+            activeCohortId = preferred.id;
+          }
+          dataSel.value = activeCohortId;
+        } else {
+          dataSel.innerHTML = `<option value="">当前实体下暂无数据集</option>`;
+          activeCohortId = "";
+        }
       }
+    }
+
+    function onDueEntityChange() {
+      const dueEntEl = document.getElementById("due-entity-filter");
+      activeDueEntity = (dueEntEl && dueEntEl.value) || "vehicle";
+      const dueSel = document.getElementById("due-cohort-filter");
+      if (dueSel) dueSel.value = "";
+      syncCohortDropdowns(cohortsCache);
+      syncRuleDropdown((latestStatus && latestStatus.rules_summary && latestStatus.rules_summary.items) || []);
+      loadDue();
     }
 
     function onDueCohortChange() {
@@ -1100,8 +1206,12 @@
       const sel = document.getElementById("due-rule-filter");
       if (!sel) return;
       const prev = sel.value;
+      const entFilter = document.getElementById("due-entity-filter")?.value || activeDueEntity || "vehicle";
       const cidFilter = document.getElementById("due-cohort-filter")?.value || "";
-      const scoped = cidFilter ? items.filter(r => (r.cohort_id || r.dataset_id || DEFAULT_COHORT_ID) === cidFilter) : items;
+      const scoped = items.filter(r => {
+        if (cidFilter) return (r.cohort_id || r.dataset_id || DEFAULT_COHORT_ID) === cidFilter;
+        return inferEntityType(r) === entFilter;
+      });
       sel.innerHTML = '<option value="">全部启用规则</option>' + scoped.map(r => {
         const tag = r.enabled ? "" : "（已停用）";
         return `<option value="${DS.escapeHtml(r.id)}">${DS.escapeHtml(r.name)} (+${r.offset_days}天 ${r.time})${tag}</option>`;
@@ -1181,7 +1291,7 @@
         if (dueStatusFilter !== "all" && classifyDueItem(v) !== dueStatusFilter) return false;
         if (regionVal && (v.region || "") !== regionVal) return false;
         if (q) {
-          const hay = [v.vin, v.store, v.store_code, v.series_name, v.model, v.data_type, v.manager_name, v.rule_name, v.region]
+          const hay = [v.vin, v.owner_id, v.customer_name, v.store, v.store_code, v.series_name, v.model, v.data_type, v.manager_name, v.rule_name, v.region]
             .map(x => String(x || "").toLowerCase()).join(" ");
           if (!hay.includes(q)) return false;
         }
@@ -1210,8 +1320,14 @@
         const dsTag = v.dataset_name && v.dataset_id !== DEFAULT_COHORT_ID
           ? `<span class="sub-muted">${DS.escapeHtml(v.dataset_name)}</span>`
           : "";
+        const primaryLink = v.vin
+          ? renderVinLinkHtml(v.vin, v.vehicle_url)
+          : renderOwnerLinkHtml(v.owner_id || v.record_key, v.customer_name, v.owner_url, false);
+        const ownerSub = (v.vin && (v.owner_id || v.customer_name))
+          ? `<span class="sub-muted">${renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, true)}</span>`
+          : "";
         return `<tr>
-          <td>${DS.escapeHtml(v.vin || "")}</td>
+          <td>${primaryLink}${ownerSub}</td>
           <td><span class="ant-tag rule-badge-clip" title="${DS.escapeHtml(rName)}">${DS.escapeHtml(rName)}</span><span class="sub-muted">+${v.rule_offset_days ?? 89}天 · ${DS.escapeHtml(v.rule_time || "09:00")}</span>${dsTag}</td>
           <td>${DS.escapeHtml(v.delivery_date || "")}</td>
           <td>${seriesText}${dtypeText}</td>
@@ -1260,11 +1376,17 @@
         : `<div class="nss-banner is-warning is-compact"><span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg></span><div class="nss-banner-body">当前无可用发送对象（门店未匹配或未配置飞书联系人）。</div></div>`;
       const dsDisplayName = v.dataset_name || "车辆交付明细（默认）";
       currentPreviewMessageText = v.message_preview || "";
-      document.getElementById("msg-modal-title").textContent = v.vin || "车辆消息预览";
+      document.getElementById("msg-modal-title").textContent = v.vin || v.customer_name || v.owner_id || "消息预览";
       document.getElementById("msg-modal-sub").textContent = `${v.rule_name || "默认规则"} · ${dsDisplayName} · +${v.rule_offset_days ?? 89} 天 · ${v.rule_time || "09:00"}`;
       document.getElementById("msg-modal-badge").innerHTML = `<span class="${stateMeta.tagCls}">${stateMeta.tagText}</span>`;
+      const modalVinCell = v.vin ? renderVinLinkHtml(v.vin, v.vehicle_url) : "—";
+      const modalOwnerCell = (v.owner_id || v.customer_name)
+        ? renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, false)
+        : "—";
       document.getElementById("msg-modal-body").innerHTML = `
         <div class="detail-kv-grid">
+          <div class="kv-cell"><span class="kv-label">车辆档案</span><span class="kv-value">${modalVinCell}</span></div>
+          <div class="kv-cell"><span class="kv-label">关联车主</span><span class="kv-value">${modalOwnerCell}</span></div>
           <div class="kv-cell"><span class="kv-label">判定状态</span><span class="kv-value">${DS.escapeHtml(stateMeta.label)}</span></div>
           <div class="kv-cell"><span class="kv-label">目标用户分群</span><span class="kv-value">${DS.escapeHtml(dsDisplayName)}</span></div>
           <div class="kv-cell"><span class="kv-label">触发规则</span><span class="kv-value">${DS.escapeHtml(v.rule_name || "默认规则")} (+${v.rule_offset_days ?? 89}天)</span></div>
@@ -1327,13 +1449,22 @@
           { html: true, extraClass: "ant-mb-2" }
         );
       }
-      const rowsHtml = items.map(v => `<tr>
-        <td>${DS.escapeHtml(v.vin || "")}</td>
+      const rowsHtml = items.map(v => {
+        const vinDisp = v.full_vin || v.vin || "";
+        const vinHtml = vinDisp
+          ? renderVinLinkHtml(vinDisp, v.vehicle_url)
+          : renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, false);
+        const ownerSub = (vinDisp && (v.owner_id || v.customer_name))
+          ? `<span class="sub-muted">${renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, true)}</span>`
+          : "";
+        return `<tr>
+        <td>${vinHtml}${ownerSub}</td>
         <td>${DS.escapeHtml(v.store_code || "—")}</td>
         <td>${DS.noBreakTail(v.store_name || v.store)}</td>
         <td>${DS.escapeHtml(v.delivery_date || "")}</td>
         <td>${DS.escapeHtml(v.due_date || "")}</td>
-      </tr>`).join("");
+      </tr>`;
+      }).join("");
       const moreRow = data.truncated
         ? `<tr><td colspan="5" class="muted">仅展示前 ${items.length} 条明细，共 ${count} 台未匹配车辆</td></tr>`
         : "";
@@ -1376,10 +1507,21 @@
       await loadCohortVehiclesPreview();
     }
 
+    function onDataEntityChange() {
+      const entSel = document.getElementById("data-entity-select");
+      activeDataEntity = (entSel && entSel.value) || "vehicle";
+      syncCohortDropdowns(cohortsCache);
+      onDataCohortChange();
+    }
+
     function onDataCohortChange() {
       const sel = document.getElementById("data-cohort-select");
-      activeCohortId = (sel && sel.value) || DEFAULT_COHORT_ID;
+      activeCohortId = (sel && sel.value) || "";
       loadCohortVehiclesPreview();
+      if (!activeCohortId) {
+        fillUnmatched({ items: [], count: 0, by_store_code: {} });
+        return;
+      }
       const unmUrl = activeCohortId === DEFAULT_COHORT_ID
         ? "/api/unmatched?limit=200"
         : ("/api/unmatched?limit=200&cohort_id=" + encodeURIComponent(activeCohortId));
@@ -1394,7 +1536,15 @@
     async function loadCohortVehiclesPreview() {
       const body = document.getElementById("cohort-vehicles-body");
       if (!body) return;
-      const cid = activeCohortId || DEFAULT_COHORT_ID;
+      const cid = activeCohortId;
+      if (!cid) {
+        document.getElementById("ck-total").textContent = "0";
+        document.getElementById("ck-matched").textContent = "0";
+        document.getElementById("ck-unmatched").textContent = "0";
+        document.getElementById("ck-part").textContent = "0";
+        body.innerHTML = '<tr><td colspan="9" class="muted">当前所选实体下暂无可用数据集，请前往门店与用户分群管理创建</td></tr>';
+        return;
+      }
       const filter = document.getElementById("cohort-filter-mode")?.value || "all";
       const q = (document.getElementById("cohort-vehicle-search")?.value || "").trim();
       const qs = new URLSearchParams({ filter, limit: "120" });
@@ -1408,7 +1558,7 @@
         document.getElementById("ck-part").textContent = String(sum.participated_count ?? 0);
         const rows = data.items || [];
         if (!rows.length) {
-          body.innerHTML = '<tr><td colspan="8" class="muted">当前筛选条件下暂无回访车辆记录</td></tr>';
+          body.innerHTML = '<tr><td colspan="9" class="muted">当前筛选条件下暂无记录</td></tr>';
           return;
         }
         body.innerHTML = rows.map(v => {
@@ -1418,8 +1568,11 @@
           const nps = v.aftersales_nps_score;
           const npsSub = (nps !== null && nps !== undefined && nps !== "") ? `<span class="sub-muted">售后 NPS：${DS.escapeHtml(String(nps))} 分</span>` : "";
           const dtSub = v.data_type ? `<span class="sub-muted">${DS.escapeHtml(v.data_type)}</span>` : "";
+          const vinCell = v.vin ? renderVinLinkHtml(v.vin, v.vehicle_url) : '<span class="muted">待交车</span>';
+          const ownerCell = renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, false);
           return `<tr>
-            <td>${DS.escapeHtml(v.vin || "")}</td>
+            <td>${vinCell}</td>
+            <td>${ownerCell}</td>
             <td>${DS.escapeHtml(v.delivery_date || "—")}</td>
             <td>${DS.escapeHtml(v.series_name || "—")}${dtSub}</td>
             <td>${DS.noBreakTail(v.store || "—")}${v.store_code ? `<span class="sub-muted">${DS.escapeHtml(v.store_code)}</span>` : ""}</td>
@@ -1430,7 +1583,7 @@
           </tr>`;
         }).join("");
       } catch (err) {
-        body.innerHTML = `<tr><td colspan="8" class="muted">${DS.escapeHtml(err.message)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="9" class="muted">${DS.escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -1520,10 +1673,12 @@
         fillStatus(status);
         const date = document.getElementById("due-date").value || status.now.slice(0, 10);
         document.getElementById("due-date").value = date;
+        const entVal = document.getElementById("due-entity-filter")?.value || activeDueEntity || "vehicle";
         const cid = document.getElementById("due-cohort-filter")?.value || "";
         const ruleId = document.getElementById("due-rule-filter")?.value || "";
         const qs = new URLSearchParams({ date });
         if (cid) qs.set("cohort_id", cid);
+        else if (!ruleId && entVal) qs.set("entity_type", entVal);
         if (ruleId) qs.set("rule_id", ruleId);
         const unmatchedReq = (activeCohortId && activeCohortId !== DEFAULT_COHORT_ID)
           ? api("/api/unmatched?limit=200&cohort_id=" + encodeURIComponent(activeCohortId))
@@ -1619,10 +1774,12 @@
         setBanner(hint, "info", dry ? "正在执行试算（不实际发送消息）…" : "正在发送飞书提醒…", { icon: "i-clock-circle", extraClass: "ant-mt-2" });
         try {
           const date = document.getElementById("due-date").value;
+          const entVal = document.getElementById("due-entity-filter")?.value || activeDueEntity || "vehicle";
           const cid = document.getElementById("due-cohort-filter")?.value || "";
           const ruleId = document.getElementById("due-rule-filter")?.value || "";
           const payload = ruleId ? { date, dry_run: dry, rule_id: ruleId } : { date, dry_run: dry };
           if (cid && !ruleId) payload.cohort_id = cid;
+          else if (!ruleId && entVal) payload.entity_type = entVal;
           const data = await api("/api/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

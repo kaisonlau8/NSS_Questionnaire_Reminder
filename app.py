@@ -25,12 +25,16 @@ from nss.bitable import load_stores, load_supervisors, load_sync_state, sync_all
 from nss.cohorts import (  # noqa: E402
     DEFAULT_COHORT_ID,
     cohort_name_map,
+    enrich_records_entity_links,
     get_user_cohort,
+    infer_cohort_entity_type,
     list_user_cohorts,
     load_cohort_headers,
     load_cohort_vehicles,
+    owner_profile_url,
     resolve_groups_manage_url,
     sync_default_delivery_to_groups,
+    vehicle_profile_url,
 )
 from nss.datasets import (  # noqa: E402
     DEFAULT_DATASET_ID,
@@ -382,6 +386,7 @@ def _status_payload() -> dict:
     due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
     times = sorted({str((r.get("trigger") or {}).get("time") or "09:00") for r in enabled_rules})
     c_names = {c["id"]: c.get("name") or c["id"] for c in cohorts}
+    c_entities = {c["id"]: c.get("entity_type") or infer_cohort_entity_type(c["id"]) for c in cohorts}
     total_notify_rules = len(rules) + 1
     enabled_notify_rules = len(enabled_rules) + (1 if weekly_rule.get("enabled") else 0)
     return {
@@ -407,6 +412,12 @@ def _status_payload() -> dict:
             {
                 "id": c["id"],
                 "name": c["name"],
+                "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
+                "entity_label": c.get("entity_label") or ("人" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "车"),
+                "id_field": c.get("id_field") or ("owner_id" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "vin"),
+                "id_label": c.get("id_label") or ("客户编号" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "VIN"),
+                "cohort_mode": c.get("cohort_mode") or "upload",
+                "is_base": bool(c.get("is_base")),
                 "kind": c.get("kind") or "custom",
                 "is_default": bool(c.get("is_default")),
                 "record_count": int(c.get("record_count") or 0),
@@ -420,6 +431,7 @@ def _status_payload() -> dict:
             {
                 "id": c["id"],
                 "name": c["name"],
+                "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
                 "is_default": bool(c.get("is_default")),
                 "record_count": int(c.get("record_count") or 0),
                 "rule_count": int(c.get("rule_count") or 0),
@@ -439,6 +451,10 @@ def _status_payload() -> dict:
             "items": [
                 {
                     "id": r["id"],
+                    "entity_type": c_entities.get(
+                        str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                        str(r.get("entity_type") or infer_cohort_entity_type(r.get("cohort_id") or r.get("dataset_id"))),
+                    ),
                     "dataset_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "cohort_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "dataset_name": c_names.get(str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID), ""),
@@ -557,13 +573,32 @@ def api_status():
 
 @app.get("/api/cohorts")
 def api_cohorts_list():
-    cohorts = _cohorts_with_rule_counts(prefer_remote=True)
+    all_cohorts = _cohorts_with_rule_counts(prefer_remote=True)
+    raw_et = (request.args.get("entity_type") or "").strip().lower()
+    if raw_et and raw_et not in ("person", "vehicle"):
+        return jsonify({"ok": False, "error": "entity_type 仅支持 person 或 vehicle"}), 400
+    cohorts = [c for c in all_cohorts if c.get("entity_type") == raw_et] if raw_et else all_cohorts
+    summary: dict[str, dict[str, Any]] = {}
+    for et_key, et_lbl in (("person", "人"), ("vehicle", "车")):
+        sub = [c for c in all_cohorts if c.get("entity_type") == et_key]
+        base_item = next((c for c in sub if c.get("is_base")), None)
+        summary[et_key] = {
+            "entity_type": et_key,
+            "entity_label": et_lbl,
+            "cohort_count": len(sub),
+            "base_id": base_item["id"] if base_item else "",
+            "base_name": base_item["name"] if base_item else "",
+            "base_count": int(base_item.get("record_count") or 0) if base_item else 0,
+        }
     return jsonify(
         {
             "ok": True,
+            "count": len(cohorts),
+            "entity_type": raw_et,
             "default_cohort_id": DEFAULT_COHORT_ID,
             "manage_path": "/cohorts/manage?target=/segments/cohorts",
             "display_manage_url": "/segments/cohorts",
+            "entities_summary": summary,
             "cohorts": cohorts,
         }
     )
@@ -583,6 +618,7 @@ def api_cohort_vehicles_preview(cohort_id: str):
     filter_mode = (request.args.get("filter") or "all").strip().lower()
 
     raw_vehicles = _vehicles_for_app(cid)
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     enriched = enrich_vehicles(raw_vehicles)
     participation = load_survey_participation()
     p_idx = participation_index(participation)
@@ -592,6 +628,7 @@ def api_cohort_vehicles_preview(cohort_id: str):
     unmatched_cnt = 0
     participated_cnt = 0
     filtered_rows: list[dict[str, Any]] = []
+    ent_type = str(cohort.get("entity_type") or infer_cohort_entity_type(cid))
 
     for item in enriched:
         decorated = apply_participation(item, participation, index=p_idx, scores=s_idx)
@@ -613,7 +650,10 @@ def api_cohort_vehicles_preview(cohort_id: str):
         if filter_mode == "unparticipated" and is_part:
             continue
 
-        masked = mask_vin(decorated.get("vin"))
+        raw_vin = str(decorated.get("vin") or "").strip().upper()
+        masked = mask_vin(raw_vin)
+        oid_str = str(decorated.get("owner_id") or "").strip()
+        cname_str = str(decorated.get("customer_name") or "").strip()
         store_disp = str(decorated.get("matched_store") or decorated.get("store") or "")
         code_disp = str(decorated.get("store_code") or "")
         region_disp = str(decorated.get("region") or "")
@@ -621,8 +661,10 @@ def api_cohort_vehicles_preview(cohort_id: str):
         mgr_disp = str(decorated.get("manager_name") or "")
         if q:
             hay = " ".join([
-                str(decorated.get("vin") or "").lower(),
+                raw_vin.lower(),
                 masked.lower(),
+                oid_str.lower(),
+                cname_str.lower(),
                 store_disp.lower(),
                 code_disp.lower(),
                 region_disp.lower(),
@@ -635,7 +677,11 @@ def api_cohort_vehicles_preview(cohort_id: str):
         if len(filtered_rows) < limit:
             filtered_rows.append(
                 {
-                    "vin": masked,
+                    "entity_type": str(decorated.get("entity_type") or ent_type),
+                    "record_key": str(decorated.get("record_key") or oid_str or raw_vin),
+                    "vin": raw_vin,
+                    "owner_id": oid_str,
+                    "customer_name": cname_str,
                     "delivery_date": str(decorated.get("delivery_date") or ""),
                     "series_name": series_disp,
                     "model": str(decorated.get("model") or ""),
@@ -650,13 +696,22 @@ def api_cohort_vehicles_preview(cohort_id: str):
                 }
             )
 
+    filtered_rows = enrich_records_entity_links(filtered_rows, host_header=host_hdr)
+
     return jsonify(
         {
             "ok": True,
             "cohort": {
                 "id": cohort["id"],
                 "name": cohort["name"],
+                "entity_type": ent_type,
+                "entity_label": cohort.get("entity_label") or ("人" if ent_type == "person" else "车"),
+                "id_field": cohort.get("id_field") or ("owner_id" if ent_type == "person" else "vin"),
+                "id_label": cohort.get("id_label") or ("客户编号" if ent_type == "person" else "VIN"),
+                "cohort_mode": cohort.get("cohort_mode") or "upload",
+                "is_base": bool(cohort.get("is_base")),
                 "record_count": len(raw_vehicles),
+                "cross_analysis": cohort.get("cross_analysis") if isinstance(cohort.get("cross_analysis"), dict) else {},
                 "manage_url": cohort.get("manage_url") or "/segments/cohorts",
             },
             "summary": {
@@ -865,9 +920,14 @@ def api_due():
         return jsonify({"ok": False, "error": "日期格式应为 YYYY-MM-DD"}), 400
     rule_id = (request.args.get("rule_id") or "").strip() or None
     dataset_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or "").strip() or None
+    entity_filter = (request.args.get("entity_type") or "").strip().lower()
+    if entity_filter not in ("person", "vehicle"):
+        entity_filter = ""
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     settings = load_settings()
     participation = load_survey_participation()
     all_rules = effective_unified_reminder_rules(settings)
+    c_entities = {c["id"]: c.get("entity_type") or infer_cohort_entity_type(c["id"]) for c in list_user_cohorts(prefer_remote=True)}
     if rule_id:
         target_rules = [r for r in all_rules if r.get("id") == rule_id]
     else:
@@ -878,22 +938,39 @@ def api_due():
                 for r in target_rules
                 if (r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == dataset_id
             ]
-    all_default = all((r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in target_rules)
+        elif entity_filter:
+            target_rules = [
+                r
+                for r in target_rules
+                if c_entities.get(
+                    str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                    str(r.get("entity_type") or infer_cohort_entity_type(r.get("cohort_id") or r.get("dataset_id"))),
+                )
+                == entity_filter
+            ]
+    all_default = bool(target_rules) and all(
+        (r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in target_rules
+    )
     vehicles = _vehicles_for_app(DEFAULT_COHORT_ID) if all_default else None
     try:
-        _, selected_rules, items = evaluate_due_items(
-            day=day,
-            settings=settings,
-            vehicles=vehicles,
-            rule_id=rule_id,
-            dataset_id=dataset_id,
-            participation=participation,
-        )
+        if entity_filter and not rule_id and not dataset_id and not target_rules:
+            selected_rules, items = [], []
+        else:
+            _, selected_rules, items = evaluate_due_items(
+                day=day,
+                settings=settings,
+                vehicles=vehicles,
+                rule_id=rule_id,
+                dataset_id=dataset_id,
+                rules_override=target_rules if (entity_filter and not rule_id and not dataset_id) else None,
+                participation=participation,
+            )
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     include_excluded = (request.args.get("include_excluded") or "").strip().lower() in ("1", "true", "yes")
     if not include_excluded:
         items = [i for i in items if i.get("matched")]
+    items = enrich_records_entity_links(items, host_header=host_hdr)
     for it in items:
         if isinstance(it.get("recipients"), list):
             it["recipients"] = [
@@ -905,12 +982,17 @@ def api_due():
         {
             "ok": True,
             "date": day.isoformat(),
+            "entity_type": entity_filter,
             "dataset_id": dataset_id or "",
             "cohort_id": dataset_id or "",
             "rule_id": rule_id or "",
             "rules": [
                 {
                     "id": r["id"],
+                    "entity_type": c_entities.get(
+                        str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
+                        str(r.get("entity_type") or infer_cohort_entity_type(r.get("cohort_id") or r.get("dataset_id"))),
+                    ),
                     "dataset_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "cohort_id": str(r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID),
                     "name": r["name"],
@@ -1080,6 +1162,7 @@ def api_rules_preview():
     ds_id = str(rule_payload.get("cohort_id") or rule_payload.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_user_cohort(ds_id) is None:
         return jsonify({"ok": False, "error": "所选用户分群不存在"}), 400
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     try:
         result = preview_rule(
             rule_payload,
@@ -1090,6 +1173,9 @@ def api_rules_preview():
         )
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
+    for key in ("sample_matched", "sample_excluded", "sample_unmatched"):
+        if isinstance(result.get(key), list):
+            result[key] = enrich_records_entity_links(result[key], host_header=host_hdr)
     return jsonify(result)
 
 
@@ -1106,7 +1192,8 @@ def api_unmatched():
     ds_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_user_cohort(ds_id) is None:
         return jsonify({"ok": False, "error": "未找到所选用户分群"}), 404
-    items: list[dict] = []
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
+    raw_items: list[dict] = []
     groups: dict[str, dict] = {}
     total_count = 0
     for enriched in enrich_vehicles(_vehicles_for_app(ds_id)):
@@ -1115,10 +1202,14 @@ def api_unmatched():
         total_count += 1
         code = str(enriched.get("store_code") or "").strip()
         store_name = str(enriched.get("store") or "").strip()
-        if limit is None or len(items) < limit:
-            items.append(
+        raw_vin = str(enriched.get("vin") or "").strip().upper()
+        if limit is None or len(raw_items) < limit:
+            raw_items.append(
                 {
-                    "vin": mask_vin(enriched.get("vin")),
+                    "vin": raw_vin,
+                    "masked_vin": mask_vin(raw_vin),
+                    "owner_id": str(enriched.get("owner_id") or "").strip(),
+                    "customer_name": str(enriched.get("customer_name") or "").strip(),
                     "store_code": code,
                     "store": store_name,
                     "store_name": store_name,
@@ -1133,6 +1224,23 @@ def api_unmatched():
         group["count"] += 1
         if not group["store_name"] and store_name:
             group["store_name"] = store_name
+    linked_items = enrich_records_entity_links(raw_items, host_header=host_hdr)
+    items = [
+        {
+            "vin": it["masked_vin"],
+            "full_vin": it["vin"],
+            "owner_id": it.get("owner_id") or "",
+            "customer_name": it.get("customer_name") or "",
+            "vehicle_url": it.get("vehicle_url") or "",
+            "owner_url": it.get("owner_url") or "",
+            "store_code": it["store_code"],
+            "store": it["store"],
+            "store_name": it["store_name"],
+            "delivery_date": it["delivery_date"],
+            "due_date": it["due_date"],
+        }
+        for it in linked_items
+    ]
     grouped = sorted(groups.values(), key=lambda item: (-item["count"], item["store_code"]))
     counts = {item["store_code"]: item["count"] for item in grouped}
     return jsonify(
@@ -1587,6 +1695,7 @@ def api_run():
         return jsonify({"ok": False, "error": "当前账号无权触发真实发送"}), 403
     rule_id = (body.get("rule_id") or "").strip() or None
     dataset_id = (body.get("cohort_id") or body.get("dataset_id") or "").strip() or None
+    entity_type = (body.get("entity_type") or "").strip().lower() or None
     try:
         result = run_reminders(
             day=body.get("date"),
@@ -1594,6 +1703,7 @@ def api_run():
             force=bool(body.get("force")),
             rule_id=rule_id,
             dataset_id=dataset_id,
+            entity_type=entity_type,
         )
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400

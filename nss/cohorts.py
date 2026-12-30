@@ -92,16 +92,163 @@ def resolve_groups_token(env: dict[str, str] | None = None) -> str:
 
 
 def resolve_groups_manage_url(host_header: str = "", target: str = DEFAULT_MANAGE_PATH) -> str:
-    """按当前请求 Host 解析「门店与用户分群」管理页地址（兼容公网网关 /segments/cohorts 与本地 :9016）。"""
+    """按当前请求 Host 解析「门店与用户分群」管理页地址（兼容公网网关 /segments/... 与本地 :9016）。"""
     clean_target = (target or DEFAULT_MANAGE_PATH).strip()
-    if clean_target not in ("/segments/cohorts", "/segments/owners"):
+    allowed_exact = ("/segments/cohorts", "/segments/owners", "/segments/vehicles")
+    allowed_prefixes = ("/segments/owners/", "/segments/vehicles/", "/segments/cohorts?")
+    if clean_target not in allowed_exact and not clean_target.startswith(allowed_prefixes):
         clean_target = DEFAULT_MANAGE_PATH
     host = (host_header or "").split(",")[0].strip().split("/")[0].split(":")[0].lower()
     if host == GATEWAY_HOST:
         return f"https://{GATEWAY_HOST}{clean_target}"
     base = resolve_groups_base_url() or DEFAULT_GROUPS_URL
-    local_sub = "/owners" if clean_target.endswith("/owners") else "/cohorts"
+    local_sub = clean_target[len("/segments"):] if clean_target.startswith("/segments/") else "/cohorts"
     return f"{base}{local_sub}"
+
+
+def infer_cohort_entity_type(cohort_id: Any, raw_entity_type: Any = None) -> str:
+    """规范化用户分群目标实体（严格返回 `'person'` 或 `'vehicle'`）。"""
+    if isinstance(raw_entity_type, dict):
+        raw_entity_type = raw_entity_type.get("entity_type")
+    raw = str(raw_entity_type or "").strip().lower()
+    if raw in ("person", "owner", "customer", "人"):
+        return "person"
+    if raw in ("vehicle", "car", "vin", "车"):
+        return "vehicle"
+    cid = str(cohort_id or "").strip().lower()
+    if cid.startswith(("base-person", "builtin-person", "person-", "person_")):
+        return "person"
+    return "vehicle"
+
+
+def _segments_public_base(host_header: str = "") -> str:
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "segments_public_base"):
+            return _sg.segments_public_base(host_header)
+    except Exception:  # noqa: BLE001
+        pass
+    host = (host_header or "").split(",")[0].strip().split("/")[0].split(":")[0].lower()
+    if host in ("127.0.0.1", "localhost", "testserver", "::1"):
+        base = resolve_groups_base_url()
+        if base:
+            return base
+    pub = (os.getenv("MHERO_PUBLIC_BASE_URL") or f"https://{GATEWAY_HOST}").strip().rstrip("/")
+    return f"{pub}/segments"
+
+
+def owner_profile_url(owner_id: Any, *, host_header: str = "") -> str:
+    """生成车主专属档案页直达链接（`/segments/owners/<owner_id>`）。"""
+    val = str(owner_id or "").strip()
+    if not val:
+        return ""
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "owner_profile_url"):
+            return _sg.owner_profile_url(val, host_header=host_header)
+    except Exception:  # noqa: BLE001
+        pass
+    return f"{_segments_public_base(host_header)}/owners/{urllib.parse.quote(val, safe='')}"
+
+
+def vehicle_profile_url(vin: Any, *, host_header: str = "") -> str:
+    """生成车辆专属档案页直达链接（`/segments/vehicles/<VIN>`）。"""
+    val = str(vin or "").strip().upper()
+    if not val:
+        return ""
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "vehicle_profile_url"):
+            return _sg.vehicle_profile_url(val, host_header=host_header)
+    except Exception:  # noqa: BLE001
+        pass
+    return f"{_segments_public_base(host_header)}/vehicles/{urllib.parse.quote(val, safe='')}"
+
+
+def enrich_records_entity_links(
+    records: list[dict[str, Any]],
+    *,
+    host_header: str = "",
+) -> list[dict[str, Any]]:
+    """为记录列表批量补齐 `owner_id`、`customer_name`、`owner_url`、`vehicle_url`（只读反查，异常优雅降级）。"""
+    if not records:
+        return []
+
+    need_vins: list[str] = []
+    need_owners: list[str] = []
+    seen_v: set[str] = set()
+    seen_o: set[str] = set()
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        vin = str(rec.get("vin") or "").strip().upper()
+        oid = str(rec.get("owner_id") or "").strip()
+        cname = str(rec.get("customer_name") or "").strip()
+        if vin and (not oid or not cname) and vin not in seen_v:
+            seen_v.add(vin)
+            need_vins.append(vin)
+        if oid and not cname and oid not in seen_o:
+            seen_o.add(oid)
+            need_owners.append(oid)
+
+    by_vin: dict[str, dict[str, Any]] = {}
+    by_owner: dict[str, dict[str, Any]] = {}
+    if need_vins or need_owners:
+        try:
+            from mhero_auth import store_groups as _sg
+
+            if hasattr(_sg, "lookup_vehicles_owners"):
+                allow_lookup = True
+                if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("MHERO_GROUPS_DB_PATH", "").strip():
+                    # 离线单测未显式指定测试库且未打桩 lookup_vehicles_owners 时跳过宿主机默认路径
+                    fn = getattr(_sg, "lookup_vehicles_owners", None)
+                    if getattr(fn, "__module__", "") == "mhero_auth.store_groups":
+                        allow_lookup = False
+                if allow_lookup:
+                    res = _sg.lookup_vehicles_owners(
+                        vins=need_vins,
+                        owner_ids=need_owners,
+                        host_header=host_header,
+                    )
+                    if isinstance(res, dict):
+                        by_vin = res.get("by_vin") if isinstance(res.get("by_vin"), dict) else {}
+                        by_owner = res.get("by_owner") if isinstance(res.get("by_owner"), dict) else {}
+        except Exception:  # noqa: BLE001
+            by_vin = {}
+            by_owner = {}
+
+    out: list[dict[str, Any]] = []
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        vin = str(rec.get("vin") or "").strip().upper()
+        oid = str(rec.get("owner_id") or "").strip()
+        cname = str(rec.get("customer_name") or "").strip()
+        v_hit = by_vin.get(vin) if vin else None
+        if isinstance(v_hit, dict):
+            if not oid:
+                oid = str(v_hit.get("primary_person_id") or v_hit.get("owner_id") or v_hit.get("user_id") or "").strip()
+            if not cname:
+                cname = str(v_hit.get("primary_person_name") or v_hit.get("owner_name") or v_hit.get("user_name") or "").strip()
+        o_hit = by_owner.get(oid) if oid else None
+        if isinstance(o_hit, dict) and not cname:
+            cname = str(o_hit.get("customer_name") or "").strip()
+
+        v_url = vehicle_profile_url(vin, host_header=host_header) if vin else ""
+        o_url = owner_profile_url(oid, host_header=host_header) if oid else ""
+        out.append(
+            {
+                **rec,
+                "owner_id": oid,
+                "customer_name": cname,
+                "vehicle_url": v_url,
+                "owner_url": o_url,
+            }
+        )
+    return out
 
 
 def _should_call_remote(env: dict[str, str] | None = None) -> bool:
@@ -186,8 +333,24 @@ def _save_cache_doc(doc: dict[str, Any]) -> None:
 
 def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -> dict[str, Any]:
     cid = str(raw.get("id") or raw.get("cohort_id") or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
+    entity_type = infer_cohort_entity_type(cid, raw.get("entity_type"))
+    entity_label = str(raw.get("entity_label") or ("人" if entity_type == "person" else "车")).strip() or ("人" if entity_type == "person" else "车")
+    id_field = str(raw.get("id_field") or ("owner_id" if entity_type == "person" else "vin")).strip()
+    id_label = str(raw.get("id_label") or ("客户编号" if entity_type == "person" else "VIN")).strip()
     is_default = bool(raw.get("is_default") or cid == DEFAULT_COHORT_ID)
-    kind = str(raw.get("kind") or ("builtin" if is_default else "custom")).strip() or "custom"
+    is_base = bool(raw.get("is_base") or raw.get("cohort_mode") == "base" or cid.startswith(("base-person", "base-vehicle")))
+    kind = str(raw.get("kind") or ("builtin" if (is_default or is_base) else "custom")).strip() or "custom"
+    raw_mode = str(raw.get("cohort_mode") or "").strip().lower()
+    if raw_mode in ("base", "builtin", "filter", "upload"):
+        cohort_mode = raw_mode
+    elif is_base:
+        cohort_mode = "base"
+    elif is_default or kind == "builtin" or cid.startswith("builtin-"):
+        cohort_mode = "builtin"
+    else:
+        cohort_mode = "upload"
+    cross_analysis = dict(raw.get("cross_analysis") or {}) if isinstance(raw.get("cross_analysis"), dict) else {}
+    filter_rules = dict(raw.get("filter_rules") or {}) if isinstance(raw.get("filter_rules"), dict) else {}
     tpl = raw.get("template") if isinstance(raw.get("template"), dict) else {}
     manage_url = str(raw.get("manage_url") or DEFAULT_MANAGE_PATH).strip() or DEFAULT_MANAGE_PATH
     if not manage_url.startswith("/segments/"):
@@ -195,6 +358,12 @@ def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -
     return {
         "id": cid,
         "name": str(raw.get("name") or cid).strip(),
+        "entity_type": entity_type,
+        "entity_label": entity_label,
+        "id_field": id_field,
+        "id_label": id_label,
+        "cohort_mode": cohort_mode,
+        "is_base": is_base,
         "kind": kind,
         "is_default": is_default,
         "description": str(raw.get("description") or "").strip(),
@@ -205,13 +374,15 @@ def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -
         "custom_headers": list(raw.get("custom_headers") or tpl.get("columns") or []),
         "dynamic_prefix": str(raw.get("dynamic_prefix") or ("delivery:" if is_default else "custom:")),
         "dynamic_group": str(raw.get("dynamic_group") or ("车辆交付明细" if is_default else f"用户分群·{raw.get('name') or cid}")),
+        "filter_rules": filter_rules,
+        "cross_analysis": cross_analysis,
         "template": {
             "columns": list(tpl.get("columns") or raw.get("custom_headers") or raw.get("delivery_headers") or []),
             "column_types": dict(tpl.get("column_types") or {}),
             "date_columns": list(tpl.get("date_columns") or []),
             "default_date_column": str(tpl.get("default_date_column") or ("交付时间" if is_default else "")),
-            "vin_column": str(tpl.get("vin_column") or "VIN"),
-            "dedupe_mode": str(tpl.get("dedupe_mode") or "vin"),
+            "vin_column": str(tpl.get("vin_column") or ("客户编号" if entity_type == "person" else "VIN")),
+            "dedupe_mode": str(tpl.get("dedupe_mode") or ("owner_id" if entity_type == "person" else "vin")),
         },
         "updated_at": str(raw.get("updated_at") or ""),
         "manage_url": manage_url,
@@ -395,9 +566,17 @@ def _sparse_fields(raw_dict: Any) -> dict[str, Any]:
 
 
 def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, Any]:
+    entity_type = infer_cohort_entity_type(cohort_id, raw.get("entity_type"))
     vin = str(raw.get("vin") or "").strip().upper()
-    rec_key = str(raw.get("record_key") or vin).strip() or vin
-    delivery_date = str(raw.get("delivery_date") or "").strip()
+    owner_id = str(raw.get("owner_id") or raw.get("customer_id") or "").strip()
+    customer_name = str(raw.get("customer_name") or raw.get("owner_name") or "").strip()
+    rec_key = str(raw.get("record_key") or (owner_id if entity_type == "person" else vin) or vin or owner_id).strip()
+    delivery_date = str(
+        raw.get("delivery_date")
+        or raw.get("latest_delivery_date")
+        or raw.get("first_delivery_date")
+        or ""
+    ).strip()[:10]
     if not delivery_date and raw.get("created_at"):
         cand = str(raw.get("created_at") or "").strip()[:10]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cand):
@@ -405,16 +584,19 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
     data_type = str(raw.get("data_type") or raw.get("vehicle_type") or "").strip()
     if not data_type and raw.get("is_test_drive") is True:
         data_type = "试驾车"
-    store_name = str(raw.get("store") or raw.get("store_name") or "").strip()
+    store_name = str(raw.get("store") or raw.get("store_name") or raw.get("primary_store_name") or "").strip()
+    store_code = str(raw.get("store_code") or raw.get("primary_store_code") or "").strip()
+    region = str(raw.get("region") or raw.get("primary_region") or "").strip()
     cf = _sparse_fields(raw.get("custom_fields"))
     df = _sparse_fields(raw.get("delivery_fields"))
 
-    # 将内置车主分群扩展属性同步到稀疏字段字典，方便条件筛选与模板引用
+    # 将内置车主/车辆分群扩展属性同步到稀疏字段字典，方便条件筛选与模板引用
     target_ext = cf if (cf or not df) else df
     for extra_key, label in (
         ("vip_level", "VIP等级"),
         ("vip_attr", "VIP属性"),
         ("owner_type", "车主类型"),
+        ("customer_type", "客户性质"),
     ):
         val = str(raw.get(extra_key) or "").strip()
         if val and label not in target_ext:
@@ -427,6 +609,11 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
     shared_df = df if df else shared_cf
 
     return {
+        "entity_type": entity_type,
+        "owner_id": owner_id,
+        "customer_name": customer_name,
+        "owner_url": str(raw.get("owner_url") or (owner_profile_url(owner_id) if owner_id else "")),
+        "vehicle_url": str(raw.get("vehicle_url") or (vehicle_profile_url(vin) if vin else "")),
         "vin": vin,
         "record_key": rec_key,
         "cohort_id": cohort_id,
@@ -435,10 +622,10 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
         "due_date": str(raw.get("due_date") or "").strip(),
         "store": store_name,
         "store_name": store_name,
-        "store_code": str(raw.get("store_code") or "").strip(),
+        "store_code": store_code,
         "delivery_store": str(raw.get("delivery_store") or "").strip(),
         "delivery_store_code": str(raw.get("delivery_store_code") or "").strip(),
-        "region": str(raw.get("region") or "").strip(),
+        "region": region,
         "plate": str(raw.get("plate") or "").strip(),
         "series": str(raw.get("series") or "").strip(),
         "series_name": str(raw.get("series_name") or raw.get("series") or "").strip(),
@@ -456,15 +643,16 @@ def _hydrate_cached_records(raw_list: list[Any], cohort_id: str) -> list[dict[st
     for item in raw_list:
         if not isinstance(item, dict):
             continue
+        et = infer_cohort_entity_type(cohort_id, item)
         cf = item.get("custom_fields")
         df = item.get("delivery_fields")
         if isinstance(cf, dict) and df is None:
-            out.append({**item, "cohort_id": cohort_id, "dataset_id": cohort_id, "delivery_fields": cf})
+            out.append({**item, "entity_type": et, "cohort_id": cohort_id, "dataset_id": cohort_id, "delivery_fields": cf})
         elif isinstance(df, dict) and cf is None:
-            out.append({**item, "cohort_id": cohort_id, "dataset_id": cohort_id, "custom_fields": df})
+            out.append({**item, "entity_type": et, "cohort_id": cohort_id, "dataset_id": cohort_id, "custom_fields": df})
         else:
-            out.append(item)
-    return out
+            out.append({**item, "entity_type": et} if not item.get("entity_type") else item)
+    return enrich_records_entity_links(out)
 
 
 def _compact_records_for_disk(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -540,11 +728,14 @@ def load_cohort_vehicles(cohort_id: str | None = None, *, prefer_remote: bool = 
             )
             raw_records = resp.get("records") if isinstance(resp.get("records"), list) else resp.get("items")
             if isinstance(raw_records, list):
-                normalized = [
-                    _normalize_cohort_record(item, cid)
-                    for item in raw_records
-                    if isinstance(item, dict) and (item.get("vin") or item.get("record_key"))
-                ]
+                normalized = enrich_records_entity_links(
+                    [
+                        _normalize_cohort_record(item, cid)
+                        for item in raw_records
+                        if isinstance(item, dict)
+                        and (item.get("vin") or item.get("record_key") or item.get("owner_id") or item.get("customer_id"))
+                    ]
+                )
                 eff_updated_at = str(resp.get("updated_at") or remote_updated_at or "")
                 # 若默认分群远端尚未导入（空列表）但本地已有历史车辆底表，优先沿用本地底表避免空窗
                 if normalized or cid != DEFAULT_COHORT_ID or not load_vehicles():
@@ -592,8 +783,8 @@ def load_cohort_vehicles(cohort_id: str | None = None, *, prefer_remote: bool = 
                 return cached_recs
 
     if cid == DEFAULT_COHORT_ID:
-        return load_vehicles()
-    return load_local_dataset_vehicles(cid)
+        return enrich_records_entity_links(load_vehicles())
+    return enrich_records_entity_links(load_local_dataset_vehicles(cid))
 
 
 def load_cohort_headers(cohort_id: str | None = None, *, prefer_remote: bool = True) -> list[str]:

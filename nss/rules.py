@@ -106,7 +106,7 @@ CUSTOM_FIELD_PREFIX = "custom:"
 _DATE_HEADER_HINT_RE = re.compile(r"(?:时间|日期|date|time)", re.IGNORECASE)
 _CODE_HEADER_HINT_RE = re.compile(r"(?:编码|代码|编号|序号|单号|订单号|vin|车牌|号|id)", re.IGNORECASE)
 
-CASE_INSENSITIVE_FIELDS = frozenset({"vin", "store_code", "delivery_store_code", "plate"})
+CASE_INSENSITIVE_FIELDS = frozenset({"vin", "owner_id", "store_code", "delivery_store_code", "plate"})
 
 DATE_FIELD_DEFS: tuple[dict[str, str], ...] = (
     {"value": "delivery_date", "label": "交付日期"},
@@ -207,6 +207,22 @@ FIELD_DEFS: tuple[dict[str, Any], ...] = (
         "description": "车辆识别代号（忽略大小写）",
     },
     {
+        "key": "owner_id",
+        "label": "客户编号",
+        "group": "车主档案",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "车主/客户唯一编号（忽略大小写）",
+    },
+    {
+        "key": "customer_name",
+        "label": "客户姓名",
+        "group": "车主档案",
+        "type": "text",
+        "operators": TEXT_OPS,
+        "description": "登记车主或用车人姓名",
+    },
+    {
         "key": "region",
         "label": "所属大区",
         "group": "门店与区域",
@@ -285,6 +301,8 @@ FIELDS_BY_KEY: dict[str, dict[str, Any]] = {f["key"]: f for f in FIELD_DEFS}
 TEMPLATE_VARS: tuple[dict[str, str], ...] = (
     {"key": "vin", "label": "车架号（VIN）", "example": "LSVAA1234BC56789"},
     {"key": "vin_tail", "label": "车架号后6位", "example": "C56789"},
+    {"key": "owner_id", "label": "客户编号", "example": "C100088"},
+    {"key": "customer_name", "label": "客户姓名", "example": "张先生"},
     {"key": "delivery_date", "label": "交付日期", "example": "2026-09-12"},
     {"key": "due_date", "label": "提醒日期", "example": "2026-12-10"},
     {"key": "plate", "label": "车牌号", "example": "鄂A88888"},
@@ -307,6 +325,10 @@ TEMPLATE_VAR_ALIASES: dict[str, str] = {
     "车架号": "vin",
     "VIN": "vin",
     "车架号后6位": "vin_tail",
+    "客户编号": "owner_id",
+    "车主ID": "owner_id",
+    "客户姓名": "customer_name",
+    "车主姓名": "customer_name",
     "交付日期": "delivery_date",
     "提醒日期": "due_date",
     "车牌号": "plate",
@@ -772,6 +794,22 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     if not DATASET_ID_RE.fullmatch(dataset_id):
         raise ValueError("目标用户分群编号仅支持字母、数字、短横线和下划线（最多 64 位）")
 
+    raw_entity = raw.get("entity_type")
+    if raw_entity is not None and str(raw_entity).strip() != "":
+        ent_clean = str(raw_entity).strip().lower()
+        if ent_clean in ("person", "人"):
+            entity_type = "person"
+        elif ent_clean in ("vehicle", "车"):
+            entity_type = "vehicle"
+        else:
+            raise ValueError(f"不支持的目标实体类型: {raw_entity}")
+    else:
+        entity_type = (
+            "person"
+            if dataset_id.lower().startswith(("base-person", "builtin-person", "person-", "person_"))
+            else "vehicle"
+        )
+
     description = normalize_text(raw.get("description"))[:240]
     enabled = bool(raw.get("enabled", True))
     exclude_participated = bool(raw.get("exclude_participated", False))
@@ -937,6 +975,7 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
 
     return {
         "id": rule_id,
+        "entity_type": entity_type,
         "dataset_id": dataset_id,
         "cohort_id": dataset_id,
         "trigger_type": "delivery_offset_due",
@@ -1389,10 +1428,15 @@ def build_rule_template_context(rule: dict[str, Any], vehicle: dict[str, Any], *
     nps_raw = _vehicle_field_value(vehicle, "aftersales_nps_score")
     nps_str = "" if (nps_raw is None or nps_raw == "") else str(nps_raw)
     vin_str = str(vehicle.get("vin") or "")
-    vin_tail = vin_str[-6:] if len(vin_str) >= 6 else (vin_str or str(vehicle.get("record_key") or ""))
+    owner_id_str = str(vehicle.get("owner_id") or "")
+    customer_name_str = str(vehicle.get("customer_name") or "")
+    fallback_id = vin_str or owner_id_str or str(vehicle.get("record_key") or "")
+    vin_tail = vin_str[-6:] if len(vin_str) >= 6 else (fallback_id[-6:] if len(fallback_id) >= 6 else fallback_id)
     base: dict[str, str] = {
-        "vin": vin_str,
+        "vin": vin_str or owner_id_str,
         "vin_tail": vin_tail,
+        "owner_id": owner_id_str,
+        "customer_name": customer_name_str,
         "delivery_date": str(vehicle.get("delivery_date") or ""),
         "due_date": resolved_due,
         "plate": str(vehicle.get("plate") or ""),

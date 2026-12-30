@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from nss import paths as paths_mod
 from nss import settings as settings_mod
-from nss.cohorts import cohort_name_map, list_user_cohorts
+from nss.cohorts import cohort_name_map, infer_cohort_entity_type, list_user_cohorts
 from nss.jsonutil import load_json, save_json
 from nss.links import (
     build_nss_feishu_card,
@@ -362,6 +362,7 @@ def to_heroclaw_registry_item(rule: dict[str, Any], cohort_names: dict[str, str]
         if rule.get("exclude_participated"):
             cond_sum = f"{cond_sum}（自动剔除已参与问卷客户）"
         t_params = {
+            "entity_type": str(rule.get("entity_type") or infer_cohort_entity_type(cid)),
             "cohort_id": cid,
             "date_field": trig.get("date_field", "delivery_date"),
             "offset_days": int(trig.get("offset_days", 89)),
@@ -374,6 +375,7 @@ def to_heroclaw_registry_item(rule: dict[str, Any], cohort_names: dict[str, str]
         "enabled": bool(rule.get("enabled", True)),
         "is_builtin": bool(rule.get("is_builtin", False)),
         "rule_kind": "weekly_report" if is_weekly else "reminder",
+        "entity_type": "" if is_weekly else str(rule.get("entity_type") or infer_cohort_entity_type(rule.get("cohort_id") or rule.get("dataset_id"))),
         "trigger_type": "weekly_nss_report" if is_weekly else "delivery_offset_due",
         "trigger_label": trig_lbl,
         "trigger_params": t_params,
@@ -608,6 +610,7 @@ def list_all_unified_rules_with_stats(
     cfg = settings_mod.load_settings()
     cohorts = list_user_cohorts(prefer_remote=prefer_remote_cohorts)
     c_names = {c["id"]: c["name"] for c in cohorts}
+    c_entities = {c["id"]: c.get("entity_type") or infer_cohort_entity_type(c["id"]) for c in cohorts}
     reminder_rules = effective_unified_reminder_rules(cfg)
     weekly_rule, _ = get_unified_weekly_rule(cfg)
 
@@ -640,10 +643,13 @@ def list_all_unified_rules_with_stats(
         eligible = sum(1 for i in bucket if i.get("matched") and not (req_matched and i.get("unmatched")))
         sent_cnt = sum(1 for i in bucket if i.get("matched") and i.get("already_sent"))
         cond_text = describe_rule_conditions(r)
+        eff_entity = c_entities.get(cid) or str(r.get("entity_type") or infer_cohort_entity_type(cid))
         out.append(
             {
                 **r,
                 "rule_kind": "reminder",
+                "entity_type": eff_entity,
+                "entity_label": "人" if eff_entity == "person" else "车",
                 "cohort_id": cid,
                 "dataset_id": cid,
                 "cohort_name": c_names.get(cid, cid),
@@ -760,9 +766,16 @@ def build_unified_notifications_payload(
             {
                 "id": c["id"],
                 "name": c["name"],
+                "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
+                "entity_label": c.get("entity_label") or ("人" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "车"),
+                "id_field": c.get("id_field") or ("owner_id" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "vin"),
+                "id_label": c.get("id_label") or ("客户编号" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "VIN"),
+                "cohort_mode": c.get("cohort_mode") or "upload",
+                "is_base": bool(c.get("is_base")),
                 "kind": c.get("kind") or "custom",
                 "is_default": bool(c.get("is_default")),
                 "record_count": int(c.get("record_count") or 0),
+                "cross_analysis": c.get("cross_analysis") if isinstance(c.get("cross_analysis"), dict) else {},
                 "updated_at": c.get("updated_at") or "",
                 "manage_url": c.get("manage_url") or "/segments/cohorts",
                 "source": c.get("source") or "",

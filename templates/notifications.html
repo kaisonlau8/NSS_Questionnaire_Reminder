@@ -328,6 +328,22 @@
     .cond-val-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .cond-val-col input.ant-input { height: 36px; padding: 7px 12px; line-height: 20px; box-sizing: border-box; }
     .cond-range { display: flex; align-items: center; gap: 6px; }
+    .entity-link {
+      color: var(--ant-primary, #2563eb);
+      text-decoration: none;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .entity-link.is-vin {
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .entity-link:hover, .entity-link:focus-visible {
+      text-decoration: underline;
+      color: #1d4ed8;
+    }
     .cond-range input.ant-input { flex: 1 1 0; min-width: 0; }
     .cond-del-btn { width: 36px; height: 36px !important; padding: 0 !important; }
 
@@ -575,12 +591,22 @@
             </div>
 
             <div id="ed-reminder-trigger-box" style="display:flex;flex-direction:column;gap:12px">
-              <div class="ed-field">
-                <div class="ed-lbl-row">
-                  <label for="ed-cohort">目标用户分群 *</label>
-                  <a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-size:12px;font-weight:600;color:var(--ant-primary);text-decoration:none">前往门店与用户分群管理</a>
+              <div class="ed-lbl-row">
+                <span style="font-size:12.5px;font-weight:600;color:var(--color-text-primary);line-height:1.45">目标分群范围（先选实体，再选数据集）</span>
+                <a href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener" style="font-size:12px;font-weight:600;color:var(--ant-primary);text-decoration:none;line-height:1.45">前往门店与用户分群管理</a>
+              </div>
+              <div class="ed-grid-2">
+                <div class="ed-field">
+                  <label for="ed-entity-type">目标实体 *</label>
+                  <select id="ed-entity-type" class="ant-select" required>
+                    <option value="vehicle">车（VIN）</option>
+                    <option value="person">人（客户编号）</option>
+                  </select>
                 </div>
-                <select id="ed-cohort" class="ant-select"></select>
+                <div class="ed-field">
+                  <label for="ed-cohort">目标数据集 *</label>
+                  <select id="ed-cohort" class="ant-select" required></select>
+                </div>
               </div>
               <div class="ed-grid-3">
                 <div class="ed-field">
@@ -919,6 +945,8 @@
     var REMINDER_VARS = [
       { key: "车架号", label: "车架号" },
       { key: "车架号后6位", label: "车架号后6位" },
+      { key: "客户姓名", label: "客户姓名" },
+      { key: "客户编号", label: "客户编号" },
       { key: "交付日期", label: "交付日期" },
       { key: "提醒日期", label: "提醒日期" },
       { key: "车牌号", label: "车牌号" },
@@ -944,10 +972,10 @@
       { key: "下载链接", label: "下载链接" }
     ];
     var VALID_REMINDER_VAR_SET = new Set([
-      "vin","vin_tail","delivery_date","due_date","plate","series_name","series","aftersales_series","model","data_type",
+      "vin","vin_tail","owner_id","customer_name","delivery_date","due_date","plate","series_name","series","aftersales_series","model","data_type",
       "store","store_name","store_code","delivery_store","matched_store","region","manager_name",
       "survey_participation_label","aftersales_nps_score","rule_name","offset_days","操作人",
-      "车架号","VIN","车架号后6位","交付日期","提醒日期","车牌号","车系","售后车系","车型","数据类型",
+      "车架号","VIN","车架号后6位","客户编号","车主ID","客户姓名","车主姓名","交付日期","提醒日期","车牌号","车系","售后车系","车型","数据类型",
       "门店名称","所属门店","交付门店","门店编码","所属门店编码","考核门店名称","区域","所属大区",
       "售后负责人","门店服务经理","服务经理","参与调研状态","售后NPS打分","规则名称","偏移天数"
     ]);
@@ -1315,9 +1343,10 @@
         } else {
           var trig = r.trigger || {};
           var cName = r.cohort_name || r.dataset_name || "车辆交付明细（默认）";
+          var entPrefix = r.entity_type === "person" ? "人 · " : "车 · ";
           var exPart = r.exclude_participated ? '<span class="nm-pill nm-pill-role">自动剔除已填问卷客户</span>' : "";
           whenHtml =
-            '<span class="nm-pill nm-pill-role">' + esc(cName) + "</span>" +
+            '<span class="nm-pill nm-pill-role">' + entPrefix + esc(cName) + "</span>" +
             '<span class="nm-pill nm-pill-role">交付后 +' + esc(trig.offset_days != null ? trig.offset_days : 89) + " 天 · " + esc(trig.time || "09:00") + "</span>" +
             exPart +
             '<span style="color:var(--color-text-secondary);font-size:12.5px">' + esc(r.conditions_summary || "无附加筛选") + "</span>";
@@ -1911,10 +1940,14 @@
         });
       }
       var sv = Object.assign({}, state.sample_vehicle || {}, edState.trialSample || {});
-      var vinStr = String(sv.vin || "LDP917NSS00005678");
+      var vinStr = String(sv.vin || sv.owner_id || "LDP917NSS00005678");
+      var oidStr = String(sv.owner_id || "C100088");
+      var cnameStr = String(sv.customer_name || "张先生");
       var ctx = {
         vin: vinStr, "车架号": vinStr, VIN: vinStr,
         vin_tail: vinStr.slice(-6), "车架号后6位": vinStr.slice(-6),
+        owner_id: oidStr, "客户编号": oidStr, "车主ID": oidStr,
+        customer_name: cnameStr, "客户姓名": cnameStr, "车主姓名": cnameStr,
         delivery_date: sv.delivery_date || "2026-10-01", "交付日期": sv.delivery_date || "2026-10-01",
         due_date: sv.due_date || "2026-12-29", "提醒日期": sv.due_date || "2026-12-29",
         plate: sv.plate || "鄂A88888", "车牌号": sv.plate || "鄂A88888",
@@ -2052,6 +2085,51 @@
       el.addEventListener("input", syncPreviewAndValidate);
     });
 
+    function inferCohortEntity(c) {
+      if (c && (c.entity_type === "person" || c.entity_type === "vehicle")) return c.entity_type;
+      var cid = String((c && (c.id || c.cohort_id)) || "").toLowerCase();
+      if (cid.indexOf("base-person") === 0 || cid.indexOf("builtin-person") === 0 || cid.indexOf("person-") === 0 || cid.indexOf("person_") === 0) {
+        return "person";
+      }
+      return "vehicle";
+    }
+
+    function populateEditorCohortOptions(entityType, preferredCid, allowSyntheticMissing) {
+      var ent = entityType === "person" ? "person" : "vehicle";
+      var cohortSel = document.getElementById("ed-cohort");
+      var allCohorts = state.cohorts || [{ id: "default-delivery", name: "车辆交付明细（默认）", entity_type: "vehicle", record_count: 0 }];
+      var scoped = allCohorts.filter(function(c){ return inferCohortEntity(c) === ent; });
+      var unit = ent === "person" ? "人" : "条";
+      if (!scoped.length) {
+        if (allowSyntheticMissing && preferredCid) {
+          cohortSel.innerHTML = '<option value="' + esc(preferredCid) + '">' + esc(preferredCid) + "</option>";
+          cohortSel.value = preferredCid;
+          return preferredCid;
+        }
+        cohortSel.innerHTML = '<option value="">当前实体下暂无数据集（请前往分群管理创建）</option>';
+        cohortSel.value = "";
+        return "";
+      }
+      cohortSel.innerHTML = scoped.map(function(c){
+        return '<option value="' + esc(c.id) + '">' + esc(c.name) + "（" + (c.record_count || 0) + " " + unit + "）</option>";
+      }).join("");
+      var chosen = preferredCid;
+      if (!chosen || !scoped.some(function(c){ return c.id === chosen; })) {
+        if (allowSyntheticMissing && preferredCid) {
+          var opt = document.createElement("option");
+          opt.value = preferredCid;
+          opt.textContent = preferredCid;
+          cohortSel.appendChild(opt);
+          chosen = preferredCid;
+        } else {
+          var defItem = scoped.find(function(c){ return c.is_default || c.is_base; }) || scoped[0];
+          chosen = defItem.id;
+        }
+      }
+      cohortSel.value = chosen;
+      return chosen;
+    }
+
     async function openRuleDrawer(rule, readOnlyView) {
       var isNew = !rule;
       var isWeekly = !!(rule && (rule.rule_kind === "weekly_report" || rule.trigger_type === "weekly_nss_report"));
@@ -2078,19 +2156,14 @@
       document.getElementById("ed-trial-sec").hidden = isWeekly;
       document.getElementById("ed-require-store-wrap").hidden = isWeekly;
 
-      var cohortSel = document.getElementById("ed-cohort");
-      var cohorts = state.cohorts || [{ id: "default-delivery", name: "车辆交付明细（默认）", record_count: 0 }];
-      cohortSel.innerHTML = cohorts.map(function(c){
-        return '<option value="' + esc(c.id) + '">' + esc(c.name) + "（" + (c.record_count || 0) + " 条）</option>";
-      }).join("");
+      var allCohorts = state.cohorts || [{ id: "default-delivery", name: "车辆交付明细（默认）", entity_type: "vehicle", record_count: 0 }];
       var targetCid = (rule && (rule.cohort_id || rule.dataset_id)) || "default-delivery";
-      if (!cohorts.some(function(c){ return c.id === targetCid; })) {
-        var opt = document.createElement("option");
-        opt.value = targetCid;
-        opt.textContent = targetCid;
-        cohortSel.appendChild(opt);
-      }
-      cohortSel.value = targetCid;
+      var matchedC = allCohorts.find(function(c){ return c.id === targetCid; });
+      var targetEntity = (matchedC && inferCohortEntity(matchedC)) || (rule && rule.entity_type) || inferCohortEntity({ id: targetCid });
+      if (targetEntity !== "person" && targetEntity !== "vehicle") targetEntity = "vehicle";
+      document.getElementById("ed-entity-type").value = targetEntity;
+      edState.entityType = targetEntity;
+      targetCid = populateEditorCohortOptions(targetEntity, targetCid, !isNew);
       edState.cohortId = targetCid;
 
       if (!isWeekly) {
@@ -2197,10 +2270,13 @@
     var newBtn = document.getElementById("btn-new-reminder-rule");
     if (newBtn) newBtn.addEventListener("click", function(){ openRuleDrawer(null, false); });
 
-    document.getElementById("ed-cohort").addEventListener("change", async function(){
-      edState.cohortId = this.value || "default-delivery";
+    async function reloadEditorCohortSchema(cid) {
+      if (!cid) {
+        updateOffsetHint();
+        return;
+      }
       try {
-        await ensureCohortSchema(edState.cohortId);
+        await ensureCohortSchema(cid);
         var dfSel = document.getElementById("ed-date-field");
         var dfs = (currentSchema && currentSchema.date_fields) || [{ value: "delivery_date", label: "交付日期" }];
         dfSel.innerHTML = dfs.map(function(d){ return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>"; }).join("");
@@ -2210,6 +2286,20 @@
       } catch (err) {
         toast("error", err.message);
       }
+    }
+
+    document.getElementById("ed-entity-type").addEventListener("change", async function(){
+      edState.entityType = this.value === "person" ? "person" : "vehicle";
+      var nextCid = populateEditorCohortOptions(edState.entityType, "", false);
+      edState.cohortId = nextCid;
+      document.getElementById("ed-trial-result").innerHTML = "";
+      await reloadEditorCohortSchema(nextCid);
+    });
+
+    document.getElementById("ed-cohort").addEventListener("change", async function(){
+      edState.cohortId = this.value || "";
+      document.getElementById("ed-trial-result").innerHTML = "";
+      await reloadEditorCohortSchema(edState.cohortId);
     });
 
     document.getElementById("ed-offset").addEventListener("input", function(){ updateOffsetHint(); syncPreviewAndValidate(); });
@@ -2297,10 +2387,12 @@
         base.group_target = document.getElementById("ed-group-target").value.trim();
         if (base.enabled) base.activate_live_push = true;
       } else {
-        var cid = document.getElementById("ed-cohort").value || "default-delivery";
+        var entVal = document.getElementById("ed-entity-type").value === "person" ? "person" : "vehicle";
+        var cid = document.getElementById("ed-cohort").value || "";
         var multi = edState.groups.length > 1;
         base.rule_kind = "reminder";
         base.trigger_type = "delivery_offset_due";
+        base.entity_type = entVal;
         base.cohort_id = cid;
         base.dataset_id = cid;
         base.exclude_participated = document.getElementById("ed-exclude-participated").checked;
@@ -2335,8 +2427,20 @@
         }
         var matchedCnt = data.matched_count != null ? data.matched_count : ((data.eligible_count || 0) + (data.unmatched_count || 0));
         var sampleHtml = (data.sample_matched || []).map(function(v){
-          return '<div style="padding:7px 10px;border:1px solid #ebebeb;border-radius:8px;background:#fff;font-size:12.5px;display:flex;justify-content:space-between;gap:8px">' +
-            "<span><strong>" + esc(v.vin) + "</strong> · " + esc(v.series_name || "—") + " · " + esc(v.store || "—") + "</span>" +
+          var vUrl = v.vehicle_url || (v.vin ? ("https://sso-after-sales.m-hero.com/segments/vehicles/" + encodeURIComponent(String(v.vin).toUpperCase())) : "");
+          var oUrl = v.owner_url || (v.owner_id ? ("https://sso-after-sales.m-hero.com/segments/owners/" + encodeURIComponent(String(v.owner_id))) : "");
+          var vinNode = v.vin
+            ? ('<a class="entity-link is-vin" href="' + esc(vUrl) + '" target="_blank" rel="noopener" data-ds-link="off">' + esc(v.vin) + "</a>")
+            : (v.owner_id
+                ? ('<a class="entity-link" href="' + esc(oUrl) + '" target="_blank" rel="noopener" data-ds-link="off">' + esc(v.owner_id) + "</a>")
+                : esc(v.record_key || "—"));
+          var ownerNode = (v.owner_id || v.customer_name)
+            ? (" · 车主 " + (v.owner_id
+                ? ('<a class="entity-link" href="' + esc(oUrl) + '" target="_blank" rel="noopener" data-ds-link="off">' + esc(v.customer_name || v.owner_id) + "</a>")
+                : esc(v.customer_name)))
+            : "";
+          return '<div style="padding:7px 10px;border:1px solid #ebebeb;border-radius:8px;background:#fff;font-size:12.5px;line-height:1.45;display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+            "<span>" + vinNode + ownerNode + " · " + esc(v.series_name || "—") + " · " + esc(v.store || "—") + "</span>" +
             '<span class="nm-pill nm-pill-on">可发送 · ' + ((v.recipients || []).length) + " 人</span>" +
           "</div>";
         }).join("");
@@ -2367,6 +2471,10 @@
       var payload = buildPayloadFromForm();
       if (!payload.name) {
         setBannerText("ed-form-err", "请填写规则名称", "error");
+        return;
+      }
+      if (payload.rule_kind === "reminder" && !payload.cohort_id) {
+        setBannerText("ed-form-err", "请先选择目标实体及该实体下的目标数据集", "error");
         return;
       }
       try {
