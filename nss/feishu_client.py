@@ -10,6 +10,12 @@ import requests
 from dotenv import load_dotenv
 
 from nss.jsonutil import load_json, save_json
+from nss.links import (
+    current_dispatch_link,
+    ensure_card_with_action_button,
+    ensure_text_with_action_link,
+    send_via_heroclaw,
+)
 from nss.paths import DATA_DIR, ROOT
 from nss.time_utils import beijing_strftime, ensure_beijing_tz
 
@@ -61,17 +67,30 @@ def _heroclaw():
     return None
 
 
-def send_text_message(open_id: str, text: str) -> dict:
+def send_text_message(open_id: str, text: str, *, action_url: str = "", action_label: str = "") -> dict:
+    ctx_url, ctx_label, ctx_ev = current_dispatch_link()
+    eff_url = str(action_url or ctx_url or "").strip()
+    eff_label = str(action_label or ctx_label or "").strip()
     hc = _heroclaw()
     if hc is not None:
-        res = hc.send_text(open_id, text)
+        res = send_via_heroclaw(
+            hc,
+            channel="notify",
+            sub_type="text",
+            open_id=open_id,
+            text=text,
+            action_url=eff_url,
+            action_label=eff_label,
+            event_type=ctx_ev,
+        )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "飞书消息发送失败")
         return {"message_id": res.get("external_id") or res.get("message_id") or ""}
+    final_text = ensure_text_with_action_link(text, eff_url, eff_label) if eff_url else text
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=open_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
-        json={"receive_id": open_id, "msg_type": "text", "content": json.dumps({"text": text})},
+        json={"receive_id": open_id, "msg_type": "text", "content": json.dumps({"text": final_text})},
         timeout=20,
     )
     resp.raise_for_status()
@@ -81,17 +100,30 @@ def send_text_message(open_id: str, text: str) -> dict:
     return data.get("data") or {}
 
 
-def send_card_message(open_id: str, card: dict) -> dict:
+def send_card_message(open_id: str, card: dict, *, action_url: str = "", action_label: str = "") -> dict:
+    ctx_url, ctx_label, ctx_ev = current_dispatch_link()
+    eff_url = str(action_url or ctx_url or "").strip()
+    eff_label = str(action_label or ctx_label or "").strip()
+    final_card = ensure_card_with_action_button(card, eff_url, eff_label) if eff_url else card
     hc = _heroclaw()
     if hc is not None:
-        res = hc.send_card(open_id, card)
+        res = send_via_heroclaw(
+            hc,
+            channel="notify",
+            sub_type="interactive",
+            open_id=open_id,
+            card=final_card,
+            action_url=eff_url,
+            action_label=eff_label,
+            event_type=ctx_ev,
+        )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "飞书卡片发送失败")
         return {"message_id": res.get("external_id") or res.get("message_id") or ""}
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=open_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
-        json={"receive_id": open_id, "msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False)},
+        json={"receive_id": open_id, "msg_type": "interactive", "content": json.dumps(final_card, ensure_ascii=False)},
         timeout=20,
     )
     resp.raise_for_status()
@@ -101,19 +133,34 @@ def send_card_message(open_id: str, card: dict) -> dict:
     return data.get("data") or {}
 
 
-def send_chat_text(chat_id: str, text: str) -> dict:
+def send_chat_text(chat_id: str, text: str, *, action_url: str = "", action_label: str = "") -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
+    ctx_url, ctx_label, ctx_ev = current_dispatch_link()
+    eff_url = str(action_url or ctx_url or "").strip()
+    eff_label = str(action_label or ctx_label or "").strip()
     hc = _heroclaw()
     if hc is not None:
-        res = hc.send_chat_text(chat_id.strip(), text)
+        res = send_via_heroclaw(
+            hc,
+            channel="notify",
+            sub_type="chat_text",
+            chat_id=chat_id.strip(),
+            recipient_name="飞书群组",
+            recipient_role="group",
+            text=text,
+            action_url=eff_url,
+            action_label=eff_label,
+            event_type=ctx_ev,
+        )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "群消息发送失败")
         return {"message_id": res.get("external_id") or res.get("message_id") or ""}
+    final_text = ensure_text_with_action_link(text, eff_url, eff_label) if eff_url else text
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=chat_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
-        json={"receive_id": chat_id.strip(), "msg_type": "text", "content": json.dumps({"text": text}, ensure_ascii=False)},
+        json={"receive_id": chat_id.strip(), "msg_type": "text", "content": json.dumps({"text": final_text}, ensure_ascii=False)},
         timeout=20,
     )
     resp.raise_for_status()
@@ -123,19 +170,34 @@ def send_chat_text(chat_id: str, text: str) -> dict:
     return data.get("data") or {}
 
 
-def send_chat_card(chat_id: str, card: dict) -> dict:
+def send_chat_card(chat_id: str, card: dict, *, action_url: str = "", action_label: str = "") -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
+    ctx_url, ctx_label, ctx_ev = current_dispatch_link()
+    eff_url = str(action_url or ctx_url or "").strip()
+    eff_label = str(action_label or ctx_label or "").strip()
+    final_card = ensure_card_with_action_button(card, eff_url, eff_label) if eff_url else card
     hc = _heroclaw()
     if hc is not None:
-        res = hc.send_chat_card(chat_id.strip(), card)
+        res = send_via_heroclaw(
+            hc,
+            channel="notify",
+            sub_type="chat_card",
+            chat_id=chat_id.strip(),
+            recipient_name="飞书群组",
+            recipient_role="group",
+            card=final_card,
+            action_url=eff_url,
+            action_label=eff_label,
+            event_type=ctx_ev,
+        )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "群卡片发送失败")
         return {"message_id": res.get("external_id") or res.get("message_id") or ""}
     resp = requests.post(
         f"{BASE_URL}/im/v1/messages?receive_id_type=chat_id",
         headers={**auth_headers(), "Content-Type": "application/json"},
-        json={"receive_id": chat_id.strip(), "msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False)},
+        json={"receive_id": chat_id.strip(), "msg_type": "interactive", "content": json.dumps(final_card, ensure_ascii=False)},
         timeout=20,
     )
     resp.raise_for_status()

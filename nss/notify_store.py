@@ -23,6 +23,15 @@ from nss import paths as paths_mod
 from nss import settings as settings_mod
 from nss.cohorts import cohort_name_map, list_user_cohorts
 from nss.jsonutil import load_json, save_json
+from nss.links import (
+    build_nss_feishu_card,
+    build_reminder_action_link,
+    build_weekly_report_action_link,
+    ensure_text_with_action_link,
+    nss_dispatch_context,
+    resolve_nss_public_base,
+    send_via_heroclaw,
+)
 from nss.national_recipients import (
     list_national_recipients,
     list_staff_directory_for_ui,
@@ -100,8 +109,8 @@ SAMPLE_WEEKLY_CONTEXT: dict[str, str] = {
     "bottom_regions": "北区 8/14（57.1%）",
     "未提醒已填台数": "3",
     "unreminded_vin_count": "3",
-    "下载链接": "/weekly-reports/2026-12-21_weekly.xlsx",
-    "download_url": "/weekly-reports/2026-12-21_weekly.xlsx",
+    "下载链接": "https://sso-after-sales.m-hero.com/nss/weekly-reports/2026-12-21_weekly.xlsx",
+    "download_url": "https://sso-after-sales.m-hero.com/nss/weekly-reports/2026-12-21_weekly.xlsx",
 }
 
 
@@ -1156,32 +1165,43 @@ def test_send_unified_rule(
     due_time = str(target_rule.get("todo_due_time") or "18:00").strip()
 
     if is_weekly:
-        w_ctx = {**SAMPLE_WEEKLY_CONTEXT, "操作人": actor or "管理员"}
+        sample_dl = f"{resolve_nss_public_base()}/weekly-reports/2026-12-21_weekly.xlsx"
+        w_ctx = {**SAMPLE_WEEKLY_CONTEXT, "下载链接": sample_dl, "download_url": sample_dl, "操作人": actor or "管理员"}
         title = render_weekly_template_string(target_rule.get("title_template") or DEFAULT_WEEKLY_TITLE_TEMPLATE, w_ctx)
         body = render_weekly_template_string(target_rule.get("body_template") or DEFAULT_WEEKLY_BODY_TEMPLATE, w_ctx)
         todo_summary = render_weekly_template_string(target_rule.get("todo_summary_template") or DEFAULT_WEEKLY_TODO_TEMPLATE, w_ctx)
+        act_url, act_label = build_weekly_report_action_link()
+        ev_type = "weekly_report"
     else:
         sample_v = dict(SAMPLE_REMINDER_VEHICLE)
         title = render_rule_title(target_rule, sample_v)
         body = render_rule_message(target_rule, sample_v)
         todo_summary = render_rule_todo_summary(target_rule, sample_v)
+        act_url, act_label = build_reminder_action_link(str(sample_v.get("due_date") or ""))
+        ev_type = "reminder_due"
 
+    todo_desc = ensure_text_with_action_link(body, act_url, act_label)
     rendered = {
         "title": title,
         "body": body,
         "todo_summary": todo_summary,
         "delivery_mode": mode,
         "msg_format": msg_format,
+        "action_url": act_url,
+        "action_label": act_label,
     }
 
-    card_obj = None
-    if msg_format == "card":
-        try:
-            from mhero_auth.heroclaw import build_simple_feishu_card
-
-            card_obj = build_simple_feishu_card(title, body, footer="NSS 问卷提醒 · 测试通知")
-        except Exception:  # noqa: BLE001
-            card_obj = None
+    card_obj = (
+        build_nss_feishu_card(
+            title,
+            body,
+            footer="NSS 问卷提醒 · 测试通知",
+            action_url=act_url,
+            action_label=act_label,
+        )
+        if msg_format == "card"
+        else None
+    )
 
     # 优先走 HeroClaw 统一接口投递（仅发单个测试手机号，绝不解析群组或业务角色名单）
     try:
@@ -1195,12 +1215,20 @@ def test_send_unified_rule(
                 todo_obj = {
                     "action": "create",
                     "summary": todo_summary,
-                    "description": body,
+                    "description": todo_desc,
                     "due_at": f"{today_str} {due_time}:00",
                     "origin_name": "NSS 问卷提醒",
+                    "origin_url": act_url,
+                    "origin_title": act_label,
+                    "action_url": act_url,
+                    "action_label": act_label,
                     "system": "nss",
                 }
-            res = hc.send(
+            res = send_via_heroclaw(
+                hc,
+                action_url=act_url,
+                action_label=act_label,
+                event_type=ev_type,
                 channel=mode,
                 sub_type="interactive" if card_obj else "text",
                 scene=f"{target_rule['name']}（安全单人测试）",
@@ -1243,24 +1271,32 @@ def test_send_unified_rule(
             oid = test_open_id or (resolve_phone_to_open_id(phone) if has_valid_phone else "")
             if not oid:
                 return 502, {"ok": False, "error": f"{recipient_display_name} 暂未匹配到企业飞书账号", "rendered": rendered}
-            if mode in ("notify", "both"):
-                if card_obj is not None:
-                    send_card_message(oid, card_obj)
-                else:
-                    send_text_message(oid, body)
-            if mode in ("todo", "both"):
-                t_cli = get_todo_client(dry_run=False)
-                if t_cli is not None:
-                    today_str = beijing_today().isoformat()
-                    t_cli.upsert_todo(
-                        "",
-                        summary=todo_summary,
-                        assignee_open_ids=[oid],
-                        description=body,
-                        due_at=f"{today_str} {due_time}:00",
-                        origin_name="NSS 问卷提醒",
-                        system="nss",
-                    )
+            with nss_dispatch_context(
+                action_url=act_url,
+                action_label=act_label,
+                event_type=ev_type,
+                system_id="nss",
+            ):
+                if mode in ("notify", "both"):
+                    if card_obj is not None:
+                        send_card_message(oid, card_obj)
+                    else:
+                        send_text_message(oid, body)
+                if mode in ("todo", "both"):
+                    t_cli = get_todo_client(dry_run=False)
+                    if t_cli is not None:
+                        today_str = beijing_today().isoformat()
+                        t_cli.upsert_todo(
+                            "",
+                            summary=todo_summary,
+                            assignee_open_ids=[oid],
+                            description=todo_desc,
+                            due_at=f"{today_str} {due_time}:00",
+                            origin_name="NSS 问卷提醒",
+                            origin_url=act_url,
+                            origin_title=act_label,
+                            system="nss",
+                        )
             return 200, {
                 "ok": True,
                 "dry_run": False,

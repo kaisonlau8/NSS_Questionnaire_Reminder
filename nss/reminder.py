@@ -15,6 +15,13 @@ from typing import Any
 from nss.eligibility import mask_vin
 from nss.feishu_client import send_text_message
 from nss.jsonutil import load_json, save_json
+from nss.links import (
+    build_nss_feishu_card,
+    build_reminder_action_link,
+    ensure_text_with_action_link,
+    nss_dispatch_context,
+    send_via_heroclaw,
+)
 from nss.matching import enrich_vehicles
 from nss.paths import JOB_LOG_PATH, SENT_PATH
 from nss.rules import (
@@ -693,35 +700,35 @@ def run_reminders(
             delivered: list[dict[str, str]] = []
             errors: list[str] = []
             feishu_tasks: dict[str, str] = {}
-            _hc_ctx = None
-            _hc_build_card = None
             _hc_client = None
             try:
                 from mhero_auth.heroclaw import (
                     HeroClawClient as _HcClient,
-                    build_simple_feishu_card as _hc_build_card_fn,
-                    heroclaw_context as _hc_ctx_fn,
                     is_heroclaw_enabled as _hc_enabled_fn,
                 )
 
-                _hc_ctx = _hc_ctx_fn
-                _hc_build_card = _hc_build_card_fn
                 if _hc_enabled_fn():
                     _hc_client = _HcClient("nss")
             except Exception:  # noqa: BLE001
-                _hc_ctx = None
-                _hc_build_card = None
                 _hc_client = None
 
             delivery_mode = str(rule.get("delivery_mode") or "both").strip().lower()
             do_notify = delivery_mode in ("notify", "both")
             do_todo = delivery_mode in ("todo", "both")
 
+            rem_action_url, rem_action_label = build_reminder_action_link(v_due, configured_base=public_base_url)
             effective_text = text
+            effective_todo_desc = ensure_text_with_action_link(effective_text, rem_action_url, rem_action_label)
             effective_title = render_rule_title(rule, vehicle, due_date=v_due)
             effective_card = (
-                _hc_build_card(effective_title, effective_text, footer="NSS 问卷提醒 · HeroClaw")
-                if (rule.get("msg_format") == "card" and _hc_build_card is not None)
+                build_nss_feishu_card(
+                    effective_title,
+                    effective_text,
+                    footer="NSS 问卷提醒 · HeroClaw",
+                    action_url=rem_action_url,
+                    action_label=rem_action_label,
+                )
+                if rule.get("msg_format") == "card"
                 else None
             )
             due_time_val = str(rule.get("todo_due_time") or "").strip()
@@ -747,24 +754,20 @@ def run_reminders(
                     errors.append(f"{rec.get('name') or '未命名'} 未匹配飞书账号")
                     continue
                 try:
-                    ctx_mgr = (
-                        _hc_ctx(
-                            system_id="nss",
-                            rule_id=str(rid or DEFAULT_RULE_ID),
-                            scene=str(rname or "NSS 问卷提醒"),
-                            recipient_name=str(rec.get("name") or ""),
-                            recipient_role=str(rec.get("role") or ""),
-                            region=str(vehicle.get("region") or ""),
-                            store_code=str(vehicle.get("store_code") or ""),
-                            store_name=str(vehicle.get("store") or ""),
-                            biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
-                        )
-                        if _hc_ctx is not None
-                        else None
-                    )
-                    if ctx_mgr is not None:
-                        ctx_mgr.__enter__()
-                    try:
+                    with nss_dispatch_context(
+                        action_url=rem_action_url,
+                        action_label=rem_action_label,
+                        event_type="reminder_due",
+                        system_id="nss",
+                        rule_id=str(rid or DEFAULT_RULE_ID),
+                        scene=str(rname or "NSS 问卷提醒"),
+                        recipient_name=str(rec.get("name") or ""),
+                        recipient_role=str(rec.get("role") or ""),
+                        region=str(vehicle.get("region") or ""),
+                        store_code=str(vehicle.get("store_code") or ""),
+                        store_name=str(vehicle.get("store") or ""),
+                        biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
+                    ):
                         if do_notify:
                             if effective_card is not None:
                                 send_card_message(rec["open_id"], effective_card)
@@ -785,11 +788,11 @@ def run_reminders(
                                         prior_guids.get(oid, ""),
                                         summary=todo_summary,
                                         assignee_open_ids=[oid],
-                                        description=effective_text,
+                                        description=effective_todo_desc,
                                         due_at=effective_due,
                                         origin_name="NSS 问卷提醒",
-                                        origin_url=public_base_url,
-                                        origin_title="查看 NSS 提醒",
+                                        origin_url=rem_action_url,
+                                        origin_title=rem_action_label,
                                         system="NSS_Questionnaire_Reminder",
                                         dedup_key=dedup,
                                     )
@@ -808,9 +811,6 @@ def run_reminders(
                                         todo_errors += 1
                                 except Exception:  # noqa: BLE001
                                     todo_errors += 1
-                    finally:
-                        if ctx_mgr is not None:
-                            ctx_mgr.__exit__(None, None, None)
                     delivered.append(rec_saved)
                     item["actions"].append(action_entry)
                 except Exception as exc:  # noqa: BLE001
@@ -854,14 +854,21 @@ def run_reminders(
                             todo_payload = {
                                 "action": "upsert",
                                 "summary": todo_summary,
-                                "description": effective_text,
+                                "description": effective_todo_desc,
                                 "due_at": effective_due if len(effective_due) > 10 else f"{effective_due} 18:00:00",
                                 "origin_name": "NSS 问卷提醒",
-                                "origin_url": public_base_url,
+                                "origin_url": rem_action_url,
+                                "origin_title": rem_action_label,
+                                "action_url": rem_action_url,
+                                "action_label": rem_action_label,
                                 "system": "nss",
                                 "dedup_key": f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{dedup_ident}",
                             }
-                        c_res = _hc_client.send(
+                        c_res = send_via_heroclaw(
+                            _hc_client,
+                            action_url=rem_action_url,
+                            action_label=rem_action_label,
+                            event_type="reminder_due",
                             channel=delivery_mode,
                             sub_type="interactive" if effective_card is not None else "text",
                             scene=str(rname or "NSS 问卷提醒"),
@@ -898,27 +905,33 @@ def run_reminders(
                             continue
                         if resolved_oid in seen_extra_oids:
                             continue
-                        if do_notify:
-                            if effective_card is not None:
-                                send_card_message(resolved_oid, effective_card)
-                            else:
-                                send_text_message(resolved_oid, effective_text)
-                        if do_todo and active_todo_client is not None:
-                            t_res = active_todo_client.upsert_todo(
-                                prior_guids.get(resolved_oid, ""),
-                                summary=todo_summary,
-                                assignee_open_ids=[resolved_oid],
-                                description=effective_text,
-                                due_at=effective_due,
-                                origin_name="NSS 问卷提醒",
-                                origin_url=public_base_url,
-                                origin_title="查看 NSS 提醒",
-                                system="NSS_Questionnaire_Reminder",
-                                dedup_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{resolved_oid}",
-                            )
-                            if t_res.ok and t_res.task_guid:
-                                feishu_tasks[resolved_oid] = t_res.task_guid
-                                todo_created += 1
+                        with nss_dispatch_context(
+                            action_url=rem_action_url,
+                            action_label=rem_action_label,
+                            event_type="reminder_due",
+                            system_id="nss",
+                        ):
+                            if do_notify:
+                                if effective_card is not None:
+                                    send_card_message(resolved_oid, effective_card)
+                                else:
+                                    send_text_message(resolved_oid, effective_text)
+                            if do_todo and active_todo_client is not None:
+                                t_res = active_todo_client.upsert_todo(
+                                    prior_guids.get(resolved_oid, ""),
+                                    summary=todo_summary,
+                                    assignee_open_ids=[resolved_oid],
+                                    description=effective_todo_desc,
+                                    due_at=effective_due,
+                                    origin_name="NSS 问卷提醒",
+                                    origin_url=rem_action_url,
+                                    origin_title=rem_action_label,
+                                    system="NSS_Questionnaire_Reminder",
+                                    dedup_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}:{resolved_oid}",
+                                )
+                                if t_res.ok and t_res.task_guid:
+                                    feishu_tasks[resolved_oid] = t_res.task_guid
+                                    todo_created += 1
                         seen_extra_oids.add(resolved_oid)
                         if c_phone:
                             seen_extra_phones.add(c_phone)

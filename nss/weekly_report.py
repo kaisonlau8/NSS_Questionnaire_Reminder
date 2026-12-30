@@ -20,6 +20,14 @@ from openpyxl.utils import get_column_letter
 from nss.bitable import fetch_records, field_text
 from nss.feishu_client import send_chat_text
 from nss.jsonutil import load_json
+from nss.links import (
+    build_nss_feishu_card,
+    build_weekly_report_action_link,
+    ensure_text_with_action_link,
+    nss_dispatch_context,
+    resolve_nss_public_base,
+    send_via_heroclaw,
+)
 from nss.matching import NO_REGION, enrich_vehicles
 from nss.paths import DATA_DIR, WEEKLY_REPORT_DIR
 from nss.settings import DEFAULT_SETTINGS, load_settings, normalize_weekly_report_settings
@@ -432,7 +440,7 @@ def _generate_report_files(
 
     participation = load_survey_participation()
     excel_path = write_weekly_excel(report, directory / filename, participation=participation)
-    base = (cfg["link_base"] or settings.get("public_base_url") or "").rstrip("/")
+    base = (cfg["link_base"] or settings.get("public_base_url") or resolve_nss_public_base()).rstrip("/")
     download_url = f"{base}/weekly-reports/{quote(filename)}"
     brief = render_brief(report, download_url)
     brief_path = directory / f"{monday.isoformat()}_brief.txt"
@@ -571,14 +579,19 @@ def run_weekly_report(
             w_rule.get("todo_summary_template") or DEFAULT_WEEKLY_TODO_TEMPLATE,
             w_ctx,
         )
-        send_card = None
-        if w_rule.get("msg_format") == "card":
-            try:
-                from mhero_auth.heroclaw import build_simple_feishu_card
-
-                send_card = build_simple_feishu_card(w_title, send_text, footer="NSS 问卷提醒 · HeroClaw")
-            except Exception:  # noqa: BLE001
-                send_card = None
+        wk_action_url, wk_action_label = build_weekly_report_action_link()
+        w_todo_desc = ensure_text_with_action_link(send_text, wk_action_url, wk_action_label)
+        send_card = (
+            build_nss_feishu_card(
+                w_title,
+                send_text,
+                footer="NSS 问卷提醒 · HeroClaw",
+                action_url=wk_action_url,
+                action_label=wk_action_label,
+            )
+            if w_rule.get("msg_format") == "card"
+            else None
+        )
 
         # 发送前必须成功落盘；进程中断或发送成功后落盘失败时保留 sending。
         record("sending")
@@ -587,19 +600,15 @@ def run_weekly_report(
             if delivery_mode in ("notify", "both") and "group" in w_roles:
                 from .feishu_client import send_chat_card
 
-                try:
-                    from mhero_auth.heroclaw import heroclaw_context as _hc_ctx
-                except Exception:  # noqa: BLE001
-                    _hc_ctx = None
-                if _hc_ctx is not None:
-                    with _hc_ctx(
-                        system_id="nss",
-                        rule_id=str(w_rule.get("id") or "nss_weekly_report"),
-                        scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
-                        biz_key=f"nss-weekly-{week}",
-                    ):
-                        message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
-                else:
+                with nss_dispatch_context(
+                    action_url=wk_action_url,
+                    action_label=wk_action_label,
+                    event_type="weekly_report",
+                    system_id="nss",
+                    rule_id=str(w_rule.get("id") or "nss_weekly_report"),
+                    scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
+                    biz_key=f"nss-weekly-{week}",
+                ):
                     message = send_chat_card(target_chat_id, send_card) if send_card is not None else send_chat_text(target_chat_id, send_text)
             from nss.national_recipients import list_national_recipients, resolve_display_name
 
@@ -642,13 +651,21 @@ def run_weekly_report(
                                 todo_obj = {
                                     "action": "upsert",
                                     "summary": w_todo_summary,
-                                    "description": send_text,
+                                    "description": w_todo_desc,
                                     "due_at": f"{today_iso} {due_tm}:00",
                                     "origin_name": "NSS 问卷提醒",
+                                    "origin_url": wk_action_url,
+                                    "origin_title": wk_action_label,
+                                    "action_url": wk_action_url,
+                                    "action_label": wk_action_label,
                                     "system": "nss",
                                     "dedup_key": f"nss_weekly_report:{week}:{dedup_id}",
                                 }
-                            hc.send(
+                            send_via_heroclaw(
+                                hc,
+                                action_url=wk_action_url,
+                                action_label=wk_action_label,
+                                event_type="weekly_report",
                                 channel=delivery_mode,
                                 sub_type="interactive" if send_card is not None else "text",
                                 scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
@@ -667,13 +684,36 @@ def run_weekly_report(
                                 seen_w_oids.add(c_oid)
                             if c_phone:
                                 seen_w_phones.add(c_phone)
-                        elif delivery_mode in ("notify", "both") and c_oid:
+                        elif c_oid:
                             from .feishu_client import send_card_message, send_text_message
+                            from .reminder import get_todo_client
 
-                            if send_card is not None:
-                                send_card_message(c_oid, send_card)
-                            else:
-                                send_text_message(c_oid, send_text)
+                            with nss_dispatch_context(
+                                action_url=wk_action_url,
+                                action_label=wk_action_label,
+                                event_type="weekly_report",
+                                system_id="nss",
+                            ):
+                                if delivery_mode in ("notify", "both"):
+                                    if send_card is not None:
+                                        send_card_message(c_oid, send_card)
+                                    else:
+                                        send_text_message(c_oid, send_text)
+                                if delivery_mode in ("todo", "both"):
+                                    t_cli = get_todo_client(dry_run=False)
+                                    if t_cli is not None:
+                                        t_cli.upsert_todo(
+                                            "",
+                                            summary=w_todo_summary,
+                                            assignee_open_ids=[c_oid],
+                                            description=w_todo_desc,
+                                            due_at=f"{today_iso} {due_tm}:00",
+                                            origin_name="NSS 问卷提醒",
+                                            origin_url=wk_action_url,
+                                            origin_title=wk_action_label,
+                                            system="nss",
+                                            dedup_key=f"nss_weekly_report:{week}:{c_oid}",
+                                        )
                             seen_w_oids.add(c_oid)
                 except Exception:  # noqa: BLE001
                     pass
