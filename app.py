@@ -24,6 +24,7 @@ load_dotenv(ROOT / ".env")
 from nss.bitable import load_stores, load_supervisors, load_sync_state, sync_all  # noqa: E402
 from nss.cohorts import (  # noqa: E402
     DEFAULT_COHORT_ID,
+    build_store_cross_links,
     cohort_name_map,
     enrich_records_entity_links,
     get_user_cohort,
@@ -31,8 +32,10 @@ from nss.cohorts import (  # noqa: E402
     list_user_cohorts,
     load_cohort_headers,
     load_cohort_vehicles,
+    lookup_store_detail,
     owner_profile_url,
     resolve_groups_manage_url,
+    store_profile_url,
     sync_default_delivery_to_groups,
     vehicle_profile_url,
 )
@@ -86,6 +89,7 @@ from nss.privacy import (  # noqa: E402
 )
 from nss.reminder import (  # noqa: E402
     evaluate_due_items,
+    load_sent,
     preview_rule,
     recent_logs,
     run_reminders,
@@ -571,6 +575,293 @@ def heroclaw_console_jump():
     return redirect(_resolve_hc_url(host, "nss"))
 
 
+def _build_store_detail_payload(
+    raw_code: str,
+    *,
+    host_header: str = "",
+    raw_date: str = "",
+    vehicle_limit: int = 200,
+    log_limit: int = 50,
+) -> dict[str, Any]:
+    """构建单店 NSS 回访工作台完整数据（门店基础档案 + 7 系统切换栏 + 今日待回访 + 本店底表 + 近期发送记录）。"""
+    req_code = str(raw_code or "").strip().upper()
+    sg_detail = lookup_store_detail(req_code, host_header=host_header)
+    eff_code = str(sg_detail.get("code") or req_code).strip().upper()
+
+    local_stores = load_stores()
+    local_hit = next(
+        (
+            s
+            for s in local_stores
+            if str(s.get("code") or "").strip().upper() in (eff_code, req_code) and req_code
+        ),
+        None,
+    )
+    if local_hit and local_hit.get("code") and not sg_detail.get("found"):
+        eff_code = str(local_hit["code"]).strip().upper()
+
+    found = bool(sg_detail.get("found") or local_hit is not None)
+    store_name = str(sg_detail.get("name") or (local_hit or {}).get("name") or "").strip()
+    full_name = str(sg_detail.get("full_name") or "").strip()
+    region = str(sg_detail.get("region") or (local_hit or {}).get("region") or "").strip()
+    store_type = str(sg_detail.get("store_type") or "").strip()
+    store_func = str(sg_detail.get("store_func") or "").strip()
+    status_val = str(sg_detail.get("status") or ("active" if found else "")).strip()
+    address = str(sg_detail.get("address") or "").strip()
+    joined_at = str(sg_detail.get("joined_at") or "").strip()
+    tech_support = str(sg_detail.get("tech_support") or "").strip()
+    tech_director = str(sg_detail.get("tech_director") or "").strip()
+    tech_region = str(sg_detail.get("tech_region") or "").strip()
+
+    sup_names: list[str] = []
+    if sg_detail.get("supervisor_name"):
+        sn = resolve_display_name(sg_detail["supervisor_name"], fallback="")
+        if sn and sn not in sup_names:
+            sup_names.append(sn)
+    for p in (local_hit or {}).get("supervisors") or []:
+        if isinstance(p, dict):
+            sn = resolve_display_name(p.get("name"), open_id=p.get("open_id"), phone=p.get("phone"), fallback="")
+            if sn and sn not in sup_names:
+                sup_names.append(sn)
+
+    mgr_names: list[str] = []
+    for raw_m in sg_detail.get("service_manager_names") or []:
+        mn = resolve_display_name(raw_m, fallback="")
+        if mn and mn not in mgr_names:
+            mgr_names.append(mn)
+    for p in (local_hit or {}).get("managers") or []:
+        if isinstance(p, dict):
+            mn = resolve_display_name(p.get("name"), open_id=p.get("open_id"), phone=p.get("phone"), fallback="")
+            if mn and mn not in mgr_names:
+                mgr_names.append(mn)
+
+    feishu_ready = bool(
+        sg_detail.get("feishu_ready")
+        or any(
+            isinstance(p, dict) and (p.get("open_id") or p.get("phone"))
+            for p in ((local_hit or {}).get("managers") or [])
+        )
+    )
+
+    target_day = beijing_today()
+    if raw_date:
+        try:
+            target_day = datetime.strptime(raw_date[:10], "%Y-%m-%d").date()
+        except ValueError:
+            target_day = beijing_today()
+
+    settings = load_settings()
+    participation = load_survey_participation()
+    p_idx = participation_index(participation)
+    s_idx = nps_score_index(participation)
+
+    all_enriched = enrich_vehicles(_vehicles_for_app(DEFAULT_COHORT_ID), local_stores)
+    matched_vehicles: list[dict[str, Any]] = []
+    store_vin_set: set[str] = set()
+    participated_count = 0
+
+    for item in all_enriched:
+        if item.get("unmatched"):
+            continue
+        item_sc = str(item.get("matched_store_code") or item.get("store_code") or "").strip().upper()
+        if not eff_code or item_sc != eff_code:
+            continue
+        decorated = apply_participation(item, participation, index=p_idx, scores=s_idx)
+        if decorated.get("survey_participation_label") == "参加":
+            participated_count += 1
+        v_u = str(decorated.get("vin") or "").strip().upper()
+        if v_u:
+            store_vin_set.add(v_u)
+        matched_vehicles.append(decorated)
+
+    if not found and matched_vehicles:
+        found = True
+        first_v = matched_vehicles[0]
+        store_name = store_name or str(first_v.get("matched_store") or first_v.get("store") or eff_code).strip()
+        region = region or str(first_v.get("region") or "").strip()
+        status_val = status_val or "active"
+
+    matched_vehicles.sort(
+        key=lambda x: (str(x.get("delivery_date") or ""), str(x.get("vin") or "")),
+        reverse=True,
+    )
+    slim_vehicles: list[dict[str, Any]] = []
+    for v in matched_vehicles[: max(1, min(500, int(vehicle_limit or 200)))]:
+        slim_vehicles.append(
+            {
+                "vin": str(v.get("vin") or "").strip().upper(),
+                "plate": str(v.get("plate") or "").strip(),
+                "owner_id": str(v.get("owner_id") or "").strip(),
+                "customer_name": str(v.get("customer_name") or "").strip(),
+                "delivery_date": str(v.get("delivery_date") or "").strip(),
+                "due_date": str(v.get("due_date") or "").strip(),
+                "series_name": str(v.get("series_name") or v.get("series") or "").strip(),
+                "model": str(v.get("model") or "").strip(),
+                "data_type": str(v.get("data_type") or "").strip(),
+                "survey_participation_label": str(v.get("survey_participation_label") or "未同步"),
+                "aftersales_nps_score": v.get("aftersales_nps_score"),
+            }
+        )
+    slim_vehicles = enrich_records_entity_links(slim_vehicles, host_header=host_header)
+
+    # 今日（或指定日期）本店待回访命中列表
+    _, _, all_due = evaluate_due_items(
+        day=target_day,
+        settings=settings,
+        participation=participation,
+    )
+    store_due_raw: list[dict[str, Any]] = []
+    due_eligible_cnt = 0
+    for it in all_due:
+        if not it.get("matched") or it.get("unmatched"):
+            continue
+        it_sc = str(it.get("matched_store_code") or it.get("store_code") or "").strip().upper()
+        if not eff_code or it_sc != eff_code:
+            continue
+        if not it.get("already_sent"):
+            due_eligible_cnt += 1
+        store_due_raw.append(
+            {
+                "vin": str(it.get("vin") or "").strip().upper(),
+                "plate": str(it.get("plate") or "").strip(),
+                "owner_id": str(it.get("owner_id") or "").strip(),
+                "customer_name": str(it.get("customer_name") or "").strip(),
+                "record_key": str(it.get("record_key") or "").strip(),
+                "delivery_date": str(it.get("delivery_date") or "").strip(),
+                "due_date": str(it.get("due_date") or "").strip(),
+                "series_name": str(it.get("series_name") or it.get("series") or "").strip(),
+                "model": str(it.get("model") or "").strip(),
+                "data_type": str(it.get("data_type") or "").strip(),
+                "rule_id": str(it.get("rule_id") or "").strip(),
+                "rule_name": str(it.get("rule_name") or "默认规则").strip(),
+                "rule_offset_days": int(it.get("rule_offset_days") if it.get("rule_offset_days") is not None else 89),
+                "rule_time": str(it.get("rule_time") or "09:00").strip(),
+                "already_sent": bool(it.get("already_sent")),
+                "recipients": strip_staff_recipient_phones(it.get("recipients") or []),
+                "survey_participation_label": str(it.get("survey_participation_label") or "未同步"),
+                "aftersales_nps_score": it.get("aftersales_nps_score"),
+                "message_preview": str(it.get("message_preview") or ""),
+            }
+        )
+    store_due = enrich_records_entity_links(store_due_raw, host_header=host_header)
+
+    # 本店近期 NSS 发送日志
+    sent_doc = load_sent()
+    raw_sent_items = sent_doc.get("items") if isinstance(sent_doc, dict) else []
+    matched_sent: list[dict[str, Any]] = []
+    if isinstance(raw_sent_items, list) and eff_code:
+        for entry in raw_sent_items:
+            if not isinstance(entry, dict):
+                continue
+            e_sc = str(entry.get("store_code") or "").strip().upper()
+            e_vin = str(entry.get("vin") or "").strip().upper()
+            if e_sc == eff_code or (not e_sc and e_vin and e_vin in store_vin_set):
+                rec_names: list[str] = []
+                for rp in entry.get("recipients") or []:
+                    if isinstance(rp, dict):
+                        rnm = resolve_display_name(
+                            rp.get("name"),
+                            open_id=rp.get("open_id"),
+                            phone=rp.get("phone"),
+                            fallback="接收人",
+                        )
+                        if rnm and rnm not in rec_names:
+                            rec_names.append(rnm)
+                matched_sent.append(
+                    {
+                        "sent_at": str(entry.get("sent_at") or "").strip(),
+                        "due_date": str(entry.get("due_date") or "").strip(),
+                        "vin": e_vin,
+                        "owner_id": str(entry.get("owner_id") or "").strip(),
+                        "customer_name": str(entry.get("customer_name") or "").strip(),
+                        "rule_id": str(entry.get("rule_id") or "").strip(),
+                        "rule_name": str(entry.get("rule_name") or "回访提醒").strip(),
+                        "recipient_names": rec_names,
+                        "has_todo": bool(entry.get("feishu_tasks")),
+                    }
+                )
+    matched_sent.sort(key=lambda x: (x["sent_at"], x["due_date"], x["vin"]), reverse=True)
+    total_sent_count = len(matched_sent)
+    slim_logs = enrich_records_entity_links(
+        matched_sent[: max(1, min(200, int(log_limit or 50)))],
+        host_header=host_header,
+    )
+
+    cross_links = build_store_cross_links(eff_code or req_code, current_system="nss", host_header=host_header)
+    payload = {
+        "ok": True,
+        "found": found,
+        "date": target_day.isoformat(),
+        "store_code": eff_code or req_code,
+        "store": {
+            "found": found,
+            "code": eff_code or req_code,
+            "name": store_name or (eff_code or req_code),
+            "full_name": full_name,
+            "region": region,
+            "status": status_val,
+            "store_type": store_type,
+            "store_func": store_func,
+            "address": address,
+            "joined_at": joined_at,
+            "supervisor_name": "、".join(sup_names),
+            "supervisor_names": sup_names,
+            "service_manager_names": mgr_names,
+            "service_manager_text": "、".join(mgr_names),
+            "feishu_ready": feishu_ready,
+            "tech_support": tech_support,
+            "tech_director": tech_director,
+            "tech_region": tech_region,
+            "groups_store_url": store_profile_url(eff_code or req_code, system="groups", host_header=host_header),
+            "nss_store_url": store_profile_url(eff_code or req_code, system="nss", host_header=host_header),
+        },
+        "cross_links": cross_links,
+        "kpis": {
+            "vehicle_total": len(matched_vehicles),
+            "vehicle_shown": len(slim_vehicles),
+            "due_today_count": len(store_due),
+            "due_eligible_count": due_eligible_cnt,
+            "participated_count": participated_count,
+            "sent_total_count": total_sent_count,
+        },
+        "due_items": store_due,
+        "vehicles": slim_vehicles,
+        "recent_logs": slim_logs,
+    }
+    return mask_sensitive_obj(payload)
+
+
+@app.get("/stores/<path:store_code>")
+def store_detail_page(store_code: str):
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
+    raw_date = (request.args.get("date") or "").strip()[:10]
+    data = _build_store_detail_payload(store_code, host_header=host_hdr, raw_date=raw_date)
+    resp = app.make_response(
+        render_template(
+            "store_detail.html",
+            data=data,
+            store=data["store"],
+            cross_links=data["cross_links"],
+            kpis=data["kpis"],
+            can_edit=_can_edit_nss(),
+        )
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/stores/<path:store_code>")
+def api_store_detail(store_code: str):
+    host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
+    raw_date = (request.args.get("date") or "").strip()[:10]
+    try:
+        v_lim = int(request.args.get("limit") or 200)
+    except ValueError:
+        v_lim = 200
+    data = _build_store_detail_payload(store_code, host_header=host_hdr, raw_date=raw_date, vehicle_limit=v_lim)
+    return jsonify(data)
+
+
 @app.get("/weekly-reports")
 def weekly_reports():
     files = [
@@ -604,11 +895,11 @@ def api_status():
 def api_cohorts_list():
     all_cohorts = _cohorts_with_rule_counts(prefer_remote=True)
     raw_et = (request.args.get("entity_type") or "").strip().lower()
-    if raw_et and raw_et not in ("person", "vehicle"):
-        return jsonify({"ok": False, "error": "entity_type 仅支持 person 或 vehicle"}), 400
+    if raw_et and raw_et not in ("person", "vehicle", "store"):
+        return jsonify({"ok": False, "error": "entity_type 仅支持 person、vehicle 或 store"}), 400
     cohorts = [c for c in all_cohorts if c.get("entity_type") == raw_et] if raw_et else all_cohorts
     summary: dict[str, dict[str, Any]] = {}
-    for et_key, et_lbl in (("person", "人"), ("vehicle", "车")):
+    for et_key, et_lbl in (("person", "人"), ("vehicle", "车"), ("store", "门店")):
         sub = [c for c in all_cohorts if c.get("entity_type") == et_key]
         base_item = next((c for c in sub if c.get("is_base")), None)
         summary[et_key] = {
@@ -705,9 +996,10 @@ def api_cohort_vehicles_preview(cohort_id: str):
                 continue
 
         if len(filtered_rows) < limit:
+            matched_sc = str(decorated.get("matched_store_code") or ("" if is_unm else code_disp)).strip().upper()
             filtered_rows.append(
                 {
-                    "entity_type": str(decorated.get("entity_type") or ent_type),
+                    "entity_type": str(decorated.get("entity_type") or ("vehicle" if ent_type == "store" else ent_type)),
                     "record_key": str(decorated.get("record_key") or oid_str or raw_vin),
                     "vin": raw_vin,
                     "plate": plate_str,
@@ -720,6 +1012,8 @@ def api_cohort_vehicles_preview(cohort_id: str):
                     "data_type": str(decorated.get("data_type") or ""),
                     "store": store_disp,
                     "store_code": code_disp,
+                    "matched_store_code": matched_sc,
+                    "store_url": store_profile_url(matched_sc, system="nss", host_header=host_hdr) if matched_sc else "",
                     "region": region_disp,
                     "manager_name": mgr_disp,
                     "unmatched": is_unm,
@@ -729,6 +1023,9 @@ def api_cohort_vehicles_preview(cohort_id: str):
             )
 
     filtered_rows = enrich_records_entity_links(filtered_rows, host_header=host_hdr)
+    default_ent_lbl = "人" if ent_type == "person" else ("门店" if ent_type == "store" else "车")
+    default_id_fld = "owner_id" if ent_type == "person" else ("store_code" if ent_type == "store" else "vin")
+    default_id_lbl = "客户编号" if ent_type == "person" else ("门店编码" if ent_type == "store" else "VIN")
 
     return jsonify(
         {
@@ -737,12 +1034,13 @@ def api_cohort_vehicles_preview(cohort_id: str):
                 "id": cohort["id"],
                 "name": cohort["name"],
                 "entity_type": ent_type,
-                "entity_label": cohort.get("entity_label") or ("人" if ent_type == "person" else "车"),
-                "id_field": cohort.get("id_field") or ("owner_id" if ent_type == "person" else "vin"),
-                "id_label": cohort.get("id_label") or ("客户编号" if ent_type == "person" else "VIN"),
+                "entity_label": cohort.get("entity_label") or default_ent_lbl,
+                "id_field": cohort.get("id_field") or default_id_fld,
+                "id_label": cohort.get("id_label") or default_id_lbl,
                 "cohort_mode": cohort.get("cohort_mode") or "upload",
                 "is_base": bool(cohort.get("is_base")),
                 "record_count": len(raw_vehicles),
+                "store_record_count": int(cohort.get("record_count") or 0),
                 "cross_analysis": cohort.get("cross_analysis") if isinstance(cohort.get("cross_analysis"), dict) else {},
                 "manage_url": cohort.get("manage_url") or "/segments/cohorts",
             },
@@ -953,7 +1251,7 @@ def api_due():
     rule_id = (request.args.get("rule_id") or "").strip() or None
     dataset_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or "").strip() or None
     entity_filter = (request.args.get("entity_type") or "").strip().lower()
-    if entity_filter not in ("person", "vehicle"):
+    if entity_filter not in ("person", "vehicle", "store"):
         entity_filter = ""
     host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     settings = load_settings()

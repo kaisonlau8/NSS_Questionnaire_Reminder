@@ -422,6 +422,7 @@ def enrich_vehicle(
     return {
         **vehicle,
         "matched_store": (store or {}).get("name") or "",
+        "matched_store_code": _norm_code((store or {}).get("code") or raw_code) if store is not None else "",
         "region": dms_region(raw_code, regions),
         "manager_name": manager_names,
         "managers": managers,
@@ -478,6 +479,7 @@ def enrich_vehicles(
                     {
                         **vehicle,
                         "matched_store": "",
+                        "matched_store_code": "",
                         "region": reg,
                         "manager_name": "",
                         "managers": list(empty_list),
@@ -492,6 +494,7 @@ def enrich_vehicles(
                     {
                         **vehicle,
                         "matched_store": m_name,
+                        "matched_store_code": raw_code,
                         "region": reg,
                         "manager_name": mgr_names,
                         "managers": mgrs,
@@ -521,6 +524,7 @@ def enrich_vehicles(
                 {
                     **vehicle,
                     "matched_store": "",
+                    "matched_store_code": "",
                     "region": reg_unm,
                     "manager_name": "",
                     "managers": list(empty_list),
@@ -558,6 +562,7 @@ def enrich_vehicles(
                 "store": final_name or vehicle.get("store") or "",
                 "store_code": canonical_code,
                 "matched_store": final_name,
+                "matched_store_code": norm_c,
                 "region": final_reg,
                 "manager_name": mgr_names,
                 "managers": mgrs,
@@ -579,6 +584,7 @@ def enrich_vehicles(
                 {
                     **vehicle,
                     "matched_store": "",
+                    "matched_store_code": "",
                     "region": reg,
                     "manager_name": "",
                     "managers": list(empty_list),
@@ -593,6 +599,7 @@ def enrich_vehicles(
                 {
                     **vehicle,
                     "matched_store": m_name,
+                    "matched_store_code": raw_code,
                     "region": reg if reg != NO_REGION else (s_reg or NO_REGION),
                     "manager_name": mgr_names,
                     "managers": mgrs,

@@ -48,7 +48,20 @@ _SAFE_ID_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
 _MEM_LIST_CACHE: dict[tuple[str, str, str], dict[str, Any]] = {}
 _MEM_DETAIL_CACHE: dict[tuple[tuple[str, str, str], str], dict[str, Any]] = {}
 _MEM_RECORDS_CACHE: dict[tuple[tuple[str, str, str], str], dict[str, Any]] = {}
+_MEM_STORE_RAW_CACHE: dict[tuple[tuple[str, str, str], str], dict[str, Any]] = {}
 _MEM_COHORT_VERSIONS: dict[tuple[tuple[str, str, str], str], tuple[str, int]] = {}
+
+STORE_STANDARD_ATTR_HEADERS: tuple[str, ...] = (
+    "门店类型",
+    "门店功能",
+    "服务督导",
+    "技术支援",
+    "技术大区",
+    "技术援助区域",
+    "所在省份",
+    "所在城市",
+    "入网时间",
+)
 
 
 def _cache_ttl_seconds() -> float:
@@ -70,6 +83,7 @@ def clear_cohorts_memory_cache() -> None:
     _MEM_LIST_CACHE.clear()
     _MEM_DETAIL_CACHE.clear()
     _MEM_RECORDS_CACHE.clear()
+    _MEM_STORE_RAW_CACHE.clear()
     _MEM_COHORT_VERSIONS.clear()
 
 try:
@@ -95,8 +109,8 @@ def resolve_groups_token(env: dict[str, str] | None = None) -> str:
 def resolve_groups_manage_url(host_header: str = "", target: str = DEFAULT_MANAGE_PATH) -> str:
     """按当前请求 Host 解析「门店与用户分群」管理页地址（兼容公网网关 /segments/... 与本地 :9016）。"""
     clean_target = (target or DEFAULT_MANAGE_PATH).strip()
-    allowed_exact = ("/segments/cohorts", "/segments/owners", "/segments/vehicles")
-    allowed_prefixes = ("/segments/owners/", "/segments/vehicles/", "/segments/cohorts?")
+    allowed_exact = ("/segments/cohorts", "/segments/owners", "/segments/vehicles", "/segments/stores")
+    allowed_prefixes = ("/segments/owners/", "/segments/vehicles/", "/segments/stores/", "/segments/cohorts?")
     if clean_target not in allowed_exact and not clean_target.startswith(allowed_prefixes):
         clean_target = DEFAULT_MANAGE_PATH
     host = (host_header or "").split(",")[0].strip().split("/")[0].split(":")[0].lower()
@@ -108,15 +122,21 @@ def resolve_groups_manage_url(host_header: str = "", target: str = DEFAULT_MANAG
 
 
 def infer_cohort_entity_type(cohort_id: Any, raw_entity_type: Any = None) -> str:
-    """规范化用户分群目标实体（严格返回 `'person'` 或 `'vehicle'`）。"""
+    """规范化分群目标实体（严格返回 `'person'`、`'vehicle'` 或 `'store'`）。"""
     if isinstance(raw_entity_type, dict):
         raw_entity_type = raw_entity_type.get("entity_type")
     raw = str(raw_entity_type or "").strip().lower()
+    if raw in ("store", "shop", "dealer", "门店", "店"):
+        return "store"
     if raw in ("person", "owner", "customer", "人"):
         return "person"
     if raw in ("vehicle", "car", "vin", "车"):
         return "vehicle"
     cid = str(cohort_id or "").strip().lower()
+    if cid in ("base-store-directory", "all-active", "direct-stores", "agency-stores") or cid.startswith(
+        ("base-store", "builtin-store", "store-", "store_", "region-", "func-")
+    ):
+        return "store"
     if cid.startswith(("base-person", "builtin-person", "person-", "person_")):
         return "person"
     return "vehicle"
@@ -167,6 +187,102 @@ def vehicle_profile_url(vin: Any, *, host_header: str = "") -> str:
     except Exception:  # noqa: BLE001
         pass
     return f"{_segments_public_base(host_header)}/vehicles/{urllib.parse.quote(val, safe='')}"
+
+
+def store_profile_url(store_code: Any, *, system: str = "nss", host_header: str = "") -> str:
+    """生成指定系统的标准单店详情页绝对 URL（默认指向 NSS 自身 `/nss/stores/<CODE>`）。"""
+    code = str(store_code or "").strip().upper()
+    if not code:
+        return ""
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "store_profile_url"):
+            return _sg.store_profile_url(code, system=system, host_header=host_header)
+    except Exception:  # noqa: BLE001
+        pass
+    quoted = urllib.parse.quote(code, safe="")
+    host = (host_header or "").split(",")[0].strip().split("/")[0].split(":")[0].lower()
+    if host in ("127.0.0.1", "localhost", "testserver", "::1") and system == "nss":
+        return f"http://127.0.0.1:9005/stores/{quoted}"
+    pub = (os.getenv("MHERO_PUBLIC_BASE_URL") or f"https://{GATEWAY_HOST}").strip().rstrip("/")
+    prefix_map = {
+        "groups": "/segments",
+        "contacts": "/contacts",
+        "cleaner": "/timeout",
+        "report": "/report",
+        "nss": "/nss",
+        "accident": "/accident",
+        "vip": "/vip",
+    }
+    pfx = prefix_map.get(system, "/nss")
+    return f"{pub}{pfx}/stores/{quoted}"
+
+
+def build_store_cross_links(store_code: Any, *, current_system: str = "nss", host_header: str = "") -> list[dict[str, Any]]:
+    """生成 7 大业务系统的跨系统单店切换栏链接。"""
+    code = str(store_code or "").strip().upper()
+    if not code:
+        return []
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "build_store_cross_links"):
+            return _sg.build_store_cross_links(code, current_system=current_system, host_header=host_header)
+    except Exception:  # noqa: BLE001
+        pass
+    routes = (
+        ("groups", "门店总档案", "总档案"),
+        ("contacts", "猛士联络人", "联络人"),
+        ("cleaner", "企业微信管理", "企业微信"),
+        ("report", "区域报表", "区域报表"),
+        ("nss", "NSS 问卷提醒", "NSS 回访"),
+        ("accident", "事故车提醒", "事故车"),
+        ("vip", "VIP 保养提醒", "VIP 保养"),
+    )
+    return [
+        {
+            "id": sid,
+            "label": label,
+            "short_label": short_label,
+            "url": store_profile_url(code, system=sid, host_header=host_header),
+            "active": sid == current_system,
+        }
+        for sid, label, short_label in routes
+    ]
+
+
+def lookup_store_detail(store_code: Any, *, host_header: str = "") -> dict[str, Any]:
+    """查询标准门店完整档案与 7 系统切换链接（无库优雅降级）。"""
+    code = str(store_code or "").strip().upper()
+    try:
+        from mhero_auth import store_groups as _sg
+
+        if hasattr(_sg, "lookup_store_detail"):
+            detail = _sg.lookup_store_detail(code, host_header=host_header)
+            if isinstance(detail, dict):
+                detail["cross_links"] = build_store_cross_links(detail.get("code") or code, current_system="nss", host_header=host_header)
+                return detail
+    except Exception:  # noqa: BLE001
+        pass
+    return {
+        "found": False,
+        "code": code,
+        "name": "",
+        "full_name": "",
+        "region": "",
+        "status": "",
+        "store_type": "",
+        "store_func": "",
+        "address": "",
+        "joined_at": "",
+        "supervisor_name": "",
+        "service_manager_names": [],
+        "tech_support": "",
+        "tech_director": "",
+        "tech_region": "",
+        "cross_links": build_store_cross_links(code, current_system="nss", host_header=host_header),
+    }
 
 
 def enrich_records_entity_links(
@@ -336,18 +452,25 @@ def _save_cache_doc(doc: dict[str, Any]) -> None:
 def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -> dict[str, Any]:
     cid = str(raw.get("id") or raw.get("cohort_id") or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
     entity_type = infer_cohort_entity_type(cid, raw.get("entity_type"))
-    entity_label = str(raw.get("entity_label") or ("人" if entity_type == "person" else "车")).strip() or ("人" if entity_type == "person" else "车")
-    id_field = str(raw.get("id_field") or ("owner_id" if entity_type == "person" else "vin")).strip()
-    id_label = str(raw.get("id_label") or ("客户编号" if entity_type == "person" else "VIN")).strip()
+    default_entity_lbl = "人" if entity_type == "person" else ("门店" if entity_type == "store" else "车")
+    default_id_field = "owner_id" if entity_type == "person" else ("store_code" if entity_type == "store" else "vin")
+    default_id_lbl = "客户编号" if entity_type == "person" else ("门店编码" if entity_type == "store" else "VIN")
+    entity_label = str(raw.get("entity_label") or default_entity_lbl).strip() or default_entity_lbl
+    id_field = str(raw.get("id_field") or default_id_field).strip()
+    id_label = str(raw.get("id_label") or default_id_lbl).strip()
     is_default = bool(raw.get("is_default") or cid == DEFAULT_COHORT_ID)
-    is_base = bool(raw.get("is_base") or raw.get("cohort_mode") == "base" or cid.startswith(("base-person", "base-vehicle")))
+    is_base = bool(
+        raw.get("is_base")
+        or raw.get("cohort_mode") == "base"
+        or cid.startswith(("base-person", "base-vehicle", "base-store"))
+    )
     kind = str(raw.get("kind") or ("builtin" if (is_default or is_base) else "custom")).strip() or "custom"
     raw_mode = str(raw.get("cohort_mode") or "").strip().lower()
-    if raw_mode in ("base", "builtin", "filter", "upload"):
+    if raw_mode in ("base", "builtin", "manual", "filter", "upload"):
         cohort_mode = raw_mode
     elif is_base:
         cohort_mode = "base"
-    elif is_default or kind == "builtin" or cid.startswith("builtin-"):
+    elif is_default or kind == "builtin" or cid.startswith(("builtin-", "region-", "func-")) or cid in ("direct-stores", "agency-stores"):
         cohort_mode = "builtin"
     else:
         cohort_mode = "upload"
@@ -357,6 +480,12 @@ def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -
     manage_url = str(raw.get("manage_url") or DEFAULT_MANAGE_PATH).strip() or DEFAULT_MANAGE_PATH
     if not manage_url.startswith("/segments/"):
         manage_url = DEFAULT_MANAGE_PATH
+    default_dyn_prefix = "store:" if entity_type == "store" else ("delivery:" if is_default else "custom:")
+    default_dyn_group = (
+        f"门店分群·{raw.get('name') or cid}"
+        if entity_type == "store"
+        else ("车辆交付明细" if is_default else f"用户分群·{raw.get('name') or cid}")
+    )
     return {
         "id": cid,
         "name": str(raw.get("name") or cid).strip(),
@@ -370,12 +499,13 @@ def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -
         "is_default": is_default,
         "description": str(raw.get("description") or "").strip(),
         "record_count": int(raw.get("record_count") if raw.get("record_count") is not None else (raw.get("count") or 0)),
+        "store_codes": [str(sc).strip().upper() for sc in (raw.get("store_codes") or []) if str(sc or "").strip()],
         "fields": list(raw.get("fields") or []),
         "date_fields": list(raw.get("date_fields") or []),
         "delivery_headers": list(raw.get("delivery_headers") or tpl.get("columns") or []),
         "custom_headers": list(raw.get("custom_headers") or tpl.get("columns") or []),
-        "dynamic_prefix": str(raw.get("dynamic_prefix") or ("delivery:" if is_default else "custom:")),
-        "dynamic_group": str(raw.get("dynamic_group") or ("车辆交付明细" if is_default else f"用户分群·{raw.get('name') or cid}")),
+        "dynamic_prefix": str(raw.get("dynamic_prefix") or default_dyn_prefix),
+        "dynamic_group": str(raw.get("dynamic_group") or default_dyn_group),
         "filter_rules": filter_rules,
         "cross_analysis": cross_analysis,
         "template": {
@@ -383,8 +513,8 @@ def _normalize_cohort_meta(raw: dict[str, Any], *, source: str = "groups_api") -
             "column_types": dict(tpl.get("column_types") or {}),
             "date_columns": list(tpl.get("date_columns") or []),
             "default_date_column": str(tpl.get("default_date_column") or ("交付时间" if is_default else "")),
-            "vin_column": str(tpl.get("vin_column") or ("客户编号" if entity_type == "person" else "VIN")),
-            "dedupe_mode": str(tpl.get("dedupe_mode") or ("owner_id" if entity_type == "person" else "vin")),
+            "vin_column": str(tpl.get("vin_column") or default_id_lbl),
+            "dedupe_mode": str(tpl.get("dedupe_mode") or default_id_field),
         },
         "updated_at": str(raw.get("updated_at") or ""),
         "manage_url": manage_url,
@@ -675,9 +805,206 @@ def _compact_records_for_disk(records: list[dict[str, Any]]) -> list[dict[str, A
     return compact
 
 
+def _is_store_entity_cohort(cid: str, *, prefer_remote: bool = True) -> bool:
+    if infer_cohort_entity_type(cid) == "store":
+        return True
+    meta = get_user_cohort(cid, prefer_remote=prefer_remote)
+    if isinstance(meta, dict) and meta.get("entity_type") == "store":
+        return True
+    return False
+
+
+def _store_raw_cache_file(cohort_id: str) -> Path:
+    safe = _SAFE_ID_RE.sub("_", str(cohort_id or "store").strip()) or "store"
+    return COHORTS_RECORDS_CACHE_DIR / f"__store_raw__{safe}.json"
+
+
+def _normalize_store_cohort_record(raw: dict[str, Any]) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    sc = str(raw.get("store_code") or raw.get("code") or raw.get("record_key") or "").strip().upper()
+    if not sc:
+        return None
+    attrs: dict[str, Any] = {}
+    for src_k, cn_lbl in (
+        ("store_type", "门店类型"),
+        ("store_func", "门店功能"),
+        ("supervisor_name", "服务督导"),
+        ("supervisor", "服务督导"),
+        ("tech_support", "技术支援"),
+        ("tech_director", "技术大区"),
+        ("tech_region", "技术援助区域"),
+        ("province", "所在省份"),
+        ("city", "所在城市"),
+        ("joined_at", "入网时间"),
+    ):
+        val = mask_sensitive_text(str(raw.get(src_k) or "").strip())
+        if val and cn_lbl not in attrs:
+            attrs[cn_lbl] = val
+    for metric_k, metric_lbl in (
+        ("vehicle_count", "门店归属车辆数"),
+        ("owner_count", "门店归属车主数"),
+        ("vip_owner_count", "门店VIP车主数"),
+        ("group_count", "门店企微群数"),
+    ):
+        if raw.get(metric_k) is not None and str(raw.get(metric_k)).strip() != "":
+            attrs[metric_lbl] = str(raw.get(metric_k)).strip()
+    extra_cf = mask_fields_dict(_sparse_fields(raw.get("custom_fields")))
+    for ek, ev in extra_cf.items():
+        if ek and ev != "":
+            attrs[ek] = ev
+    return {
+        "store_code": sc,
+        "store_name": mask_sensitive_text(str(raw.get("store_name") or raw.get("name") or "").strip()),
+        "region": str(raw.get("region") or "").strip(),
+        "attrs": attrs,
+        "custom_keys": list(extra_cf.keys()),
+    }
+
+
+def load_store_cohort_records(cohort_id: str, *, prefer_remote: bool = True) -> list[dict[str, Any]]:
+    """拉取门店实体分群中的门店记录（内存缓存 -> m-hero-groups API -> 磁盘缓存 -> store_groups 快照兜底）。"""
+    cid = str(cohort_id or "").strip()
+    if not cid:
+        return []
+    scope = _cache_scope()
+    ttl = _cache_ttl_seconds()
+    now = time.monotonic()
+
+    mem_entry = _MEM_STORE_RAW_CACHE.get((scope, cid))
+    if prefer_remote and mem_entry and ttl > 0 and (now - float(mem_entry.get("checked_at") or 0.0)) < ttl:
+        return list(mem_entry["records"])
+
+    cache_file = _store_raw_cache_file(cid)
+    if prefer_remote and _should_call_remote():
+        remote_ver = _known_cohort_version(cid, prefer_remote=True)
+        remote_updated_at = remote_ver[0] if remote_ver else ""
+        if mem_entry and remote_updated_at and mem_entry.get("updated_at") == remote_updated_at:
+            mem_entry["checked_at"] = now
+            return list(mem_entry["records"])
+        try:
+            resp = _request_groups_json(
+                "GET",
+                f"/api/v1/user-cohorts/{urllib.parse.quote(cid, safe='')}/records",
+                timeout=12.0,
+            )
+            raw_records = resp.get("records") if isinstance(resp.get("records"), list) else resp.get("items")
+            if isinstance(raw_records, list):
+                parsed = [
+                    norm
+                    for item in raw_records
+                    if (norm := _normalize_store_cohort_record(item)) is not None
+                ]
+                eff_up = str(resp.get("updated_at") or remote_updated_at or "")
+                _MEM_STORE_RAW_CACHE[(scope, cid)] = {
+                    "checked_at": now,
+                    "updated_at": eff_up,
+                    "records": parsed,
+                }
+                try:
+                    ensure_dirs()
+                    save_json(cache_file, {"cohort_id": cid, "updated_at": eff_up, "records": parsed})
+                except Exception:  # noqa: BLE001
+                    pass
+                return list(parsed)
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.debug("Fallback to cached/snapshot store cohort records for %s (%s)", cid, exc)
+            if mem_entry and mem_entry.get("records") is not None:
+                return list(mem_entry["records"])
+
+    if cache_file.is_file():
+        doc = load_json(cache_file, {})
+        if isinstance(doc, dict) and isinstance(doc.get("records"), list):
+            recs = [r for r in doc["records"] if isinstance(r, dict) and r.get("store_code")]
+            _MEM_STORE_RAW_CACHE[(scope, cid)] = {
+                "checked_at": now,
+                "updated_at": str(doc.get("updated_at") or ""),
+                "records": recs,
+            }
+            return list(recs)
+
+    # 本地 store_groups 快照兜底（如 base-store-directory / direct-stores / agency-stores / region-* / 自定义门店分群）
+    try:
+        from mhero_auth import store_groups as _sg
+
+        all_stores = _sg.list_stores() if hasattr(_sg, "list_stores") else []
+        by_code = {str(s.get("code") or "").strip().upper(): s for s in all_stores if str(s.get("code") or "").strip()}
+        if cid == "base-store-directory":
+            return [norm for s in by_code.values() if (norm := _normalize_store_cohort_record(s)) is not None]
+        segs = _sg.list_segments() if hasattr(_sg, "list_segments") else []
+        for seg in segs:
+            if str(seg.get("slug") or seg.get("id") or "").strip() == cid:
+                out_s: list[dict[str, Any]] = []
+                for sc_raw in seg.get("store_codes") or []:
+                    sc_u = str(sc_raw or "").strip().upper()
+                    src = by_code.get(sc_u) or {"code": sc_u}
+                    norm = _normalize_store_cohort_record(src)
+                    if norm is not None:
+                        out_s.append(norm)
+                return out_s
+    except Exception:  # noqa: BLE001
+        pass
+    return []
+
+
+def _expand_store_cohort_vehicles(cohort_id: str, *, prefer_remote: bool = True) -> list[dict[str, Any]]:
+    """将门店实体分群展开为落在该门店集合内的回访车辆/车主记录，并注入门店底表属性与自定义门店扩展列。"""
+    store_recs = load_store_cohort_records(cohort_id, prefer_remote=prefer_remote)
+    if not store_recs:
+        return []
+    store_by_code: dict[str, dict[str, Any]] = {
+        str(r["store_code"]).upper(): r
+        for r in store_recs
+        if r.get("store_code")
+    }
+    if not store_by_code:
+        return []
+
+    base_pool = load_cohort_vehicles(DEFAULT_COHORT_ID, prefer_remote=prefer_remote)
+    if not base_pool and prefer_remote and _should_call_remote():
+        base_pool = load_cohort_vehicles("base-vehicle-files", prefer_remote=True)
+    if not base_pool:
+        return []
+
+    from nss.matching import enrich_vehicles
+
+    enriched_pool = enrich_vehicles(base_pool)
+    matched_records: list[dict[str, Any]] = []
+    for v in enriched_pool:
+        eff_code = str(
+            v.get("matched_store_code")
+            or ("" if v.get("unmatched") else v.get("store_code"))
+            or v.get("store_code")
+            or ""
+        ).strip().upper()
+        if not eff_code or eff_code not in store_by_code:
+            continue
+        s_meta = store_by_code[eff_code]
+        s_attrs = s_meta.get("attrs") if isinstance(s_meta.get("attrs"), dict) else {}
+        base_df = v.get("delivery_fields") if isinstance(v.get("delivery_fields"), dict) else {}
+        base_cf = v.get("custom_fields") if isinstance(v.get("custom_fields"), dict) else {}
+        merged_fields = {**base_df, **base_cf, **s_attrs}
+        rec_copy = {
+            **v,
+            "cohort_id": cohort_id,
+            "dataset_id": cohort_id,
+            "store_code": eff_code,
+            "store": v.get("matched_store") or s_meta.get("store_name") or v.get("store") or "",
+            "store_name": v.get("matched_store") or s_meta.get("store_name") or v.get("store_name") or "",
+            "region": v.get("region") if (v.get("region") and v.get("region") != "无区域") else (s_meta.get("region") or v.get("region") or ""),
+            "custom_fields": merged_fields,
+            "delivery_fields": merged_fields,
+        }
+        matched_records.append(rec_copy)
+    return enrich_records_entity_links(matched_records)
+
+
 def load_cohort_vehicles(cohort_id: str | None = None, *, prefer_remote: bool = True) -> list[dict[str, Any]]:
-    """拉取指定用户分群内的车辆/车主记录列表（内存版本缓存 -> 磁盘版本缓存 -> Gzip 远程拉取 -> 本地兜底）。"""
+    """拉取指定用户分群内的车辆/车主记录列表（对门店实体分群自动关联展开为命中门店下的回访记录）。"""
     cid = str(cohort_id or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
+    if cid != DEFAULT_COHORT_ID and _is_store_entity_cohort(cid, prefer_remote=prefer_remote):
+        return _expand_store_cohort_vehicles(cid, prefer_remote=prefer_remote)
+
     scope = _cache_scope()
     ttl = _cache_ttl_seconds()
     now = time.monotonic()
@@ -794,6 +1121,27 @@ def load_cohort_vehicles(cohort_id: str | None = None, *, prefer_remote: bool = 
 def load_cohort_headers(cohort_id: str | None = None, *, prefer_remote: bool = True) -> list[str]:
     cid = str(cohort_id or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
     detail = get_user_cohort(cid, prefer_remote=prefer_remote)
+    if cid != DEFAULT_COHORT_ID and ((detail and detail.get("entity_type") == "store") or infer_cohort_entity_type(cid) == "store"):
+        ordered: list[str] = list(STORE_STANDARD_ATTR_HEADERS)
+        seen_h: set[str] = set(ordered)
+        if detail:
+            for c in list(detail.get("custom_headers") or detail.get("delivery_headers") or (detail.get("template") or {}).get("columns") or []):
+                cs = str(c or "").strip()
+                if cs and cs not in seen_h:
+                    seen_h.add(cs)
+                    ordered.append(cs)
+        for sr in load_store_cohort_records(cid, prefer_remote=prefer_remote):
+            for ck in sr.get("custom_keys") or []:
+                cs = str(ck or "").strip()
+                if cs and cs not in seen_h:
+                    seen_h.add(cs)
+                    ordered.append(cs)
+        for bh in load_cohort_headers(DEFAULT_COHORT_ID, prefer_remote=prefer_remote):
+            cs = str(bh or "").strip()
+            if cs and cs not in seen_h:
+                seen_h.add(cs)
+                ordered.append(cs)
+        return ordered
     if detail:
         cols = list(detail.get("custom_headers") or detail.get("delivery_headers") or (detail.get("template") or {}).get("columns") or [])
         if cols:

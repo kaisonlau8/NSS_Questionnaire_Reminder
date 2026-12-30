@@ -103,6 +103,7 @@ CN_DATE_RE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
 PLACEHOLDER_RE = re.compile(r"\{([^{}\r\n]+)\}")
 DELIVERY_FIELD_PREFIX = "delivery:"
 CUSTOM_FIELD_PREFIX = "custom:"
+STORE_FIELD_PREFIX = "store:"
 _DATE_HEADER_HINT_RE = re.compile(r"(?:时间|日期|date|time)", re.IGNORECASE)
 _CODE_HEADER_HINT_RE = re.compile(r"(?:编码|代码|编号|序号|单号|订单号|vin|车牌|号|id)", re.IGNORECASE)
 
@@ -379,8 +380,12 @@ def is_custom_field(field: str) -> bool:
     return isinstance(field, str) and field.startswith(CUSTOM_FIELD_PREFIX) and len(field) > len(CUSTOM_FIELD_PREFIX)
 
 
+def is_store_field(field: str) -> bool:
+    return isinstance(field, str) and field.startswith(STORE_FIELD_PREFIX) and len(field) > len(STORE_FIELD_PREFIX)
+
+
 def is_dynamic_field(field: str) -> bool:
-    return is_delivery_field(field) or is_custom_field(field)
+    return is_delivery_field(field) or is_custom_field(field) or is_store_field(field)
 
 
 def delivery_field_name(field: str) -> str:
@@ -388,10 +393,14 @@ def delivery_field_name(field: str) -> str:
         return field[len(DELIVERY_FIELD_PREFIX):].strip()
     if is_custom_field(field):
         return field[len(CUSTOM_FIELD_PREFIX):].strip()
+    if is_store_field(field):
+        return field[len(STORE_FIELD_PREFIX):].strip()
     return ""
 
 
 def dynamic_field_prefix(field: str) -> str:
+    if is_store_field(field):
+        return STORE_FIELD_PREFIX
     return CUSTOM_FIELD_PREFIX if is_custom_field(field) else DELIVERY_FIELD_PREFIX
 
 
@@ -400,6 +409,8 @@ def _field_label(field: str) -> str:
         return str(FIELDS_BY_KEY[field]["label"])
     if is_delivery_field(field):
         return f"交付明细·{delivery_field_name(field)}"
+    if is_store_field(field):
+        return f"门店属性·{delivery_field_name(field)}"
     if is_custom_field(field):
         return f"自定义表·{delivery_field_name(field)}"
     return field
@@ -797,18 +808,24 @@ def normalize_rule(raw: Any, *, allow_generate_id: bool = False) -> dict[str, An
     raw_entity = raw.get("entity_type")
     if raw_entity is not None and str(raw_entity).strip() != "":
         ent_clean = str(raw_entity).strip().lower()
-        if ent_clean in ("person", "人"):
+        if ent_clean in ("store", "shop", "dealer", "门店", "店"):
+            entity_type = "store"
+        elif ent_clean in ("person", "人"):
             entity_type = "person"
         elif ent_clean in ("vehicle", "车"):
             entity_type = "vehicle"
         else:
             raise ValueError(f"不支持的目标实体类型: {raw_entity}")
     else:
-        entity_type = (
-            "person"
-            if dataset_id.lower().startswith(("base-person", "builtin-person", "person-", "person_"))
-            else "vehicle"
-        )
+        cid_low = dataset_id.lower()
+        if cid_low in ("base-store-directory", "all-active", "direct-stores", "agency-stores") or cid_low.startswith(
+            ("base-store", "builtin-store", "store-", "store_", "region-", "func-")
+        ):
+            entity_type = "store"
+        elif cid_low.startswith(("base-person", "builtin-person", "person-", "person_")):
+            entity_type = "person"
+        else:
+            entity_type = "vehicle"
 
     description = normalize_text(raw.get("description"))[:240]
     enabled = bool(raw.get("enabled", True))
@@ -1525,12 +1542,13 @@ def build_rules_schema(
 ) -> dict[str, Any]:
     """生成规则构建器元数据，聚合内置字段与指定数据集全部非敏感自定义列的真实候选值。"""
     is_default_ds = (dataset is None) or bool(dataset.get("is_default")) or (dataset.get("id") == DEFAULT_DATASET_ID)
+    is_store_ds = bool(dataset and dataset.get("entity_type") == "store")
     ds_id = DEFAULT_DATASET_ID if is_default_ds else str(dataset.get("id") or DEFAULT_DATASET_ID)
     ds_name = str((dataset or {}).get("name") or ("车辆交付明细（默认）" if is_default_ds else ds_id))
     ds_tpl = (dataset or {}).get("template") or {}
-    dyn_prefix = DELIVERY_FIELD_PREFIX if is_default_ds else CUSTOM_FIELD_PREFIX
-    dyn_group = "车辆交付明细" if is_default_ds else f"数据集·{ds_name}"
-    dyn_short = "交付明细" if is_default_ds else "自定义表"
+    dyn_prefix = STORE_FIELD_PREFIX if is_store_ds else (DELIVERY_FIELD_PREFIX if is_default_ds else CUSTOM_FIELD_PREFIX)
+    dyn_group = f"门店分群·{ds_name}" if is_store_ds else ("车辆交付明细" if is_default_ds else f"数据集·{ds_name}")
+    dyn_short = "门店属性" if is_store_ds else ("交付明细" if is_default_ds else "自定义表")
     default_date_col = str(ds_tpl.get("default_date_column") or ("交付时间" if is_default_ds else "")).strip()
     tpl_date_cols = set(ds_tpl.get("date_columns") or [])
 

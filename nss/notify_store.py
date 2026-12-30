@@ -644,12 +644,13 @@ def list_all_unified_rules_with_stats(
         sent_cnt = sum(1 for i in bucket if i.get("matched") and i.get("already_sent"))
         cond_text = describe_rule_conditions(r)
         eff_entity = c_entities.get(cid) or str(r.get("entity_type") or infer_cohort_entity_type(cid))
+        eff_ent_lbl = "人" if eff_entity == "person" else ("门店" if eff_entity == "store" else "车")
         out.append(
             {
                 **r,
                 "rule_kind": "reminder",
                 "entity_type": eff_entity,
-                "entity_label": "人" if eff_entity == "person" else "车",
+                "entity_label": eff_ent_lbl,
                 "cohort_id": cid,
                 "dataset_id": cid,
                 "cohort_name": c_names.get(cid, cid),
@@ -766,10 +767,10 @@ def build_unified_notifications_payload(
             {
                 "id": c["id"],
                 "name": c["name"],
-                "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
-                "entity_label": c.get("entity_label") or ("人" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "车"),
-                "id_field": c.get("id_field") or ("owner_id" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "vin"),
-                "id_label": c.get("id_label") or ("客户编号" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "VIN"),
+                "entity_type": (et := (c.get("entity_type") or infer_cohort_entity_type(c["id"]))),
+                "entity_label": c.get("entity_label") or ("人" if et == "person" else ("门店" if et == "store" else "车")),
+                "id_field": c.get("id_field") or ("owner_id" if et == "person" else ("store_code" if et == "store" else "vin")),
+                "id_label": c.get("id_label") or ("客户编号" if et == "person" else ("门店编码" if et == "store" else "VIN")),
                 "cohort_mode": c.get("cohort_mode") or "upload",
                 "is_base": bool(c.get("is_base")),
                 "kind": c.get("kind") or "custom",

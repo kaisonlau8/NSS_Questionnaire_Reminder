@@ -435,8 +435,9 @@
               <div class="due-toolbar">
                 <input class="ant-input" type="date" id="due-date" style="width:auto" aria-label="到期日期" onchange="loadDue()">
                 <select class="ant-select" id="due-entity-filter" aria-label="先选目标实体" onchange="onDueEntityChange()">
-                  <option value="vehicle">车 · 车辆</option>
-                  <option value="person">人 · 车主</option>
+                  <option value="vehicle">车（VIN）</option>
+                  <option value="person">人（客户编号）</option>
+                  <option value="store">门店（门店编码）</option>
                 </select>
                 <select class="ant-select" id="due-cohort-filter" aria-label="再选目标数据集" onchange="onDueCohortChange()">
                   <option value="">全部当前实体数据集</option>
@@ -566,9 +567,10 @@
             <div class="ant-card-head">
               <h2 class="ant-card-head-title">回访车辆底表与门店匹配核对</h2>
               <div class="ant-card-extra" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <select class="ant-select" id="data-entity-select" aria-label="先选目标实体" onchange="onDataEntityChange()" style="min-width:146px;height:36px;padding:7px 38px 7px 12px;line-height:20px">
+                <select class="ant-select" id="data-entity-select" aria-label="先选目标实体" onchange="onDataEntityChange()" style="min-width:154px;height:36px;padding:7px 38px 7px 12px;line-height:20px">
                   <option value="vehicle">车（VIN）</option>
                   <option value="person">人（客户编号）</option>
+                  <option value="store">门店（门店编码）</option>
                 </select>
                 <select class="ant-select" id="data-cohort-select" aria-label="再选目标数据集" onchange="onDataCohortChange()" style="min-width:210px;max-width:290px;height:36px;padding:7px 38px 7px 12px;line-height:20px"></select>
                 <a class="ant-btn ant-btn-sm" href="/cohorts/manage?target=/segments/cohorts" target="_blank" rel="noopener">前往门店与用户分群管理</a>
@@ -745,8 +747,24 @@
     let cohortSearchTimer = 0;
 
     function inferEntityType(c) {
-      if (c && (c.entity_type === "person" || c.entity_type === "vehicle")) return c.entity_type;
-      const cid = String((c && (c.id || c.cohort_id)) || "").toLowerCase();
+      if (c && (c.entity_type === "person" || c.entity_type === "vehicle" || c.entity_type === "store")) {
+        return c.entity_type;
+      }
+      const cid = String((c && (c.id || c.cohort_id || c.dataset_id)) || "").toLowerCase();
+      if (
+        cid === "base-store-directory" ||
+        cid === "all-active" ||
+        cid === "direct-stores" ||
+        cid === "agency-stores" ||
+        cid.startsWith("base-store") ||
+        cid.startsWith("builtin-store") ||
+        cid.startsWith("store-") ||
+        cid.startsWith("store_") ||
+        cid.startsWith("region-") ||
+        cid.startsWith("func-")
+      ) {
+        return "store";
+      }
       if (cid.startsWith("base-person") || cid.startsWith("builtin-person") || cid.startsWith("person-") || cid.startsWith("person_")) {
         return "person";
       }
@@ -782,6 +800,15 @@
       const url = String(ownerUrl || "").trim() || fallbackOwnerProfileUrl(oid);
       const idSub = (cname && oid && !withPrefix) ? `<span class="sub-muted">${DS.escapeHtml(oid)}</span>` : "";
       return `${prefix}<a class="entity-link" href="${DS.escapeHtml(url)}" target="_blank" rel="noopener" data-ds-link="off">${DS.escapeHtml(label)}</a>${idSub}`;
+    }
+
+    function renderStoreLinkHtml(storeName, storeCode, unmatched) {
+      const disp = storeName || storeCode || "—";
+      const code = String(storeCode || "").trim().toUpperCase();
+      if (unmatched || !code) {
+        return DS.noBreakTail(disp);
+      }
+      return `<a class="entity-link" href="/stores/${encodeURIComponent(code)}">${DS.noBreakTail(disp)}</a>`;
     }
 
     /* ==================== 通用工具、防卡死请求封装与反馈组件 ==================== */
@@ -1117,8 +1144,11 @@
       }
       if (!dueEntityInitialized) {
         const enabledRules = (rs.items || []).filter(r => r.enabled);
-        if (enabledRules.length && enabledRules.every(r => inferEntityType(r) === "person")) {
-          activeDueEntity = "person";
+        if (enabledRules.length) {
+          const firstEnt = inferEntityType(enabledRules[0]);
+          if (enabledRules.every(r => inferEntityType(r) === firstEnt)) {
+            activeDueEntity = firstEnt;
+          }
         }
         const dueEntEl = document.getElementById("due-entity-filter");
         if (dueEntEl) dueEntEl.value = activeDueEntity;
@@ -1157,7 +1187,9 @@
       const dueSel = document.getElementById("due-cohort-filter");
       if (dueSel) {
         const prev = dueSel.value;
-        const allLabel = activeDueEntity === "person" ? "全部车主数据集" : "全部车辆数据集";
+        const allLabel = activeDueEntity === "person"
+          ? "全部车主数据集"
+          : (activeDueEntity === "store" ? "全部门店数据集" : "全部车辆数据集");
         dueSel.innerHTML = `<option value="">${allLabel}</option>` + dueList.map(c =>
           `<option value="${DS.escapeHtml(c.id)}">${DS.escapeHtml(c.name)}（${c.record_count ?? 0}）</option>`
         ).join("");
@@ -1170,7 +1202,7 @@
       const dataList = list.filter(c => inferEntityType(c) === activeDataEntity);
       const dataSel = document.getElementById("data-cohort-select");
       if (dataSel) {
-        const unit = activeDataEntity === "person" ? "人" : "台";
+        const unit = activeDataEntity === "person" ? "人" : (activeDataEntity === "store" ? "家" : "台");
         if (dataList.length) {
           dataSel.innerHTML = dataList.map(c =>
             `<option value="${DS.escapeHtml(c.id)}">${DS.escapeHtml(c.name)}（${c.record_count ?? 0} ${unit}）</option>`
@@ -1231,11 +1263,16 @@
         body.innerHTML = '<tr><td colspan="5" class="muted">暂无门店记录</td></tr>';
         return;
       }
-      body.innerHTML = filtered.map(s => `<tr>
-        <td>${DS.escapeHtml(s.code || "")}</td><td>${DS.noBreakTail(s.name)}</td><td>${DS.noBreakTail(s.region)}</td>
+      body.innerHTML = filtered.map(s => {
+        const sc = String(s.code || "").trim().toUpperCase();
+        const codeCell = sc ? `<a class="entity-link" href="/stores/${encodeURIComponent(sc)}">${DS.escapeHtml(sc)}</a>` : "";
+        const nameCell = renderStoreLinkHtml(s.name, sc, !sc);
+        return `<tr>
+        <td>${codeCell}</td><td>${nameCell}</td><td>${DS.noBreakTail(s.region)}</td>
         <td>${DS.escapeHtml(s.supervisor || "—")}</td>
         <td>${s.manager_ok ? DS.escapeHtml(s.manager || "已配置") : '<span class="ant-tag ant-tag-error">无联系人</span>'}</td>
-      </tr>`).join("");
+      </tr>`;
+      }).join("");
     }
 
     /* ==================== 到期车辆表 ==================== */
@@ -1326,12 +1363,14 @@
         const ownerSub = (v.vin && (v.owner_id || v.customer_name))
           ? `<span class="sub-muted">${renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, true)}</span>`
           : "";
+        const matchedSc = !v.unmatched ? (v.matched_store_code || v.store_code || "") : "";
+        const storeCellHtml = renderStoreLinkHtml(v.matched_store || v.store, matchedSc, !!v.unmatched);
         return `<tr>
           <td>${primaryLink}${ownerSub}</td>
           <td><span class="ant-tag rule-badge-clip" title="${DS.escapeHtml(rName)}">${DS.escapeHtml(rName)}</span><span class="sub-muted">+${v.rule_offset_days ?? 89}天 · ${DS.escapeHtml(v.rule_time || "09:00")}</span>${dsTag}</td>
           <td>${DS.escapeHtml(v.delivery_date || "")}</td>
           <td>${seriesText}${dtypeText}</td>
-          <td>${DS.noBreakTail(v.store)}${regionSub}</td>
+          <td>${storeCellHtml}${regionSub}</td>
           <td>${DS.escapeHtml(namesOf(v.recipients))}</td>
           <td>${badge}</td>
           <td>${participationTag(v)}${npsSub}</td>
@@ -1383,6 +1422,8 @@
       const modalOwnerCell = (v.owner_id || v.customer_name)
         ? renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, false)
         : "—";
+      const modalMatchedSc = !v.unmatched ? (v.matched_store_code || v.store_code || "") : "";
+      const modalStoreCell = `${renderStoreLinkHtml(v.matched_store || v.store || "—", modalMatchedSc, !!v.unmatched)}（${DS.escapeHtml(v.region || "无区域")}）`;
       document.getElementById("msg-modal-body").innerHTML = `
         <div class="detail-kv-grid">
           <div class="kv-cell"><span class="kv-label">车辆档案</span><span class="kv-value">${modalVinCell}</span></div>
@@ -1392,7 +1433,7 @@
           <div class="kv-cell"><span class="kv-label">触发规则</span><span class="kv-value">${DS.escapeHtml(v.rule_name || "默认规则")} (+${v.rule_offset_days ?? 89}天)</span></div>
           <div class="kv-cell"><span class="kv-label">基准 / 提醒日期</span><span class="kv-value">${DS.escapeHtml(v.delivery_date || "—")} 至 ${DS.escapeHtml(v.due_date || "—")}</span></div>
           <div class="kv-cell"><span class="kv-label">车系 / 类型</span><span class="kv-value">${DS.escapeHtml(v.series_name || "—")} / ${DS.escapeHtml(v.data_type || "空")}</span></div>
-          <div class="kv-cell"><span class="kv-label">所属门店</span><span class="kv-value">${DS.escapeHtml(v.store || "—")}（${DS.escapeHtml(v.region || "无区域")}）</span></div>
+          <div class="kv-cell"><span class="kv-label">所属门店</span><span class="kv-value">${modalStoreCell}</span></div>
         </div>
         <div class="modal-section-title"><svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>接收人列表</div>
         ${recHtml}
@@ -1570,12 +1611,14 @@
           const dtSub = v.data_type ? `<span class="sub-muted">${DS.escapeHtml(v.data_type)}</span>` : "";
           const vinCell = v.vin ? renderVinLinkHtml(v.vin, v.vehicle_url) : '<span class="muted">待交车</span>';
           const ownerCell = renderOwnerLinkHtml(v.owner_id, v.customer_name, v.owner_url, false);
+          const matchedSc = !v.unmatched ? (v.matched_store_code || v.store_code || "") : "";
+          const storeHtml = renderStoreLinkHtml(v.store || "—", matchedSc, !!v.unmatched);
           return `<tr>
             <td>${vinCell}</td>
             <td>${ownerCell}</td>
             <td>${DS.escapeHtml(v.delivery_date || "—")}</td>
             <td>${DS.escapeHtml(v.series_name || "—")}${dtSub}</td>
-            <td>${DS.noBreakTail(v.store || "—")}${v.store_code ? `<span class="sub-muted">${DS.escapeHtml(v.store_code)}</span>` : ""}</td>
+            <td>${storeHtml}${v.store_code ? `<span class="sub-muted">${DS.escapeHtml(v.store_code)}</span>` : ""}</td>
             <td>${DS.noBreakTail(v.region || "—")}</td>
             <td>${DS.escapeHtml(v.manager_name || "—")}</td>
             <td>${storeTag}</td>

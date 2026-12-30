@@ -541,6 +541,7 @@ def preview_rule(
             "data_type": item.get("data_type") or "",
             "store": item.get("store") or "",
             "store_code": item.get("store_code") or "",
+            "matched_store_code": item.get("matched_store_code") or ("" if item.get("unmatched") else (item.get("store_code") or "")),
             "region": item.get("region") or "",
             "manager_name": mask_sensitive_text(item.get("manager_name") or ""),
             "recipients": strip_staff_recipient_phones(item.get("recipients") or []),
@@ -603,7 +604,7 @@ def run_reminders(
     active_todo_client = None if dry_run else (todo_client if todo_client is not None else get_todo_client(dry_run=False))
 
     ent_filter = str(entity_type or "").strip().lower()
-    if ent_filter not in ("person", "vehicle"):
+    if ent_filter not in ("person", "vehicle", "store"):
         ent_filter = ""
 
     if rule_id:

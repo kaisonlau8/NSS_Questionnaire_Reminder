@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>{{ store.name }} · NSS 问卷提醒</title>
+  <link rel="icon" href="/ds/brand/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/ds/brand/icon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/ds/brand/icon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/ds/brand/icon-180.png">
+  <meta name="theme-color" content="#ffffff">
+  <style>{{ ds_css()|safe }}</style>
+  <style>
+    .container, .ant-header .in { max-width: 1240px; align-items: center; }
+    .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
+    .ant-menu { display: flex; align-items: center; }
+    .ant-menu-item > a { display: inline-flex; align-items: center; line-height: 1.4; }
+    .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; line-height: 1.4; }
+    .ant-btn .ai { display: block; flex: 0 0 auto; }
+    .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; line-height: 1.45; }
+
+    /* 7 系统单店切换栏 */
+    .store-cross-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      margin-bottom: 16px;
+      background: #f5f7fa;
+      border: 1px solid var(--color-border-card, #e5e7eb);
+      border-radius: 10px;
+    }
+    .store-cross-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--color-text-secondary, #475569);
+      text-decoration: none;
+      transition: background .15s ease, color .15s ease;
+    }
+    .store-cross-link:hover {
+      background: rgba(255, 255, 255, .85);
+      color: var(--color-text-primary, #0f172a);
+    }
+    .store-cross-link.is-active {
+      background: #ffffff;
+      color: var(--ant-primary, #2563eb);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+    }
+
+    .store-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .store-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .store-title-group h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.4;
+      color: var(--color-text-primary, #0f172a);
+    }
+    .store-code-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+
+    .store-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .meta-cell {
+      padding: 10px 12px;
+      border: 1px solid #eef0f3;
+      border-radius: 8px;
+      background: #fafbfc;
+    }
+    .meta-lbl {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--color-text-tertiary, #64748b);
+      margin-bottom: 3px;
+    }
+    .meta-val {
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.45;
+      color: var(--color-text-primary, #0f172a);
+      word-break: break-word;
+    }
+
+    .store-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    @media (max-width: 820px) {
+      .store-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .store-kpi-card {
+      padding: 14px 16px;
+      background: #ffffff;
+      border: 1px solid var(--color-border-card, #e5e7eb);
+      border-radius: 10px;
+    }
+    .store-kpi-card .k-lbl {
+      font-size: 12.5px;
+      line-height: 1.4;
+      color: var(--color-text-secondary, #475569);
+    }
+    .store-kpi-card .k-val {
+      margin-top: 4px;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--color-text-primary, #0f172a);
+    }
+    .store-kpi-card.is-primary .k-val { color: var(--ant-primary, #2563eb); }
+
+    .entity-link {
+      color: var(--ant-primary, #2563eb);
+      text-decoration: none;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .entity-link.is-vin {
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .entity-link:hover, .entity-link:focus-visible {
+      text-decoration: underline;
+      color: #1d4ed8;
+    }
+    .sub-muted {
+      display: block;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--color-text-tertiary, #64748b);
+      margin-top: 2px;
+    }
+    .muted { color: var(--color-text-tertiary, #64748b); line-height: 1.45; }
+    .sec-stack { display: flex; flex-direction: column; gap: 16px; }
+  </style>
+</head>
+<body>
+  {{ ds_sprite()|safe }}
+  <header class="ant-header"><div class="in">
+    <a class="brand" href="/"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
+    <ul class="ant-menu" aria-label="主导航">
+      <li class="ant-menu-item"><a href="/">概览与发送</a></li>
+      <li class="ant-menu-item"><a href="/data">回访车辆数据</a></li>
+      <li class="ant-menu-item"><a href="/weekly-reports">周报下载</a></li>
+      <li class="ant-menu-item"><a href="/notifications">通知管理</a></li>
+    </ul>
+  </div></header>
+
+  <main class="container" data-ds-back="/" data-ds-back-label="概览与发送">
+    <div class="store-head-row" style="margin-top:16px">
+      <div class="store-title-group">
+        <h1>{{ store.name }}</h1>
+        {% if store.code %}<span class="store-code-pill">{{ store.code }}</span>{% endif %}
+        {% if store.region %}<span class="ant-tag ant-tag-processing">{{ store.region }}</span>{% endif %}
+        {% if store.store_type %}<span class="ant-tag">{{ store.store_type }}</span>{% endif %}
+        {% if store.store_func %}<span class="ant-tag">{{ store.store_func }}</span>{% endif %}
+        {% if store.status == "retired" %}<span class="ant-tag ant-tag-warning">已退网</span>{% endif %}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <a class="ant-btn ant-btn-sm" href="/">返回概览与发送</a>
+        <a class="ant-btn ant-btn-sm" href="/data">回访车辆数据</a>
+      </div>
+    </div>
+
+    {% if cross_links %}
+    <nav class="store-cross-bar" aria-label="跨系统单店切换">
+      {% for item in cross_links %}
+      <a class="store-cross-link{% if item.active %} is-active{% endif %}"
+         href="{{ item.url }}"
+         data-ds-link="off"
+         {% if item.active %}aria-current="page"{% endif %}>
+        {{ item.label }}
+      </a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+
+    {% if not data.found %}
+    <div class="ant-card" style="margin-bottom:16px">
+      <div class="ant-card-body">
+        <div class="ant-empty" style="padding:28px 16px">
+          <div class="ant-empty-title" style="line-height:1.45">暂未收录门店编码「{{ data.store_code }}」</div>
+          <p class="muted" style="margin:6px 0 0;font-size:13px;line-height:1.5">当前门店名录或 NSS 回访底表中暂无该门店记录，您可通过上方跨系统切换栏查看其他业务系统档案。</p>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="ant-card">
+      <div class="ant-card-head">
+        <h2 class="ant-card-head-title">门店基础档案</h2>
+      </div>
+      <div class="ant-card-body">
+        <div class="store-meta-grid">
+          <div class="meta-cell">
+            <div class="meta-lbl">门店编码 / 名称</div>
+            <div class="meta-val">{{ store.code }} · {{ store.name }}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-lbl">售后区域</div>
+            <div class="meta-val">{{ store.region or "—" }}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-lbl">门店类型 / 功能</div>
+            <div class="meta-val">
+              {{ store.store_type or "—" }}{% if store.store_func %} · {{ store.store_func }}{% endif %}
+            </div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-lbl">服务督导</div>
+            <div class="meta-val">{{ store.supervisor_name or "—" }}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-lbl">售后业务负责人</div>
+            <div class="meta-val">{{ store.service_manager_text or "未配置" }}</div>
+          </div>
+          {% if store.joined_at or store.tech_director or store.tech_support %}
+          <div class="meta-cell">
+            <div class="meta-lbl">入网时间 / 技术支援</div>
+            <div class="meta-val">
+              {{ store.joined_at or "—" }}{% if store.tech_director %} · {{ store.tech_director }}{% endif %}{% if store.tech_support %}（{{ store.tech_support }}）{% endif %}
+            </div>
+          </div>
+          {% endif %}
+          {% if store.address %}
+          <div class="meta-cell" style="grid-column: span 2">
+            <div class="meta-lbl">门店地址</div>
+            <div class="meta-val">{{ store.address }}</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="store-kpi-grid">
+      <div class="store-kpi-card">
+        <div class="k-lbl">本店回访底表车辆</div>
+        <div class="k-val">{{ kpis.vehicle_total }}</div>
+      </div>
+      <div class="store-kpi-card is-primary">
+        <div class="k-lbl">今日待回访命中（{{ data.date }}）</div>
+        <div class="k-val">{{ kpis.due_today_count }}</div>
+      </div>
+      <div class="store-kpi-card">
+        <div class="k-lbl">累计已参与调研</div>
+        <div class="k-val">{{ kpis.participated_count }}</div>
+      </div>
+      <div class="store-kpi-card">
+        <div class="k-lbl">累计已发送提醒</div>
+        <div class="k-val">{{ kpis.sent_total_count }}</div>
+      </div>
+    </div>
+
+    <div class="sec-stack">
+      <div class="ant-card">
+        <div class="ant-card-head">
+          <h2 class="ant-card-head-title">本店待回访命中列表（{{ data.date }}）</h2>
+          <div class="ant-card-extra"><span class="ant-card-head-sub">{{ data.due_items|length }} 条</span></div>
+        </div>
+        <div class="ant-card-body">
+          {% if data.due_items %}
+          <div class="tw ant-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-card-title>车架号 / 车主</th>
+                  <th>触发规则</th>
+                  <th>交付日期</th>
+                  <th>车系 / 类型</th>
+                  <th>接收人</th>
+                  <th>状态</th>
+                  <th>问卷参与</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for it in data.due_items %}
+                <tr>
+                  <td>
+                    {% if it.vin %}
+                    <a class="entity-link is-vin" href="{{ it.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.vin }}</a>
+                    {% else %}
+                    <span>{{ it.record_key or "—" }}</span>
+                    {% endif %}
+                    {% if it.owner_id %}
+                    <span class="sub-muted">车主：<a class="entity-link" href="{{ it.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.customer_name or it.owner_id }}</a></span>
+                    {% elif it.customer_name %}
+                    <span class="sub-muted">车主：{{ it.customer_name }}</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span class="ant-tag">{{ it.rule_name }}</span>
+                    <span class="sub-muted">+{{ it.rule_offset_days }}天 · {{ it.rule_time }}</span>
+                  </td>
+                  <td>{{ it.delivery_date or "—" }}</td>
+                  <td>
+                    {{ it.series_name or "—" }}
+                    {% if it.data_type %}<span class="sub-muted">{{ it.data_type }}</span>{% endif %}
+                  </td>
+                  <td>
+                    {% if it.recipients %}
+                      {% for r in it.recipients %}{{ r.name }}{% if not loop.last %}、{% endif %}{% endfor %}
+                    {% else %}
+                      <span class="muted">未配置</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if it.already_sent %}
+                    <span class="ant-tag ant-tag-processing">已发送</span>
+                    {% else %}
+                    <span class="ant-tag ant-tag-success">待发送</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span class="ant-tag{% if it.survey_participation_label == '参加' %} ant-tag-success{% endif %}">{{ it.survey_participation_label or "未同步" }}</span>
+                    {% if it.aftersales_nps_score is not none and it.aftersales_nps_score != "" %}
+                    <span class="sub-muted">售后 NPS：{{ it.aftersales_nps_score }} 分</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="ant-empty" style="padding:18px 0">
+            <div class="ant-empty-title" style="line-height:1.45">今日暂无命中待回访车辆</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head">
+          <h2 class="ant-card-head-title">本店回访底表车辆与车主明细</h2>
+          <div class="ant-card-extra" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <input type="search" id="store-veh-search" class="ant-input" placeholder="筛选车架号 / 车主 / 车系 / 车牌" aria-label="筛选本店车辆" style="width:230px;height:34px">
+            <span class="ant-card-head-sub">显示 {{ kpis.vehicle_shown }} / {{ kpis.vehicle_total }} 台</span>
+          </div>
+        </div>
+        <div class="ant-card-body">
+          {% if data.vehicles %}
+          <div class="tw ant-table-wrap">
+            <table data-ds-primary>
+              <thead>
+                <tr>
+                  <th data-card-title>车架号</th>
+                  <th>关联车主</th>
+                  <th>车牌号</th>
+                  <th>交付日期</th>
+                  <th>车系 / 车型</th>
+                  <th>问卷参与 / 售后 NPS</th>
+                </tr>
+              </thead>
+              <tbody id="store-vehicles-tbody">
+                {% for v in data.vehicles %}
+                <tr data-search="{{ (v.vin ~ ' ' ~ v.customer_name ~ ' ' ~ v.owner_id ~ ' ' ~ v.plate ~ ' ' ~ v.series_name ~ ' ' ~ v.model)|lower }}">
+                  <td>
+                    {% if v.vin %}
+                    <a class="entity-link is-vin" href="{{ v.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ v.vin }}</a>
+                    {% else %}
+                    <span class="muted">待交车</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if v.owner_id %}
+                    <a class="entity-link" href="{{ v.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ v.customer_name or v.owner_id }}</a>
+                    {% if v.customer_name %}<span class="sub-muted">{{ v.owner_id }}</span>{% endif %}
+                    {% elif v.customer_name %}
+                    {{ v.customer_name }}
+                    {% else %}
+                    <span class="muted">—</span>
+                    {% endif %}
+                  </td>
+                  <td>{{ v.plate or "—" }}</td>
+                  <td>{{ v.delivery_date or "—" }}</td>
+                  <td>
+                    {{ v.series_name or "—" }}
+                    {% if v.model %}<span class="sub-muted">{{ v.model }}</span>{% endif %}
+                  </td>
+                  <td>
+                    <span class="ant-tag{% if v.survey_participation_label == '参加' %} ant-tag-success{% endif %}">{{ v.survey_participation_label or "未同步" }}</span>
+                    {% if v.aftersales_nps_score is not none and v.aftersales_nps_score != "" %}
+                    <span class="sub-muted">售后 NPS：{{ v.aftersales_nps_score }} 分</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="ant-empty" style="padding:18px 0">
+            <div class="ant-empty-title" style="line-height:1.45">本店暂无回访底表车辆记录</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head">
+          <h2 class="ant-card-head-title">本店近期 NSS 发送记录</h2>
+          <div class="ant-card-extra"><span class="ant-card-head-sub">共 {{ kpis.sent_total_count }} 条</span></div>
+        </div>
+        <div class="ant-card-body">
+          {% if data.recent_logs %}
+          <div class="tw ant-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-card-title>发送时间</th>
+                  <th>车架号 / 车主</th>
+                  <th>触发规则</th>
+                  <th>提醒日期</th>
+                  <th>接收人</th>
+                  <th>方式</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for lg in data.recent_logs %}
+                <tr>
+                  <td>{{ lg.sent_at or "—" }}</td>
+                  <td>
+                    {% if lg.vin %}
+                    <a class="entity-link is-vin" href="{{ lg.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.vin }}</a>
+                    {% else %}
+                    <span>—</span>
+                    {% endif %}
+                    {% if lg.owner_id %}
+                    <span class="sub-muted">车主：<a class="entity-link" href="{{ lg.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.customer_name or lg.owner_id }}</a></span>
+                    {% elif lg.customer_name %}
+                    <span class="sub-muted">车主：{{ lg.customer_name }}</span>
+                    {% endif %}
+                  </td>
+                  <td>{{ lg.rule_name or "回访提醒" }}</td>
+                  <td>{{ lg.due_date or "—" }}</td>
+                  <td>{{ lg.recipient_names|join("、") if lg.recipient_names else "—" }}</td>
+                  <td>
+                    <span class="ant-tag ant-tag-processing">飞书通知{% if lg.has_todo %} + 待办{% endif %}</span>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="ant-empty" style="padding:18px 0">
+            <div class="ant-empty-title" style="line-height:1.45">本店暂无历史发送记录</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <footer class="ant-page-footer" style="text-align:center">猛士科技 · 交付服务部 · 服务运营 · 刘明轩开发</footer>
+  </main>
+
+  <script>{{ ds_cards()|safe }}</script>
+  <script>
+    (function () {
+      var inp = document.getElementById("store-veh-search");
+      var tbody = document.getElementById("store-vehicles-tbody");
+      if (!inp || !tbody) return;
+      inp.addEventListener("input", function () {
+        var q = String(inp.value || "").trim().toLowerCase();
+        var rows = tbody.querySelectorAll("tr[data-search]");
+        for (var i = 0; i < rows.length; i++) {
+          var hay = rows[i].getAttribute("data-search") || "";
+          rows[i].hidden = !!(q && hay.indexOf(q) === -1);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
