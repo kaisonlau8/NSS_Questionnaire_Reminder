@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -54,7 +55,7 @@ from nss.datasets import (  # noqa: E402
     sync_default_dataset_from_vehicles,
     update_dataset_meta,
 )
-from nss.matching import enrich_vehicles, store_groups_signature  # noqa: E402
+from nss.matching import enrich_vehicles, resolve_store_association, store_groups_signature  # noqa: E402
 from nss.national_recipients import (  # noqa: E402
     delete_national_recipient,
     list_national_recipients,
@@ -163,7 +164,37 @@ def ds_brand(name: str):
 # --- m-hero SSO (Casdoor): inert unless MHERO_AUTH[_NSS]=audit|on is set ---
 from mhero_auth.flask_adapter import init_app as _mhero_auth_init  # noqa: E402
 
-_mhero_auth_init(app, "nss", default_mode="off", public_get_paths=["/ds/brand/*"], userbar=True)
+_NSS_ADMIN_PATHS = [
+    "/rules",
+    "/rules/*",
+    "/notifications",
+    "/notifications/*",
+    "/api/rules",
+    "/api/rules/*",
+    "/api/notifications/*",
+    "/api/national-recipients",
+    "/api/national-recipients/*",
+    "/api/settings",
+    "/api/datasets",
+    "/api/datasets/*",
+]
+_NSS_USER_GET_PATHS = [
+    "/",
+    "/api/status",
+    "/api/logs",
+    "/stores/*",
+    "/api/stores/*",
+]
+
+_mhero_auth_init(
+    app,
+    "nss",
+    default_mode="off",
+    public_get_paths=["/ds/brand/*"],
+    admin_paths=_NSS_ADMIN_PATHS,
+    user_get_paths=_NSS_USER_GET_PATHS,
+    userbar=True,
+)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
 _nss_notify_store = None
 
@@ -226,15 +257,220 @@ def _enforce_json_privacy_response(response: Response) -> Response:
     return response
 
 
-def _can_edit_nss() -> bool:
+def _effective_nss_role() -> str:
     s = getattr(g, "mhero_session", None)
     if s is not None and getattr(s, "via", "") != "auth-off":
-        return getattr(s, "role", "") == "admin" or bool(getattr(s, "ga", False))
+        if bool(getattr(s, "ga", False)) or getattr(s, "role", "") == "admin":
+            return "admin"
+        r = str(getattr(s, "role", "") or "user").strip().lower()
+        return r if r in ("admin", "readonly_admin", "supervisor", "store", "user") else "user"
     dev_role = os.getenv("NSS_DEV_ROLE", "").strip().lower()
-    if dev_role:
-        return dev_role == "admin"
+    if dev_role in ("admin", "readonly_admin", "supervisor", "store", "user"):
+        return dev_role
+    if dev_role in ("viewer", "readonly"):
+        return "readonly_admin"
     mode = os.getenv("MHERO_AUTH_NSS", os.getenv("MHERO_AUTH", "off")).strip().lower()
-    return mode in ("", "0", "off", "false", "audit")
+    if mode in ("", "0", "off", "false", "audit"):
+        return "admin"
+    return "user"
+
+
+def _can_edit_nss() -> bool:
+    return _effective_nss_role() == "admin"
+
+
+def _can_view_config_nss() -> bool:
+    return _effective_nss_role() in ("admin", "readonly_admin")
+
+
+def _can_view_details_nss() -> bool:
+    return _effective_nss_role() in ("admin", "readonly_admin", "supervisor", "store")
+
+
+def _can_view_weekly_reports_nss() -> bool:
+    return _effective_nss_role() in ("admin", "readonly_admin", "supervisor", "store")
+
+
+def _can_access_groups_nss() -> bool:
+    role = _effective_nss_role()
+    if role in ("store", "user"):
+        return False
+    s = getattr(g, "mhero_session", None)
+    if s is not None and getattr(s, "via", "") == "session" and not getattr(s, "ga", False) and not getattr(s, "gr", False):
+        apps = tuple(getattr(s, "apps", ()) or ())
+        if apps and "groups" not in apps:
+            return False
+    return True
+
+
+def _effective_store_codes() -> tuple[str, ...]:
+    s = getattr(g, "mhero_session", None)
+    if s is not None and getattr(s, "via", "") != "auth-off":
+        raw = getattr(s, "store_codes", ()) or ()
+        return tuple(dict.fromkeys(str(c).strip().upper() for c in raw if str(c).strip()))
+    if _effective_nss_role() == "store":
+        raw_env = os.getenv("NSS_DEV_STORES", "")
+        return tuple(dict.fromkeys(c.strip().upper() for c in raw_env.split(",") if c.strip()))
+    return ()
+
+
+def _effective_store_names() -> tuple[str, ...]:
+    s = getattr(g, "mhero_session", None)
+    if s is not None and getattr(s, "via", "") != "auth-off":
+        names = tuple(str(n).strip() for n in (getattr(s, "store_names", ()) or ()) if str(n).strip())
+        if names:
+            return names
+    codes = set(_effective_store_codes())
+    if not codes:
+        return ()
+    by_code = {str(st.get("code") or "").strip().upper(): str(st.get("name") or "").strip() for st in load_stores()}
+    return tuple(by_code.get(c) or c for c in _effective_store_codes())
+
+
+def _canonical_code_for_record(raw_code: Any = "", raw_name: Any = "", matched_code: Any = "") -> str:
+    mc = str(matched_code or "").strip().upper()
+    if mc:
+        return mc
+    rc = str(raw_code or "").strip()
+    rn = str(raw_name or "").strip()
+    res = resolve_store_association(rc, rn)
+    if isinstance(res, dict) and res.get("status") == "mapped" and res.get("code"):
+        return str(res["code"]).strip().upper()
+    if rn:
+        res_name = resolve_store_association("", rn)
+        if isinstance(res_name, dict) and res_name.get("status") == "mapped" and res_name.get("code"):
+            return str(res_name["code"]).strip().upper()
+    rc_u = rc.upper()
+    for st in load_stores():
+        sc_u = str(st.get("code") or "").strip().upper()
+        if rc_u and sc_u == rc_u:
+            return sc_u
+        if rn and (str(st.get("name") or "").strip() == rn or rn in (st.get("aliases") or [])):
+            return sc_u
+    return rc_u
+
+
+def _store_scope_allows(raw_code: Any = "", raw_name: Any = "", matched_code: Any = "", *, unmatched: bool = False) -> bool:
+    if _effective_nss_role() != "store":
+        return True
+    allowed = set(_effective_store_codes())
+    if not allowed:
+        return False
+    s = getattr(g, "mhero_session", None)
+    for candidate in (matched_code, raw_code, raw_name):
+        cand_s = str(candidate or "").strip()
+        if not cand_s:
+            continue
+        if s is not None and hasattr(s, "can_read_store") and getattr(s, "via", "") != "auth-off":
+            if s.can_read_store(cand_s):
+                return True
+    canon = _canonical_code_for_record(raw_code, raw_name, "" if unmatched else matched_code)
+    return bool(canon and canon in allowed)
+
+
+def _wants_json_error() -> bool:
+    accept = (request.headers.get("Accept") or "").lower()
+    return (
+        request.path.startswith("/api/")
+        or ("application/json" in accept and "text/html" not in accept.split(",")[0])
+        or (request.headers.get("X-Requested-With") or "").lower() == "xmlhttprequest"
+    )
+
+
+def _deny_nss_access(message: str = "当前账号无权访问该资源") -> Response:
+    if _wants_json_error():
+        return _safe_json_response({"ok": False, "error": message}, 403)
+    html = (
+        "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>无访问权限 · NSS 问卷提醒</title>"
+        f"<style>{_ds('antd-lite.css')}</style></head><body>"
+        "<main class='container'><div class='ant-card' style='max-width:560px;margin:48px auto'>"
+        "<div class='ant-card-body' style='padding:32px 24px;text-align:center'>"
+        "<h1 style='font-size:18px;margin:0 0 8px;line-height:1.4'>当前账号无权访问该页面</h1>"
+        f"<p style='color:var(--color-text-secondary,#64748b);margin:0 0 20px;font-size:13.5px;line-height:1.55'>{message}</p>"
+        "<a class='ant-btn ant-btn-primary' href='/'>返回概览首页</a>"
+        "</div></div></main></body></html>"
+    )
+    resp = Response(html, status=403, mimetype="text/html; charset=utf-8")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.before_request
+def _enforce_nss_five_role_rbac() -> Response | None:
+    path = request.path or "/"
+    if path.startswith("/_auth/") or path.startswith("/ds/brand/"):
+        return None
+    role = _effective_nss_role()
+    method = (request.method or "GET").upper()
+
+    # 1. 所有非安全写操作仅允许超级管理员 admin
+    if method not in ("GET", "HEAD", "OPTIONS"):
+        if role != "admin":
+            return _deny_nss_access("当前账号为只读权限，无权执行修改或发送操作")
+        return None
+
+    # 2. 全局配置与规则/通知管理路由仅允许 admin 与 readonly_admin（只读浏览）
+    if (
+        path == "/rules"
+        or path.startswith("/rules/")
+        or path == "/notifications"
+        or path.startswith("/notifications/")
+        or path == "/api/rules"
+        or path.startswith("/api/rules/")
+        or path.startswith("/api/notifications/")
+        or path == "/api/national-recipients"
+        or path.startswith("/api/national-recipients/")
+        or path == "/api/settings"
+        or path == "/api/datasets"
+        or path.startswith("/api/datasets/")
+    ):
+        if not _can_view_config_nss():
+            return _deny_nss_access("当前角色无权访问全局提醒规则与通知配置")
+        return None
+
+    if path == "/cohorts/manage":
+        if not _can_access_groups_nss():
+            return _deny_nss_access("当前角色无权访问门店与用户分群管理")
+        return None
+
+    # 3. 普通用户 user 仅可查看汇总概览（/、/api/status、/api/logs 及单店汇总头），严禁访问或导出单车/单客明细
+    if role == "user":
+        if (
+            path == "/data"
+            or path == "/api/due"
+            or path == "/api/cohorts"
+            or path.startswith("/api/cohorts/")
+            or path == "/api/unmatched"
+            or path == "/weekly-reports"
+            or path.startswith("/weekly-reports/")
+        ):
+            return _deny_nss_access("当前账号仅开放汇总统计权限，无权查看或导出单车及单客明细")
+
+    # 4. 门店角色 store 访问单店页或单店 API 时严格校验 s.store_codes
+    if role == "store" and (path.startswith("/stores/") or path.startswith("/api/stores/")):
+        seg = path.split("/stores/", 1)[1].strip("/")
+        if not seg or not _store_scope_allows(seg, seg):
+            return _deny_nss_access("当前门店账号仅允许查看已绑定本店的回访数据")
+    return None
+
+
+@app.context_processor
+def _inject_nss_rbac_context() -> dict[str, Any]:
+    role = _effective_nss_role()
+    store_codes = _effective_store_codes()
+    return {
+        "nss_role": role,
+        "can_edit": _can_edit_nss(),
+        "can_view_config": _can_view_config_nss(),
+        "can_view_details": _can_view_details_nss(),
+        "can_view_weekly": _can_view_weekly_reports_nss(),
+        "can_access_groups": _can_access_groups_nss(),
+        "nss_store_codes": store_codes,
+        "nss_store_names": _effective_store_names(),
+        "nss_store_unbound": role == "store" and len(store_codes) == 0,
+    }
 
 
 def _nss_actor() -> str:
@@ -270,15 +506,20 @@ def _nss_operator_identity() -> tuple[str, str, str]:
 
 
 def _directory_rows() -> list[dict]:
+    is_store = _effective_nss_role() == "store"
     rows = []
     for store in load_stores():
+        code_str = store.get("code") or ""
+        name_str = store.get("name") or ""
+        if is_store and not _store_scope_allows(code_str, name_str):
+            continue
         managers = store.get("managers") or []
         supervisors = store.get("supervisors") or []
         manager = managers[0] if managers else {}
         supervisor = supervisors[0] if supervisors else {}
         rows.append({
-            "code": store.get("code") or "",
-            "name": store.get("name") or "",
+            "code": code_str,
+            "name": name_str,
             "region": store.get("region") or "",
             "supervisor": supervisor.get("name") or "",
             "manager": manager.get("name") or "",
@@ -387,33 +628,88 @@ def _rules_with_stats(
     return enriched_rules
 
 
+def _sent_today_count_scoped() -> int:
+    if _effective_nss_role() != "store":
+        return sent_today_count()
+    allowed = set(_effective_store_codes())
+    if not allowed:
+        return 0
+    today_iso = beijing_today().isoformat()
+    cnt = 0
+    for item in (load_sent().get("items") or []):
+        if not isinstance(item, dict):
+            continue
+        sent_at = str(item.get("sent_at") or "")
+        if not (sent_at.startswith(today_iso) or str(item.get("due_date") or "") == today_iso):
+            continue
+        if _store_scope_allows(item.get("store_code"), item.get("store")):
+            cnt += 1
+    return cnt
+
+
 def _status_payload() -> dict:
+    role = _effective_nss_role()
+    is_store = role == "store"
+    store_codes = _effective_store_codes()
     settings = load_settings()
     cohorts = _cohorts_with_rule_counts(settings, prefer_remote=True)
     default_cohort = next((c for c in cohorts if c["id"] == DEFAULT_COHORT_ID), None)
-    vehicles = _vehicles_for_app(DEFAULT_COHORT_ID)
-    if default_cohort and default_cohort.get("source") == "groups_api":
+    raw_vehicles = _vehicles_for_app(DEFAULT_COHORT_ID)
+    stores_all = load_stores()
+    enriched_vehicles = enrich_vehicles(raw_vehicles, stores_all)
+
+    if is_store:
+        scoped_enriched = [
+            v
+            for v in enriched_vehicles
+            if not v.get("unmatched")
+            and _store_scope_allows(v.get("store_code"), v.get("store"), v.get("matched_store_code"))
+        ]
+        vehicles_for_stats = scoped_enriched
         meta = {
-            "imported_at": str(default_cohort.get("updated_at") or ""),
-            "source": str(default_cohort.get("name") or "门店与用户分群"),
-            "count": len(vehicles) or int(default_cohort.get("record_count") or 0),
+            "imported_at": str(
+                (default_cohort.get("updated_at") if default_cohort and default_cohort.get("source") == "groups_api" else vehicles_meta().get("imported_at"))
+                or ""
+            ),
+            "source": str((default_cohort or {}).get("name") or vehicles_meta().get("source") or "门店回访底表"),
+            "count": len(scoped_enriched),
         }
     else:
-        meta = vehicles_meta()
-        if vehicles and not meta.get("count"):
-            meta = {**meta, "count": len(vehicles)}
+        vehicles_for_stats = enriched_vehicles
+        if default_cohort and default_cohort.get("source") == "groups_api":
+            meta = {
+                "imported_at": str(default_cohort.get("updated_at") or ""),
+                "source": str(default_cohort.get("name") or "门店与用户分群"),
+                "count": len(raw_vehicles) or int(default_cohort.get("record_count") or 0),
+            }
+        else:
+            meta = vehicles_meta()
+            if raw_vehicles and not meta.get("count"):
+                meta = {**meta, "count": len(raw_vehicles)}
+
     participation = load_survey_participation()
+    p_idx = participation_index(participation)
     today = beijing_today()
     rules = effective_unified_reminder_rules(settings)
     weekly_rule, _ = get_unified_weekly_rule(settings)
     enabled_rules = [r for r in rules if r.get("enabled", True)]
     all_default = all((r.get("cohort_id") or r.get("dataset_id") or DEFAULT_DATASET_ID) == DEFAULT_DATASET_ID for r in enabled_rules)
-    _, _, due = evaluate_due_items(
+    _, _, due_raw = evaluate_due_items(
         day=today,
         settings=settings,
-        vehicles=vehicles if all_default else None,
+        vehicles=raw_vehicles if all_default else None,
         participation=participation,
     )
+    if is_store:
+        due = [
+            v
+            for v in due_raw
+            if not v.get("unmatched")
+            and _store_scope_allows(v.get("store_code"), v.get("store"), v.get("matched_store_code"))
+        ]
+    else:
+        due = due_raw
+
     due_excluded = sum(1 for v in due if not v.get("matched"))
     due_unmatched = sum(1 for v in due if v.get("matched") and v.get("unmatched"))
     due_eligible = sum(1 for v in due if v.get("matched") and not v.get("unmatched"))
@@ -422,43 +718,128 @@ def _status_payload() -> dict:
     c_entities = {c["id"]: c.get("entity_type") or infer_cohort_entity_type(c["id"]) for c in cohorts}
     total_notify_rules = len(rules) + 1
     enabled_notify_rules = len(enabled_rules) + (1 if weekly_rule.get("enabled") else 0)
+
+    dir_rows = _directory_rows()
+    # 按门店与按区域聚合回访汇总（不含任何单车 VIN / 客户明细，供普通用户 user 与概览汇总表展示）
+    veh_cnt_by_store: dict[str, int] = {}
+    part_cnt_by_store: dict[str, int] = {}
+    for v in vehicles_for_stats:
+        if v.get("unmatched"):
+            continue
+        sc = str(v.get("matched_store_code") or v.get("store_code") or "").strip().upper()
+        if not sc:
+            continue
+        veh_cnt_by_store[sc] = veh_cnt_by_store.get(sc, 0) + 1
+        v_vin = str(v.get("vin") or "").strip().upper()
+        if v_vin and v_vin in p_idx:
+            part_cnt_by_store[sc] = part_cnt_by_store.get(sc, 0) + 1
+
+    due_cnt_by_store: dict[str, int] = {}
+    for d_it in due:
+        if not d_it.get("matched") or d_it.get("unmatched"):
+            continue
+        sc = str(d_it.get("matched_store_code") or d_it.get("store_code") or "").strip().upper()
+        if sc:
+            due_cnt_by_store[sc] = due_cnt_by_store.get(sc, 0) + 1
+
+    store_summary_rows: list[dict[str, Any]] = []
+    reg_agg: dict[str, dict[str, Any]] = {}
+    for s_row in dir_rows:
+        sc = str(s_row.get("code") or "").strip().upper()
+        reg = str(s_row.get("region") or "无区域").strip() or "无区域"
+        vc = veh_cnt_by_store.get(sc, 0)
+        dc = due_cnt_by_store.get(sc, 0)
+        pc = part_cnt_by_store.get(sc, 0)
+        enriched_s_row = {
+            **s_row,
+            "vehicle_count": vc,
+            "due_today_count": dc,
+            "participated_count": pc,
+        }
+        store_summary_rows.append(enriched_s_row)
+        rb = reg_agg.setdefault(
+            reg,
+            {"region": reg, "store_count": 0, "vehicle_count": 0, "due_today_count": 0, "participated_count": 0},
+        )
+        rb["store_count"] += 1
+        rb["vehicle_count"] += vc
+        rb["due_today_count"] += dc
+        rb["participated_count"] += pc
+    region_summary_rows = sorted(reg_agg.values(), key=lambda r: (-r["vehicle_count"], r["region"]))
+
+    sp_summary = participation_summary(participation, vehicles_for_stats)
+    if is_store:
+        sp_summary = {
+            **sp_summary,
+            "cache_vin_count": sp_summary.get("participated_count", 0),
+            "unique_vin_count": sp_summary.get("participated_count", 0),
+            "aftersales_nps_cache_count": sp_summary.get("aftersales_nps_scored_count", 0),
+        }
+
+    visible_cohorts = cohorts
+    if is_store:
+        allowed_set = set(store_codes)
+        visible_cohorts = [
+            c
+            for c in cohorts
+            if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) != "store"
+            or not c.get("store_codes")
+            or bool(set(c.get("store_codes") or []) & allowed_set)
+        ]
+
     return {
         "now": beijing_strftime("%Y-%m-%d %H:%M:%S"),
         "can_edit": _can_edit_nss(),
+        "auth_scope": {
+            "role": role,
+            "can_edit": _can_edit_nss(),
+            "can_view_config": _can_view_config_nss(),
+            "can_view_details": _can_view_details_nss(),
+            "can_view_weekly": _can_view_weekly_reports_nss(),
+            "can_access_groups": _can_access_groups_nss(),
+            "store_codes": list(store_codes),
+            "store_names": list(_effective_store_names()),
+            "store_unbound": is_store and len(store_codes) == 0,
+        },
         "vehicles": meta,
-        "store_count": len(load_stores()),
-        "supervisor_count": len(load_supervisors()),
-        "stores": _directory_rows(),
+        "store_count": len(dir_rows),
+        "supervisor_count": len({r["supervisor"] for r in dir_rows if r.get("supervisor")}) if is_store else len(load_supervisors()),
+        "stores": store_summary_rows,
+        "region_summary": region_summary_rows,
         "sync": load_sync_state(),
-        "survey_participation": participation_summary(participation, vehicles),
+        "survey_participation": sp_summary,
         "due_today": len(due),
         "due_matched_today": due_eligible + due_unmatched,
         "due_eligible_today": due_eligible,
         "due_unmatched": due_unmatched,
         "due_excluded": due_excluded,
-        "sent_today": sent_today_count(),
-        "next_due_date": next_due_date(settings=settings, vehicles=vehicles if all_default else None),
-        "settings": settings,
+        "sent_today": _sent_today_count_scoped(),
+        "next_due_date": (
+            next_due_date(settings=settings, vehicles=vehicles_for_stats)
+            if is_store
+            else next_due_date(settings=settings, vehicles=raw_vehicles if all_default else None)
+        ),
+        "settings": sanitize_settings_for_ui(settings) if _can_view_config_nss() else {},
         "groups_manage_path": "/cohorts/manage?target=/segments/cohorts",
         "groups_display_path": "/segments/cohorts",
         "cohorts": [
             {
                 "id": c["id"],
                 "name": c["name"],
-                "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
-                "entity_label": c.get("entity_label") or ("人" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "车"),
-                "id_field": c.get("id_field") or ("owner_id" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "vin"),
-                "id_label": c.get("id_label") or ("客户编号" if (c.get("entity_type") or infer_cohort_entity_type(c["id"])) == "person" else "VIN"),
+                "entity_type": (et := (c.get("entity_type") or infer_cohort_entity_type(c["id"]))),
+                "entity_label": c.get("entity_label") or ("人" if et == "person" else ("门店" if et == "store" else "车")),
+                "id_field": c.get("id_field") or ("owner_id" if et == "person" else ("store_code" if et == "store" else "vin")),
+                "id_label": c.get("id_label") or ("客户编号" if et == "person" else ("门店编码" if et == "store" else "VIN")),
                 "cohort_mode": c.get("cohort_mode") or "upload",
                 "is_base": bool(c.get("is_base")),
                 "kind": c.get("kind") or "custom",
                 "is_default": bool(c.get("is_default")),
-                "record_count": int(c.get("record_count") or 0),
+                "record_count": len(vehicles_for_stats) if (is_store and c.get("is_default")) else int(c.get("record_count") or 0),
                 "rule_count": int(c.get("rule_count") or 0),
                 "updated_at": c.get("updated_at") or "",
                 "manage_url": c.get("manage_url") or "/segments/cohorts",
             }
-            for c in cohorts
+            for c in visible_cohorts
         ],
         "datasets": [
             {
@@ -466,12 +847,12 @@ def _status_payload() -> dict:
                 "name": c["name"],
                 "entity_type": c.get("entity_type") or infer_cohort_entity_type(c["id"]),
                 "is_default": bool(c.get("is_default")),
-                "record_count": int(c.get("record_count") or 0),
+                "record_count": len(vehicles_for_stats) if (is_store and c.get("is_default")) else int(c.get("record_count") or 0),
                 "rule_count": int(c.get("rule_count") or 0),
                 "updated_at": c.get("updated_at") or "",
                 "dedupe_mode": str((c.get("template") or {}).get("dedupe_mode") or "vin"),
             }
-            for c in cohorts
+            for c in visible_cohorts
         ],
         "relation_cache": latest_relation_meta(),
         "rules_summary": {
@@ -788,11 +1169,18 @@ def _build_store_detail_payload(
     )
 
     cross_links = build_store_cross_links(eff_code or req_code, current_system="nss", host_header=host_header)
+    if not _can_access_groups_nss():
+        cross_links = [x for x in cross_links if x.get("id") != "groups"]
+    is_summary_only = not _can_view_details_nss()
+    visible_due = [] if is_summary_only else store_due
+    visible_vehicles = [] if is_summary_only else slim_vehicles
+    visible_logs = [] if is_summary_only else slim_logs
     payload = {
         "ok": True,
         "found": found,
         "date": target_day.isoformat(),
         "store_code": eff_code or req_code,
+        "detail_restricted": is_summary_only,
         "store": {
             "found": found,
             "code": eff_code or req_code,
@@ -812,21 +1200,25 @@ def _build_store_detail_payload(
             "tech_support": tech_support,
             "tech_director": tech_director,
             "tech_region": tech_region,
-            "groups_store_url": store_profile_url(eff_code or req_code, system="groups", host_header=host_header),
+            "groups_store_url": (
+                store_profile_url(eff_code or req_code, system="groups", host_header=host_header)
+                if _can_access_groups_nss()
+                else ""
+            ),
             "nss_store_url": store_profile_url(eff_code or req_code, system="nss", host_header=host_header),
         },
         "cross_links": cross_links,
         "kpis": {
             "vehicle_total": len(matched_vehicles),
-            "vehicle_shown": len(slim_vehicles),
+            "vehicle_shown": len(visible_vehicles),
             "due_today_count": len(store_due),
             "due_eligible_count": due_eligible_cnt,
             "participated_count": participated_count,
             "sent_total_count": total_sent_count,
         },
-        "due_items": store_due,
-        "vehicles": slim_vehicles,
-        "recent_logs": slim_logs,
+        "due_items": visible_due,
+        "vehicles": visible_vehicles,
+        "recent_logs": visible_logs,
     }
     return mask_sensitive_obj(payload)
 
@@ -874,10 +1266,135 @@ def weekly_reports():
     return response
 
 
+def _build_store_scoped_weekly_xlsx(src_path: Path) -> bytes:
+    """按当前门店账号 s.store_codes 严格过滤周报工作簿各工作表，杜绝导出他店车辆与汇总数据。"""
+    from openpyxl import load_workbook
+
+    allowed_codes = set(_effective_store_codes())
+    vin_to_code: dict[str, str] = {}
+    for item in enrich_vehicles(_vehicles_for_app(DEFAULT_COHORT_ID), load_stores()):
+        if item.get("unmatched"):
+            continue
+        v_u = str(item.get("vin") or "").strip().upper()
+        sc_u = str(item.get("matched_store_code") or item.get("store_code") or "").strip().upper()
+        if v_u and sc_u:
+            vin_to_code[v_u] = sc_u
+    for entry in (load_sent().get("items") or []):
+        if not isinstance(entry, dict):
+            continue
+        v_u = str(entry.get("vin") or "").strip().upper()
+        sc_u = _canonical_code_for_record(entry.get("store_code"), entry.get("store"))
+        if v_u and sc_u and v_u not in vin_to_code:
+            vin_to_code[v_u] = sc_u
+
+    def _row_allowed(vin_val: Any, store_val: Any) -> bool:
+        v_u = str(vin_val or "").strip().upper()
+        st_s = str(store_val or "").strip()
+        if v_u and v_u in vin_to_code:
+            return vin_to_code[v_u] in allowed_codes
+        return _store_scope_allows("", st_s)
+
+    def _replace_sheet_rows(ws, rows_to_write: list[tuple[Any, ...]], *, pct_col_idx: int | None = None) -> None:
+        if ws.max_row >= 2:
+            ws.delete_rows(2, ws.max_row - 1)
+        for row_vals in rows_to_write:
+            ws.append(list(row_vals))
+            cur_row = ws[ws.max_row]
+            for cell in cur_row:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
+            if pct_col_idx is not None and len(cur_row) > pct_col_idx:
+                cur_row[pct_col_idx].number_format = "0.0%"
+
+    wb = load_workbook(src_path)
+    try:
+        kept_detail: list[tuple[Any, ...]] = []
+        if "提醒明细" in wb.sheetnames:
+            ws_det = wb["提醒明细"]
+            for r in ws_det.iter_rows(min_row=2, values_only=True):
+                if r and any(c is not None and str(c) != "" for c in r) and _row_allowed(r[0], r[1] if len(r) > 1 else ""):
+                    kept_detail.append(tuple(r))
+            _replace_sheet_rows(ws_det, kept_detail)
+
+        if "未提醒但已填写" in wb.sheetnames:
+            ws_unr = wb["未提醒但已填写"]
+            kept_unr = [
+                tuple(r)
+                for r in ws_unr.iter_rows(min_row=2, values_only=True)
+                if r and any(c is not None and str(c) != "" for c in r) and _row_allowed(r[0], r[1] if len(r) > 1 else "")
+            ]
+            _replace_sheet_rows(ws_unr, kept_unr)
+
+        if "汇总" in wb.sheetnames:
+            ws_sum = wb["汇总"]
+            orig_sum_rows = list(ws_sum.iter_rows(min_row=2, values_only=True))
+            week_label = ""
+            kept_store_sum: list[tuple[Any, ...]] = []
+            for r in orig_sum_rows:
+                if not r:
+                    continue
+                dim = str(r[0] or "").strip()
+                if dim == "全周" and len(r) > 1 and not week_label:
+                    week_label = str(r[1] or "").strip()
+                elif dim == "按门店" and len(r) >= 6:
+                    raw_lbl = str(r[1] or "").strip()
+                    m_code = re.search(r"[（(]([A-Za-z0-9_-]+)[）)]\s*$", raw_lbl)
+                    p_code = m_code.group(1).strip().upper() if m_code else ""
+                    p_name = raw_lbl[: m_code.start()].strip() if m_code else raw_lbl
+                    if _store_scope_allows(p_code, p_name):
+                        kept_store_sum.append(tuple(r[:6]))
+            rem_total = len(kept_detail)
+            fill_total = sum(1 for r in kept_detail if len(r) > 5 and str(r[5] or "").strip() == "是")
+            rate_total = (fill_total / rem_total) if rem_total else 0.0
+            rebuilt_sum: list[tuple[Any, ...]] = [
+                ("全周", week_label, "", rem_total, fill_total, rate_total),
+            ]
+            by_day_map: dict[str, list[bool]] = {}
+            for r in kept_detail:
+                day_str = str(r[3] or "").strip()[:10] if len(r) > 3 else ""
+                if day_str:
+                    by_day_map.setdefault(day_str, []).append(len(r) > 5 and str(r[5] or "").strip() == "是")
+            for day_key in sorted(by_day_map):
+                flags = by_day_map[day_key]
+                f_cnt = sum(1 for fl in flags if fl)
+                rebuilt_sum.append(("按天", day_key, "", len(flags), f_cnt, f_cnt / len(flags)))
+            if kept_store_sum:
+                rebuilt_sum.extend(kept_store_sum)
+            elif kept_detail:
+                by_st_map: dict[tuple[str, str], list[bool]] = {}
+                for r in kept_detail:
+                    st_nm = str(r[1] or "").strip() if len(r) > 1 else ""
+                    rg_nm = str(r[2] or "").strip() if len(r) > 2 else ""
+                    by_st_map.setdefault((st_nm, rg_nm), []).append(len(r) > 5 and str(r[5] or "").strip() == "是")
+                for (st_nm, rg_nm), flags in sorted(by_st_map.items()):
+                    f_cnt = sum(1 for fl in flags if fl)
+                    rebuilt_sum.append(("按门店", st_nm, rg_nm, len(flags), f_cnt, f_cnt / len(flags)))
+            _replace_sheet_rows(ws_sum, rebuilt_sum, pct_col_idx=5)
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    finally:
+        wb.close()
+
+
 @app.get("/weekly-reports/<filename>")
 def download_weekly_report(filename: str):
-    if not REPORT_FILENAME_RE.fullmatch(filename) or (WEEKLY_REPORT_DIR / filename).is_symlink():
+    target_path = WEEKLY_REPORT_DIR / filename
+    if not REPORT_FILENAME_RE.fullmatch(filename) or target_path.is_symlink() or not target_path.is_file():
         abort(404)
+    if _effective_nss_role() == "store":
+        if not _effective_store_codes():
+            return _deny_nss_access("当前门店账号尚未绑定所属门店，请联系管理员绑定门店后下载周报")
+        blob = _build_store_scoped_weekly_xlsx(target_path)
+        return Response(
+            blob,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
     response = send_from_directory(WEEKLY_REPORT_DIR, filename, as_attachment=True)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -894,6 +1411,40 @@ def api_status():
 @app.get("/api/cohorts")
 def api_cohorts_list():
     all_cohorts = _cohorts_with_rule_counts(prefer_remote=True)
+    if _effective_nss_role() == "store":
+        allowed_set = set(_effective_store_codes())
+        scoped_default_cnt = (
+            sum(
+                1
+                for v in enrich_vehicles(_vehicles_for_app(DEFAULT_COHORT_ID), load_stores())
+                if not v.get("unmatched")
+                and _store_scope_allows(v.get("store_code"), v.get("store"), v.get("matched_store_code"))
+            )
+            if allowed_set
+            else 0
+        )
+        scoped_cohorts: list[dict[str, Any]] = []
+        for c in all_cohorts:
+            et = c.get("entity_type") or infer_cohort_entity_type(c["id"])
+            if et == "store":
+                if not allowed_set:
+                    continue
+                c_codes = [str(sc).strip().upper() for sc in (c.get("store_codes") or []) if str(sc).strip()]
+                if c_codes:
+                    overlap = [sc for sc in c_codes if sc in allowed_set]
+                    if not overlap:
+                        continue
+                    scoped_cohorts.append({**c, "store_codes": overlap, "record_count": len(overlap)})
+                else:
+                    scoped_cohorts.append({**c, "record_count": len(allowed_set)})
+            else:
+                if c.get("is_default") or c.get("id") == DEFAULT_COHORT_ID:
+                    scoped_cohorts.append({**c, "record_count": scoped_default_cnt})
+                elif not allowed_set:
+                    scoped_cohorts.append({**c, "record_count": 0})
+                else:
+                    scoped_cohorts.append(c)
+        all_cohorts = scoped_cohorts
     raw_et = (request.args.get("entity_type") or "").strip().lower()
     if raw_et and raw_et not in ("person", "vehicle", "store"):
         return jsonify({"ok": False, "error": "entity_type 仅支持 person、vehicle 或 store"}), 400
@@ -940,6 +1491,15 @@ def api_cohort_vehicles_preview(cohort_id: str):
     raw_vehicles = _vehicles_for_app(cid)
     host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     enriched = enrich_vehicles(raw_vehicles)
+    is_store_role = _effective_nss_role() == "store"
+    if is_store_role:
+        enriched = [
+            it
+            for it in enriched
+            if not it.get("unmatched")
+            and _store_scope_allows(it.get("store_code"), it.get("store"), it.get("matched_store_code"))
+        ]
+    scoped_total_count = len(enriched) if is_store_role else len(raw_vehicles)
     participation = load_survey_participation()
     p_idx = participation_index(participation)
     s_idx = nps_score_index(participation)
@@ -1039,13 +1599,17 @@ def api_cohort_vehicles_preview(cohort_id: str):
                 "id_label": cohort.get("id_label") or default_id_lbl,
                 "cohort_mode": cohort.get("cohort_mode") or "upload",
                 "is_base": bool(cohort.get("is_base")),
-                "record_count": len(raw_vehicles),
-                "store_record_count": int(cohort.get("record_count") or 0),
+                "record_count": scoped_total_count,
+                "store_record_count": (
+                    len(set(str(sc).strip().upper() for sc in (cohort.get("store_codes") or [])) & set(_effective_store_codes()))
+                    if (is_store_role and ent_type == "store" and cohort.get("store_codes"))
+                    else (len(_effective_store_codes()) if (is_store_role and ent_type == "store") else int(cohort.get("record_count") or 0))
+                ),
                 "cross_analysis": cohort.get("cross_analysis") if isinstance(cohort.get("cross_analysis"), dict) else {},
                 "manage_url": cohort.get("manage_url") or "/segments/cohorts",
             },
             "summary": {
-                "total": len(raw_vehicles),
+                "total": scoped_total_count,
                 "matched_store_count": matched_cnt,
                 "unmatched_store_count": unmatched_cnt,
                 "participated_count": participated_cnt,
@@ -1300,6 +1864,13 @@ def api_due():
     include_excluded = (request.args.get("include_excluded") or "").strip().lower() in ("1", "true", "yes")
     if not include_excluded:
         items = [i for i in items if i.get("matched")]
+    if _effective_nss_role() == "store":
+        items = [
+            i
+            for i in items
+            if not i.get("unmatched")
+            and _store_scope_allows(i.get("store_code"), i.get("store"), i.get("matched_store_code"))
+        ]
     items = enrich_records_entity_links(items, host_header=host_hdr)
     for it in items:
         if isinstance(it.get("recipients"), list):
@@ -1518,6 +2089,22 @@ def api_unmatched():
     ds_id = (request.args.get("cohort_id") or request.args.get("dataset_id") or DEFAULT_DATASET_ID).strip() or DEFAULT_DATASET_ID
     if get_user_cohort(ds_id) is None:
         return jsonify({"ok": False, "error": "未找到所选用户分群"}), 404
+    if _effective_nss_role() == "store":
+        return jsonify(
+            {
+                "ok": True,
+                "dataset_id": ds_id,
+                "cohort_id": ds_id,
+                "count": 0,
+                "shown": 0,
+                "truncated": False,
+                "items": [],
+                "by_store_code": {},
+                "counts_by_store_code": {},
+                "counts": {},
+                "groups": [],
+            }
+        )
     host_hdr = request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or ""
     raw_items: list[dict] = []
     groups: dict[str, dict] = {}
@@ -2061,6 +2648,8 @@ def api_scheduler_stop():
 
 @app.get("/api/logs")
 def api_logs():
+    if _effective_nss_role() == "store":
+        return jsonify({"ok": True, "items": []})
     return jsonify({"ok": True, "items": recent_logs()})
 
 

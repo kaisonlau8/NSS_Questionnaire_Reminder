@@ -481,6 +481,8 @@ def test_rules_endpoints_respect_sso_roles(tmp_path, monkeypatch):
         base_url="http://localhost",
         session_secret="local-test-session-key-32-characters",
         public_get_paths=["/ds/brand/*"],
+        admin_paths=app_module._NSS_ADMIN_PATHS,
+        user_get_paths=app_module._NSS_USER_GET_PATHS,
     )
     monkeypatch.setattr(auth, "cfg", cfg)
     client = app_module.app.test_client()
@@ -489,18 +491,30 @@ def test_rules_endpoints_respect_sso_roles(tmp_path, monkeypatch):
     assert client.get("/rules").status_code == 302
     assert client.get("/api/rules", headers={"Accept": "application/json"}).status_code == 401
 
-    # 督导可查看通知管理、规则与 schema，旧 /rules 302 跳转至 /notifications，但不能增删改
+    # 督导仅开放全国业务概览与车辆明细只读，不可访问全局提醒规则与通知管理，也不可增删改
     client.set_cookie(auth.cfg.cookie_name, auth._sign({
         "app": "nss", "sub": "sup1", "name": "督导", "role": "supervisor",
         "exp": auth.cfg.clock() + 3600,
     }))
-    sup_legacy = client.get("/rules")
-    assert sup_legacy.status_code == 302
-    assert sup_legacy.headers["Location"].endswith("/notifications")
+    assert client.get("/rules").status_code == 403
+    assert client.get("/notifications").status_code == 403
+    assert client.get("/api/rules").status_code == 403
+    assert client.get("/api/rules/schema").status_code == 403
+    assert client.post("/api/rules", json={"name": "越权规则"}).status_code == 403
+    assert client.delete(f"/api/rules/{DEFAULT_RULE_ID}").status_code == 403
+
+    # 只读管理员可只读浏览通知管理、规则与 schema（旧 /rules 302 跳转至 /notifications），但不能增删改
+    client.set_cookie(auth.cfg.cookie_name, auth._sign({
+        "app": "nss", "sub": "ro1", "name": "只读管理员", "role": "readonly_admin",
+        "exp": auth.cfg.clock() + 3600,
+    }))
+    ro_legacy = client.get("/rules")
+    assert ro_legacy.status_code == 302
+    assert ro_legacy.headers["Location"].endswith("/notifications")
     assert client.get("/notifications").status_code == 200
     assert client.get("/api/rules").status_code == 200
     assert client.get("/api/rules/schema").status_code == 200
-    assert client.post("/api/rules", json={"name": "越权规则"}).status_code == 403
+    assert client.post("/api/rules", json={"name": "只读越权规则"}).status_code == 403
     assert client.delete(f"/api/rules/{DEFAULT_RULE_ID}").status_code == 403
 
     # 管理员可创建与删除规则

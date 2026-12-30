@@ -11,10 +11,17 @@
   <meta name="theme-color" content="#ffffff">
   <style>{{ ds_css()|safe }}</style>
   <style>
-    .container, .ant-header .in { max-width: 1240px; align-items: center; }
+    [hidden] { display: none !important; }
     .ant-menu, .ant-menu-item { list-style: none; margin: 0; padding: 0; }
-    .ant-menu { display: flex; align-items: center; }
-    .ant-menu-item > a { display: inline-flex; align-items: center; line-height: 1.4; }
+    .ant-menu { display: flex; align-items: center; gap: 4px; }
+    .ant-menu-item > a {
+      display: inline-flex;
+      align-items: center;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-2lg, 10px);
+      line-height: 1.4;
+    }
     .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; line-height: 1.4; }
     .ant-btn .ai { display: block; flex: 0 0 auto; }
     .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; line-height: 1.45; }
@@ -174,9 +181,9 @@
     <a class="brand" href="/"><img class="brand-logo" src="/ds/brand/logo-blue.png" srcset="/ds/brand/logo-blue@2x.png 2x" alt="猛士" height="28">NSS 问卷提醒</a>
     <ul class="ant-menu" aria-label="主导航">
       <li class="ant-menu-item"><a href="/">概览与发送</a></li>
-      <li class="ant-menu-item"><a href="/data">回访车辆数据</a></li>
-      <li class="ant-menu-item"><a href="/weekly-reports">周报下载</a></li>
-      <li class="ant-menu-item"><a href="/notifications">通知管理</a></li>
+      {% if can_view_details %}<li class="ant-menu-item"><a href="/data">回访车辆数据</a></li>{% endif %}
+      {% if can_view_weekly %}<li class="ant-menu-item"><a href="/weekly-reports">周报下载</a></li>{% endif %}
+      {% if can_view_config %}<li class="ant-menu-item"><a href="/notifications">通知管理</a></li>{% endif %}
     </ul>
   </div></header>
 
@@ -192,7 +199,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <a class="ant-btn ant-btn-sm" href="/">返回概览与发送</a>
-        <a class="ant-btn ant-btn-sm" href="/data">回访车辆数据</a>
+        {% if can_view_details %}<a class="ant-btn ant-btn-sm" href="/data">回访车辆数据</a>{% endif %}
       </div>
     </div>
 
@@ -231,17 +238,17 @@
           </div>
           <div class="meta-cell">
             <div class="meta-lbl">售后区域</div>
-            <div class="meta-val">{{ store.region or "—" }}</div>
+            <div class="meta-val">{{ store.region or "未划分" }}</div>
           </div>
           <div class="meta-cell">
             <div class="meta-lbl">门店类型 / 功能</div>
             <div class="meta-val">
-              {{ store.store_type or "—" }}{% if store.store_func %} · {{ store.store_func }}{% endif %}
+              {{ store.store_type or "未登记" }}{% if store.store_func %} · {{ store.store_func }}{% endif %}
             </div>
           </div>
           <div class="meta-cell">
             <div class="meta-lbl">服务督导</div>
-            <div class="meta-val">{{ store.supervisor_name or "—" }}</div>
+            <div class="meta-val">{{ store.supervisor_name or "未配置" }}</div>
           </div>
           <div class="meta-cell">
             <div class="meta-lbl">售后业务负责人</div>
@@ -251,7 +258,7 @@
           <div class="meta-cell">
             <div class="meta-lbl">入网时间 / 技术支援</div>
             <div class="meta-val">
-              {{ store.joined_at or "—" }}{% if store.tech_director %} · {{ store.tech_director }}{% endif %}{% if store.tech_support %}（{{ store.tech_support }}）{% endif %}
+              {{ store.joined_at or "未登记" }}{% if store.tech_director %} · {{ store.tech_director }}{% endif %}{% if store.tech_support %}（{{ store.tech_support }}）{% endif %}
             </div>
           </div>
           {% endif %}
@@ -284,6 +291,7 @@
       </div>
     </div>
 
+    {% if can_view_details %}
     <div class="sec-stack">
       <div class="ant-card">
         <div class="ant-card-head">
@@ -312,7 +320,7 @@
                     {% if it.vin %}
                     <a class="entity-link is-vin" href="{{ it.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.vin }}</a>
                     {% else %}
-                    <span>{{ it.record_key or "—" }}</span>
+                    <span>{{ it.record_key or "-" }}</span>
                     {% endif %}
                     {% if it.owner_id %}
                     <span class="sub-muted">车主：<a class="entity-link" href="{{ it.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.customer_name or it.owner_id }}</a></span>
@@ -324,9 +332,9 @@
                     <span class="ant-tag">{{ it.rule_name }}</span>
                     <span class="sub-muted">+{{ it.rule_offset_days }}天 · {{ it.rule_time }}</span>
                   </td>
-                  <td>{{ it.delivery_date or "—" }}</td>
+                  <td>{{ it.delivery_date or "-" }}</td>
                   <td>
-                    {{ it.series_name or "—" }}
+                    {{ it.series_name or "-" }}
                     {% if it.data_type %}<span class="sub-muted">{{ it.data_type }}</span>{% endif %}
                   </td>
                   <td>
@@ -401,13 +409,13 @@
                     {% elif v.customer_name %}
                     {{ v.customer_name }}
                     {% else %}
-                    <span class="muted">—</span>
+                    <span class="muted">-</span>
                     {% endif %}
                   </td>
-                  <td>{{ v.plate or "—" }}</td>
-                  <td>{{ v.delivery_date or "—" }}</td>
+                  <td>{{ v.plate or "-" }}</td>
+                  <td>{{ v.delivery_date or "-" }}</td>
                   <td>
-                    {{ v.series_name or "—" }}
+                    {{ v.series_name or "-" }}
                     {% if v.model %}<span class="sub-muted">{{ v.model }}</span>{% endif %}
                   </td>
                   <td>
@@ -451,12 +459,12 @@
               <tbody>
                 {% for lg in data.recent_logs %}
                 <tr>
-                  <td>{{ lg.sent_at or "—" }}</td>
+                  <td>{{ lg.sent_at or "-" }}</td>
                   <td>
                     {% if lg.vin %}
                     <a class="entity-link is-vin" href="{{ lg.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.vin }}</a>
                     {% else %}
-                    <span>—</span>
+                    <span>-</span>
                     {% endif %}
                     {% if lg.owner_id %}
                     <span class="sub-muted">车主：<a class="entity-link" href="{{ lg.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.customer_name or lg.owner_id }}</a></span>
@@ -465,8 +473,8 @@
                     {% endif %}
                   </td>
                   <td>{{ lg.rule_name or "回访提醒" }}</td>
-                  <td>{{ lg.due_date or "—" }}</td>
-                  <td>{{ lg.recipient_names|join("、") if lg.recipient_names else "—" }}</td>
+                  <td>{{ lg.due_date or "-" }}</td>
+                  <td>{{ lg.recipient_names|join("、") if lg.recipient_names else "-" }}</td>
                   <td>
                     <span class="ant-tag ant-tag-processing">飞书通知{% if lg.has_todo %} + 待办{% endif %}</span>
                   </td>
@@ -483,6 +491,7 @@
         </div>
       </div>
     </div>
+    {% endif %}
     {% endif %}
 
     <footer class="ant-page-footer" style="text-align:center">猛士科技 · 交付服务部 · 服务运营 · 刘明轩开发</footer>
