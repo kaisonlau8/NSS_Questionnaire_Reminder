@@ -29,7 +29,9 @@ from nss.links import (
     send_via_heroclaw,
 )
 from nss.matching import NO_REGION, enrich_vehicles
+from nss.national_recipients import resolve_display_name
 from nss.paths import DATA_DIR, WEEKLY_REPORT_DIR
+from nss.privacy import mask_sensitive_text
 from nss.settings import DEFAULT_SETTINGS, load_settings, normalize_weekly_report_settings
 from nss.time_utils import BEIJING_TZ, beijing_now, beijing_today
 from nss.weekly_report_state import load_state, report_lock, save_state
@@ -255,7 +257,8 @@ def render_brief(report: dict[str, Any], download_url: str) -> str:
 
 
 def _append_row(sheet, values: list[Any]) -> None:
-    sheet.append(values)
+    sanitized = [mask_sensitive_text(v) if isinstance(v, str) else v for v in values]
+    sheet.append(sanitized)
     # 源数据为文本：保留原文，不把 = 开头的门店/接收人等解释成 Excel 公式。
     for cell in sheet[sheet.max_row]:
         if isinstance(cell.value, str):
@@ -313,10 +316,16 @@ def write_weekly_excel(
 
     _append_row(detail, detail_headers)
     for item in report["reminders"]:
-        people = "、".join(
-            f"{p.get('name') or p.get('open_id') or ''}（{p.get('role') or '接收人'}）"
-            for p in item["recipients"]
-        )
+        people_parts: list[str] = []
+        for p in item["recipients"]:
+            disp_name = resolve_display_name(
+                p.get("name"),
+                open_id=p.get("open_id"),
+                phone=p.get("phone"),
+                fallback=str(p.get("open_id") or "接收人"),
+            )
+            people_parts.append(f"{mask_sensitive_text(disp_name)}（{p.get('role') or '接收人'}）")
+        people = "、".join(people_parts)
         values = [
             item["vin"], item["store"], item["region"], item["sent_at"], people,
             "是" if item["filled"] else "否", item["task_generated_at"], item["submitted_at"], item["nps_score"],

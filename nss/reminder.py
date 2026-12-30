@@ -12,7 +12,6 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from nss.eligibility import mask_vin
 from nss.feishu_client import send_text_message
 from nss.jsonutil import load_json, save_json
 from nss.links import (
@@ -24,6 +23,13 @@ from nss.links import (
 )
 from nss.matching import enrich_vehicles
 from nss.paths import JOB_LOG_PATH, SENT_PATH
+from nss.privacy import (
+    mask_fields_dict,
+    mask_phone,
+    mask_sensitive_obj,
+    mask_sensitive_text,
+    strip_staff_recipient_phones,
+)
 from nss.rules import (
     DEFAULT_DATASET_ID,
     DEFAULT_RULE_ID,
@@ -464,7 +470,26 @@ def preview_rule(
     participation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """对未保存的草稿规则执行实时试算（不写盘、不发消息）。"""
-    candidate = normalize_rule(raw_rule, allow_generate_id=True)
+    rule_in = dict(raw_rule) if isinstance(raw_rule, dict) else raw_rule
+    if isinstance(rule_in, dict):
+        try:
+            from nss.notify_store import _rehydrate_custom_recipients, effective_unified_reminder_rules
+
+            existing_customs: list[dict[str, Any]] = []
+            for ex in effective_unified_reminder_rules():
+                for c in (ex.get("custom_recipients") or (ex.get("recipients") or {}).get("custom") or []):
+                    if isinstance(c, dict):
+                        existing_customs.append(c)
+            if isinstance(rule_in.get("custom_recipients"), list):
+                rule_in["custom_recipients"] = _rehydrate_custom_recipients(rule_in["custom_recipients"], existing_customs)
+            if isinstance(rule_in.get("recipients"), dict) and isinstance(rule_in["recipients"].get("custom"), list):
+                rule_in["recipients"] = {
+                    **rule_in["recipients"],
+                    "custom": _rehydrate_custom_recipients(rule_in["recipients"]["custom"], existing_customs),
+                }
+        except Exception:  # noqa: BLE001
+            pass
+    candidate = normalize_rule(rule_in, allow_generate_id=True)
     target = parse_day(day)
     offset_days = int(candidate["trigger"]["offset_days"])
     target_delivery = (target - timedelta(days=offset_days)).isoformat()
@@ -505,7 +530,8 @@ def preview_rule(
             "entity_type": item.get("entity_type") or "vehicle",
             "vin": item.get("vin") or "",
             "owner_id": item.get("owner_id") or "",
-            "customer_name": item.get("customer_name") or "",
+            "customer_name": mask_sensitive_text(item.get("customer_name") or ""),
+            "phone": mask_phone(item.get("phone") or ""),
             "vehicle_url": item.get("vehicle_url") or "",
             "owner_url": item.get("owner_url") or "",
             "delivery_date": item.get("delivery_date") or "",
@@ -516,20 +542,20 @@ def preview_rule(
             "store": item.get("store") or "",
             "store_code": item.get("store_code") or "",
             "region": item.get("region") or "",
-            "manager_name": item.get("manager_name") or "",
-            "recipients": item.get("recipients") or [],
+            "manager_name": mask_sensitive_text(item.get("manager_name") or ""),
+            "recipients": strip_staff_recipient_phones(item.get("recipients") or []),
             "unmatched": bool(item.get("unmatched")),
             "already_sent": bool(item.get("already_sent")),
-            "excluded_reason": item.get("excluded_reason"),
+            "excluded_reason": mask_sensitive_text(item.get("excluded_reason") or "") if item.get("excluded_reason") else None,
             "failed_conditions": item.get("failed_conditions") or [],
             "survey_participation_label": item.get("survey_participation_label") or "",
             "aftersales_nps_score": item.get("aftersales_nps_score"),
             "dataset_id": item.get("dataset_id") or DEFAULT_DATASET_ID,
             "dataset_name": item.get("dataset_name") or "",
             "record_key": item.get("record_key") or item.get("vin") or "",
-            "custom_fields": dict(item.get("custom_fields") or item.get("delivery_fields") or {}),
-            "delivery_fields": dict(item.get("delivery_fields") or item.get("custom_fields") or {}),
-            "message_preview": item.get("message_preview") or "",
+            "custom_fields": mask_fields_dict(item.get("custom_fields") or item.get("delivery_fields") or {}),
+            "delivery_fields": mask_fields_dict(item.get("delivery_fields") or item.get("custom_fields") or {}),
+            "message_preview": mask_sensitive_text(item.get("message_preview") or ""),
         }
 
     return {
@@ -675,7 +701,10 @@ def run_reminders(
                         "failed_conditions": ev["failed_conditions"],
                     }
                 )
-                print(f"[nss] 已排除 {mask_vin(vehicle.get('vin'))}（{rname}）：{reason}")
+                print(
+                    f"[nss] 已排除 {vehicle.get('vin') or vehicle.get('owner_id') or vehicle.get('record_key') or ''}（{rname}）："
+                    f"{mask_sensitive_text(reason)}"
+                )
                 continue
             text = render_rule_message(rule, vehicle, due_date=v_due)
             if require_matched and vehicle.get("unmatched"):
@@ -1040,7 +1069,7 @@ def recent_logs(limit: int = 30) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for line in lines[-limit:]:
         try:
-            rows.append(json.loads(line))
+            rows.append(mask_sensitive_obj(json.loads(line)))
         except json.JSONDecodeError:
             continue
     rows.reverse()

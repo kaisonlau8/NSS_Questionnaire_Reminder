@@ -30,6 +30,7 @@ from nss.paths import (
     VEHICLES_PATH,
     ensure_dirs,
 )
+from nss.privacy import mask_field_by_header, sanitize_vehicle_record
 from nss.time_utils import beijing_strftime
 from nss.vehicles import (
     DELIVERY_SHEET_NAME,
@@ -474,7 +475,9 @@ def load_dataset_vehicles(dataset_id: str | None = None) -> list[dict[str, Any]]
         return load_vehicles()
     doc = _load_dataset_doc(target)
     records = doc.get("vehicles") or doc.get("records") or []
-    return records if isinstance(records, list) else []
+    if not isinstance(records, list):
+        return []
+    return [sanitize_vehicle_record(r) for r in records if isinstance(r, dict)]
 
 
 def load_dataset_headers(dataset_id: str | None = None) -> list[str]:
@@ -577,7 +580,7 @@ def inspect_custom_excel(
     for h in kept_columns:
         ci = idx[h]
         vals = [
-            _format_excel_value(r[ci] if ci < len(r) else None)
+            mask_field_by_header(h, _format_excel_value(r[ci] if ci < len(r) else None))
             for r in sample_slice
         ]
         ctype = _infer_column_type(h, vals)
@@ -610,7 +613,7 @@ def inspect_custom_excel(
         row_obj: dict[str, str] = {}
         for h in preview_cols:
             ci = idx[h]
-            row_obj[h] = _format_excel_value(r[ci] if ci < len(r) else None)
+            row_obj[h] = mask_field_by_header(h, _format_excel_value(r[ci] if ci < len(r) else None))
         sample_rows.append(row_obj)
 
     return {
@@ -748,7 +751,7 @@ def _extract_custom_records(
         for col in active_columns:
             ci = idx[col]
             raw_val = row[ci] if ci < len(row) else None
-            formatted = _format_excel_value(raw_val)
+            formatted = mask_field_by_header(col, _format_excel_value(raw_val))
             if formatted:
                 row_fields[col] = formatted
 

@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 
 from nss.jsonutil import load_json, save_json
 from nss.paths import DATASOURCE_DIR, ROOT, UPLOAD_DIR, VEHICLES_PATH
+from nss.privacy import mask_field_by_header, mask_sensitive_text, sanitize_vehicle_record
 from nss.settings import load_settings
 from nss.time_utils import beijing_strftime, beijing_today
 
@@ -25,11 +26,9 @@ DELIVERY_SHEET_NAME = "预订订单数据明细"
 RELATION_REQUIRED_HEADERS = ("VIN", "所属门店编码", "所属门店名称")
 DELIVERY_REQUIRED_HEADERS = ("VIN码", "交付时间")
 
-# 车辆交付明细中不落库的个人敏感信息（PII）表头匹配；业务字段（如大客户、交付城市、订单状态等）全部保留
+# 仅过滤口令、密钥、银行卡等高危凭据列；客户姓名/地址/邮箱/客户编号原样保留，手机号与 18 位身份证号列保留并自动脱敏
 _DELIVERY_PII_HEADER_RE = re.compile(
-    r"(?:手机|电话|tel|phone|mobile|身份证|证件号|id[_\s-]?card|邮箱|email|微信号|openid|"
-    r"住址|家庭地址|通讯地址|车主姓名|客户姓名|用车人姓名|联系人姓名|下单人姓名|提车人姓名|"
-    r"购买人|购车人|车主id|用车人id|客户id|用户id)",
+    r"(?:密码|口令|password|passwd|secret|token|银行卡|bank[_\s-]?card|cvv)",
     re.IGNORECASE,
 )
 
@@ -87,7 +86,7 @@ def _header_map(headers: list[Any]) -> dict[str, int]:
 def _cell(row: tuple[Any, ...], idx: dict[str, int], header: str) -> str:
     if header not in idx:
         return ""
-    return str(row[idx[header]] or "").strip()
+    return mask_sensitive_text(str(row[idx[header]] or "").strip())
 
 
 def _sheet(wb):
@@ -343,7 +342,7 @@ def parse_delivery_file(path: Path) -> dict[str, Any]:
         for header in kept_headers:
             col_i = idx[header]
             raw_val = row[col_i] if col_i < len(row) else None
-            formatted = _format_excel_value(raw_val)
+            formatted = mask_field_by_header(header, _format_excel_value(raw_val))
             # 仅保存非空值，大幅缩减 vehicles.json 体积；空值在规则评估时等价于 ""，表头列表仍保留全列
             if formatted:
                 row_fields[header] = formatted
@@ -527,7 +526,8 @@ def _load_vehicles_doc() -> dict[str, Any]:
 
 
 def load_vehicles() -> list[dict[str, Any]]:
-    return _load_vehicles_doc().get("vehicles") or []
+    raw = _load_vehicles_doc().get("vehicles") or []
+    return [sanitize_vehicle_record(v) for v in raw if isinstance(v, dict)]
 
 
 def load_delivery_headers() -> list[str]:

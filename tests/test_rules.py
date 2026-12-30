@@ -545,30 +545,40 @@ def test_dual_import_captures_all_delivery_fields_and_filters_pii(tmp_path, monk
     ws_del.title = "预订订单数据明细"
     ws_del.append([
         "VIN码", "交付时间", "订单状态", "交付城市", "购车性质", "车辆开票价", "锁单时间",
-        "客户手机号", "车主姓名", "身份证号",
+        "客户手机号", "车主姓名", "身份证号", "登录密码",
     ])
     ws_del.append([
         "LSVDELIV000000001", "2026年9月12日 10:00:00", "已交付", "武汉市", "个人零售", 358000, "2026年8月20日 09:30:00",
-        "13800138000", "张三", "420100199001011234",
+        "13800138000", "张三", "420100199001011234", "pw_secret_1",
     ])
     ws_del.append([
         "LSVDELIV000000002", "2026年9月12日 11:00:00", "已交付", "北京市", "大客户采购", 329000, "2026年8月25日 16:00:00",
-        "13900139000", "李四", "110100199001011234",
+        "13900139000", "李四", "11010019900101123X", "pw_secret_2",
     ])
     wb_del.save(del_path)
 
     res = vehicles_mod.import_dual(rel_path, del_path)
-    assert res["stats"]["delivery_headers"] == ["VIN码", "交付时间", "订单状态", "交付城市", "购车性质", "车辆开票价", "锁单时间"]
-    assert set(res["stats"]["skipped_pii_headers"]) == {"客户手机号", "车主姓名", "身份证号"}
+    expected_headers = [
+        "VIN码", "交付时间", "订单状态", "交付城市", "购车性质", "车辆开票价", "锁单时间",
+        "客户手机号", "车主姓名", "身份证号",
+    ]
+    assert res["stats"]["delivery_headers"] == expected_headers
+    assert set(res["stats"]["skipped_pii_headers"]) == {"登录密码"}
 
     loaded = vehicles_mod.load_vehicles()
     dumped = json.dumps(loaded, ensure_ascii=False)
-    for secret in ("13800138000", "张三", "420100199001011234", "13900139000", "李四"):
+    # 仅手机号与 18 位身份证号脱敏（明文绝不落库，高危密码列剔除），车主姓名完整保留不做脱敏
+    for secret in ("13800138000", "420100199001011234", "13900139000", "11010019900101123X", "pw_secret_1"):
         assert secret not in dumped
+    assert loaded[0]["delivery_fields"]["车主姓名"] == "张三"
+    assert loaded[1]["delivery_fields"]["车主姓名"] == "李四"
+    assert loaded[0]["delivery_fields"]["客户手机号"] == "138****8000"
+    assert loaded[0]["delivery_fields"]["身份证号"] == "420100********1234"
+    assert loaded[1]["delivery_fields"]["身份证号"] == "110100********123X"
 
     assert loaded[0]["delivery_fields"]["交付城市"] == "武汉市"
     assert loaded[0]["delivery_fields"]["车辆开票价"] == "358000"
-    assert vehicles_mod.load_delivery_headers() == ["VIN码", "交付时间", "订单状态", "交付城市", "购车性质", "车辆开票价", "锁单时间"]
+    assert vehicles_mod.load_delivery_headers() == expected_headers
 
     # Schema 应自动暴露所有交付明细列、推断类型与真实候选值
     schema = build_rules_schema(loaded, [], delivery_headers=vehicles_mod.load_delivery_headers())

@@ -1478,7 +1478,9 @@ def render_rule_template_string(
             return str(_vehicle_field_value(vehicle, key) or "")
         return match.group(0)
 
-    return PLACEHOLDER_RE.sub(_replace_var, str(template or ""))
+    from nss.privacy import mask_sensitive_text
+
+    return mask_sensitive_text(PLACEHOLDER_RE.sub(_replace_var, str(template or "")))
 
 
 def render_rule_message(rule: dict[str, Any], vehicle: dict[str, Any], *, due_date: str = "") -> str:

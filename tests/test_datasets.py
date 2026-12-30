@@ -209,14 +209,17 @@ def test_inspect_auto_detects_vin_by_regex_and_preamble_header_and_filters_pii(i
     assert info["column_types"]["结算金额"] == "number"
     assert info["column_types"]["首保到期日"] == "date"
     assert info["column_types"]["工单类型"] == "enum"
-    assert set(info["skipped_pii_columns"]) == {"车主姓名", "联系电话", "身份证号"}
-    for pii in ("车主姓名", "联系电话", "身份证号"):
-        assert pii not in info["columns"]
+    assert info["skipped_pii_columns"] == []
+    for col in ("车主姓名", "联系电话", "身份证号"):
+        assert col in info["columns"]
     assert info["duplicate_vin_count"] == 1
     assert info["match_preview"]["matched_unique_vins"] == 2
-    # 预览样本不包含 PII
+    # 预览样本：车主姓名原样保留，手机号与 18 位身份证号全部强制脱敏
     dumped_samples = json.dumps(info["sample_rows"], ensure_ascii=False)
-    for secret in ("张三", "13800138000", "420100199001011234"):
+    assert "张三" in dumped_samples
+    assert "138****8000" in dumped_samples
+    assert "420100********1234" in dumped_samples
+    for secret in ("13800138000", "13900139000", "420100199001011234", "420100199001015678"):
         assert secret not in dumped_samples
 
 
@@ -519,11 +522,11 @@ def test_template_validation_missing_cols_swapped_files_and_one_click_expand(iso
         )
     assert r3.status_code == 400
 
-    # 4) 上传含新增业务列「回访评分」「大区标签」的表 -> 报告 new_columns，暂不写入；一键追加后立即写入
+    # 4) 上传含新增业务列「回访评分」「大区标签」「客户手机号」及高危口令列「登录口令」的表
     custom_v2 = _make_custom_xlsx(
         tmp / "回访表v2.xlsx",
-        ["VIN码", "回访日期", "渠道", "回访评分", "大区标签", "客户手机号"],
-        [["LDP29H920SM300001", "2026-12-02", "直营", 98, "华中重点", "13800009999"]],
+        ["VIN码", "回访日期", "渠道", "回访评分", "大区标签", "客户手机号", "登录口令"],
+        [["LDP29H920SM300001", "2026-12-02", "直营", 98, "华中重点", "13800009999", "top_secret_pw"]],
     )
     with custom_v2.open("rb") as fc2:
         r4 = client.post(
@@ -533,24 +536,25 @@ def test_template_validation_missing_cols_swapped_files_and_one_click_expand(iso
         )
     assert r4.status_code == 200
     st4 = r4.get_json()["stats"]
-    assert set(st4["new_columns"]) == {"回访评分", "大区标签"}
-    assert "客户手机号" not in st4["new_columns"]
-    assert "客户手机号" in st4["skipped_pii_headers"]
+    assert set(st4["new_columns"]) == {"回访评分", "大区标签", "客户手机号"}
+    assert "登录口令" not in st4["new_columns"]
+    assert "登录口令" in st4["skipped_pii_headers"]
     # 尚未扩展模板，custom_fields 中暂不含新增列
     recs_before = datasets_mod.load_dataset_vehicles(ds_id)
     assert "回访评分" not in recs_before[0]["custom_fields"]
 
-    # 一键追加进模板并重新导入
+    # 一键追加进模板并重新导入（手机号列保留且自动脱敏为 138****9999，绝不存明文）
     r5 = client.post(f"/api/datasets/{ds_id}/expand-template")
     assert r5.status_code == 200
     res5 = r5.get_json()
-    assert set(res5["stats"]["expanded_columns"]) == {"回访评分", "大区标签"}
+    assert set(res5["stats"]["expanded_columns"]) == {"回访评分", "大区标签", "客户手机号"}
     assert res5["stats"]["new_columns"] == []
     assert "回访评分" in res5["dataset"]["template"]["columns"]
     recs_after = datasets_mod.load_dataset_vehicles(ds_id)
     assert recs_after[0]["custom_fields"]["回访评分"] == "98"
     assert recs_after[0]["custom_fields"]["大区标签"] == "华中重点"
-    assert "客户手机号" not in recs_after[0]["custom_fields"]
+    assert recs_after[0]["custom_fields"]["客户手机号"] == "138****9999"
+    assert "13800009999" not in json.dumps(recs_after, ensure_ascii=False)
 
 
 def test_status_exposes_datasets_and_relation_cache(isolated_env):

@@ -99,7 +99,7 @@ def test_excluded_not_marked_sent(patched, capsys):
     assert sent == []
     assert marked == []
     out = capsys.readouterr().out
-    assert "LSV***0001" in out
+    assert "LSVEXCLUDE00001" in out
     assert "车系非全新M817" in out
 
 

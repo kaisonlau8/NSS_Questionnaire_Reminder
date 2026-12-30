@@ -51,7 +51,6 @@ from nss.datasets import (  # noqa: E402
     sync_default_dataset_from_vehicles,
     update_dataset_meta,
 )
-from nss.eligibility import mask_vin  # noqa: E402
 from nss.matching import enrich_vehicles, store_groups_signature  # noqa: E402
 from nss.national_recipients import (  # noqa: E402
     delete_national_recipient,
@@ -76,6 +75,15 @@ from nss.notify_store import (  # noqa: E402
     upsert_unified_rule,
 )
 from nss.paths import UPLOAD_DIR, WEEKLY_REPORT_DIR, ensure_dirs  # noqa: E402
+from nss.privacy import (  # noqa: E402
+    has_potential_sensitive_digits,
+    mask_phone,
+    mask_sensitive_obj,
+    sanitize_rule_for_ui,
+    sanitize_settings_for_ui,
+    sanitize_vehicle_record,
+    strip_staff_recipient_phones,
+)
 from nss.reminder import (  # noqa: E402
     evaluate_due_items,
     preview_rule,
@@ -181,18 +189,37 @@ def _enrich_session_display_name() -> None:
             pass
 
 try:
-    from mhero_auth.heroclaw import safe_json_for_subfilter as _safe_subfilter_json
+    from mhero_auth.heroclaw import safe_json_for_subfilter as _raw_subfilter_json
     from mhero_auth.notify_ui import resolve_heroclaw_console_url as _resolve_hc_url
 except ImportError:  # pragma: no cover
-    def _safe_subfilter_json(data: Any) -> str:
+    def _raw_subfilter_json(data: Any) -> str:
         return json.dumps(data, ensure_ascii=False).replace("/", "\\/")
 
     def _resolve_hc_url(host_header: str, system_id: str = "") -> str:
         return f"http://127.0.0.1:9017/logs?system={system_id}" if system_id else "http://127.0.0.1:9017/"
 
 
+def _safe_subfilter_json(data: Any) -> str:
+    return _raw_subfilter_json(mask_sensitive_obj(data, skip_keys=("csrf_token",)))
+
+
 def _safe_json_response(payload: dict[str, Any], status: int = 200) -> Response:
     return Response(_safe_subfilter_json(payload), status=status, mimetype="application/json")
+
+
+@app.after_request
+def _enforce_json_privacy_response(response: Response) -> Response:
+    """全出口兜底：拦截任何 JSON API 响应中的 11 位手机号与 18 位身份证号，保留其余全部业务数据原样。"""
+    if response.mimetype == "application/json" and not response.direct_passthrough:
+        raw_text = response.get_data(as_text=True)
+        if has_potential_sensitive_digits(raw_text):
+            try:
+                parsed = json.loads(raw_text)
+                cleaned = mask_sensitive_obj(parsed, skip_keys=("csrf_token",))
+                response.set_data(json.dumps(cleaned, ensure_ascii=False))
+            except ValueError:
+                pass
+    return response
 
 
 def _can_edit_nss() -> bool:
@@ -263,7 +290,7 @@ _REAL_APP_LOAD_VEHICLES = load_vehicles
 def _vehicles_for_app(cohort_id: str | None = None) -> list[dict]:
     cid = str(cohort_id or DEFAULT_COHORT_ID).strip() or DEFAULT_COHORT_ID
     if cid == DEFAULT_COHORT_ID and load_vehicles is not _REAL_APP_LOAD_VEHICLES:
-        return load_vehicles()
+        return [sanitize_vehicle_record(v) for v in load_vehicles() if isinstance(v, dict)]
     return load_cohort_vehicles(cid)
 
 
@@ -336,20 +363,22 @@ def _rules_with_stats(
         eligible = sum(1 for i in bucket if i.get("matched") and not (require_matched and i.get("unmatched")))
         sent_cnt = sum(1 for i in bucket if i.get("matched") and i.get("already_sent"))
         enriched_rules.append(
-            {
-                **rule,
-                "dataset_id": r_ds,
-                "cohort_id": r_ds,
-                "dataset_name": c_names.get(r_ds, r_ds),
-                "cohort_name": c_names.get(r_ds, r_ds),
-                "conditions_summary": describe_rule_conditions(rule),
-                "today_due": len(bucket),
-                "today_matched": eligible + unmatched,
-                "today_eligible": eligible,
-                "today_excluded": excluded,
-                "today_unmatched": unmatched,
-                "today_already_sent": sent_cnt,
-            }
+            sanitize_rule_for_ui(
+                {
+                    **rule,
+                    "dataset_id": r_ds,
+                    "cohort_id": r_ds,
+                    "dataset_name": c_names.get(r_ds, r_ds),
+                    "cohort_name": c_names.get(r_ds, r_ds),
+                    "conditions_summary": describe_rule_conditions(rule),
+                    "today_due": len(bucket),
+                    "today_matched": eligible + unmatched,
+                    "today_eligible": eligible,
+                    "today_excluded": excluded,
+                    "today_unmatched": unmatched,
+                    "today_already_sent": sent_cnt,
+                }
+            )
         )
     return enriched_rules
 
@@ -651,9 +680,10 @@ def api_cohort_vehicles_preview(cohort_id: str):
             continue
 
         raw_vin = str(decorated.get("vin") or "").strip().upper()
-        masked = mask_vin(raw_vin)
         oid_str = str(decorated.get("owner_id") or "").strip()
         cname_str = str(decorated.get("customer_name") or "").strip()
+        phone_str = mask_phone(decorated.get("phone") or "")
+        plate_str = str(decorated.get("plate") or "").strip()
         store_disp = str(decorated.get("matched_store") or decorated.get("store") or "")
         code_disp = str(decorated.get("store_code") or "")
         region_disp = str(decorated.get("region") or "")
@@ -662,7 +692,7 @@ def api_cohort_vehicles_preview(cohort_id: str):
         if q:
             hay = " ".join([
                 raw_vin.lower(),
-                masked.lower(),
+                plate_str.lower(),
                 oid_str.lower(),
                 cname_str.lower(),
                 store_disp.lower(),
@@ -680,8 +710,10 @@ def api_cohort_vehicles_preview(cohort_id: str):
                     "entity_type": str(decorated.get("entity_type") or ent_type),
                     "record_key": str(decorated.get("record_key") or oid_str or raw_vin),
                     "vin": raw_vin,
+                    "plate": plate_str,
                     "owner_id": oid_str,
                     "customer_name": cname_str,
+                    "phone": phone_str,
                     "delivery_date": str(decorated.get("delivery_date") or ""),
                     "series_name": series_disp,
                     "model": str(decorated.get("model") or ""),
@@ -846,7 +878,7 @@ def api_notifications_save_rule():
     except (ValueError, TypeError) as exc:
         return _safe_json_response({"ok": False, "error": str(exc)}, 400)
     rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
-    return _safe_json_response({"ok": True, "rule": saved, "rules": rules_enriched, "audit_logs": audits})
+    return _safe_json_response({"ok": True, "rule": sanitize_rule_for_ui(saved), "rules": rules_enriched, "audit_logs": audits})
 
 
 @app.post("/api/notifications/rules/<rule_id>/toggle")
@@ -862,7 +894,7 @@ def api_notifications_toggle_rule(rule_id: str):
     except (ValueError, TypeError) as exc:
         return _safe_json_response({"ok": False, "error": str(exc)}, 400)
     rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
-    return _safe_json_response({"ok": True, "rule": updated, "rules": rules_enriched, "audit_logs": audits})
+    return _safe_json_response({"ok": True, "rule": sanitize_rule_for_ui(updated), "rules": rules_enriched, "audit_logs": audits})
 
 
 @app.post("/api/notifications/rules/<rule_id>/delete")
@@ -896,7 +928,7 @@ def api_notifications_duplicate_rule(rule_id: str):
     except (ValueError, TypeError) as exc:
         return _safe_json_response({"ok": False, "error": str(exc)}, 400)
     rules_enriched, _, audits = list_all_unified_rules_with_stats(prefer_remote_cohorts=False)
-    return _safe_json_response({"ok": True, "rule": cloned, "rules": rules_enriched, "audit_logs": audits}, 201)
+    return _safe_json_response({"ok": True, "rule": sanitize_rule_for_ui(cloned), "rules": rules_enriched, "audit_logs": audits}, 201)
 
 
 @app.post("/api/notifications/test")
@@ -973,11 +1005,7 @@ def api_due():
     items = enrich_records_entity_links(items, host_header=host_hdr)
     for it in items:
         if isinstance(it.get("recipients"), list):
-            it["recipients"] = [
-                {**rec, "reachable": bool(rec.get("open_id") or rec.get("phone"))}
-                for rec in it["recipients"]
-                if isinstance(rec, dict)
-            ]
+            it["recipients"] = strip_staff_recipient_phones(it["recipients"])
     return jsonify(
         {
             "ok": True,
@@ -1076,8 +1104,8 @@ def api_rules_create():
         rule, all_rules = upsert_unified_rule(body, actor=_nss_actor(), save_settings_fn=save_settings)
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
-    return jsonify({"ok": True, "rule": rule, "rules": rem_only}), 201
+    rem_only = [sanitize_rule_for_ui(r) for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": sanitize_rule_for_ui(rule), "rules": rem_only}), 201
 
 
 @app.put("/api/rules/<rule_id>")
@@ -1100,8 +1128,8 @@ def api_rules_update(rule_id: str):
         )
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
-    return jsonify({"ok": True, "rule": rule, "rules": rem_only})
+    rem_only = [sanitize_rule_for_ui(r) for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": sanitize_rule_for_ui(rule), "rules": rem_only})
 
 
 @app.delete("/api/rules/<rule_id>")
@@ -1119,7 +1147,7 @@ def api_rules_delete(rule_id: str):
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    rem_only = [sanitize_rule_for_ui(r) for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
     return jsonify({"ok": True, "rules": rem_only})
 
 
@@ -1135,8 +1163,8 @@ def api_rules_toggle(rule_id: str):
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
-    return jsonify({"ok": True, "rule": rule, "rules": rem_only})
+    rem_only = [sanitize_rule_for_ui(r) for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": sanitize_rule_for_ui(rule), "rules": rem_only})
 
 
 @app.post("/api/rules/<rule_id>/duplicate")
@@ -1149,8 +1177,8 @@ def api_rules_duplicate(rule_id: str):
         return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    rem_only = [r for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
-    return jsonify({"ok": True, "rule": rule, "rules": rem_only}), 201
+    rem_only = [sanitize_rule_for_ui(r) for r in all_rules if r.get("trigger_type") != "weekly_nss_report"]
+    return jsonify({"ok": True, "rule": sanitize_rule_for_ui(rule), "rules": rem_only}), 201
 
 
 @app.post("/api/rules/preview")
@@ -1207,7 +1235,6 @@ def api_unmatched():
             raw_items.append(
                 {
                     "vin": raw_vin,
-                    "masked_vin": mask_vin(raw_vin),
                     "owner_id": str(enriched.get("owner_id") or "").strip(),
                     "customer_name": str(enriched.get("customer_name") or "").strip(),
                     "store_code": code,
@@ -1227,8 +1254,9 @@ def api_unmatched():
     linked_items = enrich_records_entity_links(raw_items, host_header=host_hdr)
     items = [
         {
-            "vin": it["masked_vin"],
+            "vin": it["vin"],
             "full_vin": it["vin"],
+            "masked_vin": it["vin"],
             "owner_id": it.get("owner_id") or "",
             "customer_name": it.get("customer_name") or "",
             "vehicle_url": it.get("vehicle_url") or "",
@@ -1672,7 +1700,7 @@ def api_sync():
 @app.get("/api/settings")
 def api_settings_get():
     settings = load_settings()
-    return jsonify({"ok": True, "settings": settings, "feishu_todo": get_todo_config(settings)})
+    return jsonify({"ok": True, "settings": sanitize_settings_for_ui(settings), "feishu_todo": get_todo_config(settings)})
 
 
 @app.post("/api/settings")
@@ -1684,7 +1712,7 @@ def api_settings():
         settings = save_settings(body)
     except (ValueError, TypeError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": True, "settings": settings, "feishu_todo": get_todo_config(settings)})
+    return jsonify({"ok": True, "settings": sanitize_settings_for_ui(settings), "feishu_todo": get_todo_config(settings)})
 
 
 @app.post("/api/run")
@@ -1707,7 +1735,11 @@ def api_run():
         )
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify(result)
+    if isinstance(result.get("items"), list):
+        for r_it in result["items"]:
+            if isinstance(r_it, dict) and isinstance(r_it.get("recipients"), list):
+                r_it["recipients"] = strip_staff_recipient_phones(r_it["recipients"])
+    return jsonify(mask_sensitive_obj(result))
 
 
 @app.post("/api/scheduler/start")

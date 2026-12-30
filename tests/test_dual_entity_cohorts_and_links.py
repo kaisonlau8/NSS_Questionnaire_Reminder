@@ -11,6 +11,7 @@ from pathlib import Path
 import app as app_module
 import nss.cohorts as cohorts_mod
 import nss.matching as matching_mod
+import nss.paths as paths_mod
 import nss.reminder as reminder_mod
 import nss.settings as settings_mod
 
@@ -104,6 +105,7 @@ def test_templates_enforce_two_step_entity_cascade_and_no_backtick_api_literals(
 def test_dual_entity_cohorts_person_base_rules_and_profile_links(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(settings_mod, "SETTINGS_PATH", tmp_path / "settings.json")
     monkeypatch.setattr(settings_mod, "SETTINGS_EXAMPLE_PATH", tmp_path / "settings.example.json")
+    monkeypatch.setattr(paths_mod, "NOTIFY_RULES_PATH", tmp_path / "heroclaw_notify_rules.json")
     monkeypatch.setattr(cohorts_mod, "COHORTS_CACHE_PATH", tmp_path / "cohorts_cache.json")
     monkeypatch.setattr(cohorts_mod, "COHORTS_RECORDS_CACHE_DIR", tmp_path / "cohorts_records")
     monkeypatch.setattr(reminder_mod, "SENT_PATH", tmp_path / "sent_log.json")
@@ -325,6 +327,7 @@ def test_local_fallback_vehicles_backfill_owner_and_vehicle_links_from_groups_sq
     monkeypatch.delenv("MHERO_GROUPS_URL", raising=False)
     monkeypatch.setattr(settings_mod, "SETTINGS_PATH", tmp_path / "settings.json")
     monkeypatch.setattr(settings_mod, "SETTINGS_EXAMPLE_PATH", tmp_path / "settings.example.json")
+    monkeypatch.setattr(paths_mod, "NOTIFY_RULES_PATH", tmp_path / "heroclaw_notify_rules.json")
     monkeypatch.setattr(cohorts_mod, "COHORTS_CACHE_PATH", tmp_path / "cohorts_cache.json")
     monkeypatch.setattr(cohorts_mod, "COHORTS_RECORDS_CACHE_DIR", tmp_path / "cohorts_records")
     cohorts_mod.clear_cohorts_memory_cache()
@@ -356,11 +359,11 @@ def test_local_fallback_vehicles_backfill_owner_and_vehicle_links_from_groups_sq
     assert row["vehicle_url"] == "https://sso-after-sales.m-hero.com/segments/vehicles/LSVSYNTH000008001"
     assert row["owner_url"] == "https://sso-after-sales.m-hero.com/segments/owners/CUST_SYN_8001"
 
-    # 2. /api/unmatched 保留脱敏 vin 兼容性的同时，提供 full_vin 与真实人/车专属档案直链
+    # 2. /api/unmatched 完整保留未脱敏 17 位 VIN 与车主姓名，并提供真实人/车专属档案直链
     unm_json = client.get("/api/unmatched", headers={"Host": "sso-after-sales.m-hero.com"}).get_json()
     assert unm_json["count"] == 1
     unm_item = unm_json["items"][0]
-    assert unm_item["vin"] == "LSV***8001"
+    assert unm_item["vin"] == "LSVSYNTH000008001"
     assert unm_item["full_vin"] == "LSVSYNTH000008001"
     assert unm_item["owner_id"] == "CUST_SYN_8001"
     assert unm_item["customer_name"] == "陈景明"

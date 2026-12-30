@@ -33,6 +33,7 @@ from nss.datasets import (
 )
 from nss.jsonutil import load_json, save_json
 from nss.paths import COHORTS_CACHE_PATH, COHORTS_RECORDS_CACHE_DIR, ensure_dirs
+from nss.privacy import mask_fields_dict, mask_phone, mask_sensitive_text, sanitize_vehicle_record
 from nss.time_utils import beijing_strftime
 from nss.vehicles import load_delivery_headers, load_vehicles
 
@@ -239,15 +240,16 @@ def enrich_records_entity_links(
 
         v_url = vehicle_profile_url(vin, host_header=host_header) if vin else ""
         o_url = owner_profile_url(oid, host_header=host_header) if oid else ""
-        out.append(
+        enriched_rec = sanitize_vehicle_record(
             {
                 **rec,
                 "owner_id": oid,
-                "customer_name": cname,
+                "customer_name": mask_sensitive_text(cname),
                 "vehicle_url": v_url,
                 "owner_url": o_url,
             }
         )
+        out.append(enriched_rec)
     return out
 
 
@@ -569,7 +571,8 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
     entity_type = infer_cohort_entity_type(cohort_id, raw.get("entity_type"))
     vin = str(raw.get("vin") or "").strip().upper()
     owner_id = str(raw.get("owner_id") or raw.get("customer_id") or "").strip()
-    customer_name = str(raw.get("customer_name") or raw.get("owner_name") or "").strip()
+    customer_name = mask_sensitive_text(str(raw.get("customer_name") or raw.get("owner_name") or "").strip())
+    phone_masked = mask_phone(raw.get("phone") or "")
     rec_key = str(raw.get("record_key") or (owner_id if entity_type == "person" else vin) or vin or owner_id).strip()
     delivery_date = str(
         raw.get("delivery_date")
@@ -587,8 +590,8 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
     store_name = str(raw.get("store") or raw.get("store_name") or raw.get("primary_store_name") or "").strip()
     store_code = str(raw.get("store_code") or raw.get("primary_store_code") or "").strip()
     region = str(raw.get("region") or raw.get("primary_region") or "").strip()
-    cf = _sparse_fields(raw.get("custom_fields"))
-    df = _sparse_fields(raw.get("delivery_fields"))
+    cf = mask_fields_dict(_sparse_fields(raw.get("custom_fields")))
+    df = mask_fields_dict(_sparse_fields(raw.get("delivery_fields")))
 
     # 将内置车主/车辆分群扩展属性同步到稀疏字段字典，方便条件筛选与模板引用
     target_ext = cf if (cf or not df) else df
@@ -612,6 +615,7 @@ def _normalize_cohort_record(raw: dict[str, Any], cohort_id: str) -> dict[str, A
         "entity_type": entity_type,
         "owner_id": owner_id,
         "customer_name": customer_name,
+        "phone": phone_masked,
         "owner_url": str(raw.get("owner_url") or (owner_profile_url(owner_id) if owner_id else "")),
         "vehicle_url": str(raw.get("vehicle_url") or (vehicle_profile_url(vin) if vin else "")),
         "vin": vin,

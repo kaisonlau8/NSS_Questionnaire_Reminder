@@ -61,11 +61,15 @@ def test_api_unmatched_lists_masked_vehicles_and_counts(monkeypatch, tmp_path):
     assert data["count"] == 3
     assert data["by_store_code"] == {"UNK1": 2, "": 1}
     assert [item["vin"] for item in data["items"]] == [
-        "LSV***0001",
-        "LSV***0002",
-        "LSV***0003",
+        "LSVUNMATCH0000001",
+        "LSVUNMATCH0000002",
+        "LSVUNMATCH0000003",
     ]
-    assert all("LSVUNMATCH" not in item["vin"] for item in data["items"])
+    assert [item["full_vin"] for item in data["items"]] == [
+        "LSVUNMATCH0000001",
+        "LSVUNMATCH0000002",
+        "LSVUNMATCH0000003",
+    ]
     first = data["items"][0]
     assert first["store_code"] == "UNK1"
     assert first["store"] == "DMS门店甲"
