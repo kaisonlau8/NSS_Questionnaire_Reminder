@@ -408,16 +408,21 @@ def build_dual(relation_path: Path, delivery_path: Path) -> tuple[list[dict[str,
 
 def _unknown_store_codes(vehicles: list[dict[str, Any]]) -> dict[str, Any]:
     from nss.bitable import load_stores  # 函数内导入，避免循环依赖
+    from nss.matching import is_store_groups_active, match_store
 
+    stores = load_stores()
+    sg_on = is_store_groups_active()
     known = {
         str(s.get("code") or "").strip().upper()
-        for s in load_stores()
+        for s in stores
         if str(s.get("code") or "").strip()
     }
     seen: list[str] = []
     for v in vehicles:
         code = str(v.get("store_code") or "").strip().upper()
         if not code or code in known or code in seen:
+            continue
+        if sg_on and match_store(str(v.get("store") or ""), stores, code) is not None:
             continue
         seen.append(code)
     return {"count": len(seen), "examples": seen[:20]}

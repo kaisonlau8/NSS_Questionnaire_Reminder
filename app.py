@@ -48,7 +48,7 @@ from nss.datasets import (  # noqa: E402
     update_dataset_meta,
 )
 from nss.eligibility import mask_vin  # noqa: E402
-from nss.matching import enrich_vehicles  # noqa: E402
+from nss.matching import enrich_vehicles, store_groups_signature  # noqa: E402
 from nss.national_recipients import (  # noqa: E402
     delete_national_recipient,
     list_national_recipients,
@@ -946,6 +946,7 @@ def api_rules_schema():
         id(vehicles),
         len(vehicles),
         len(stores),
+        store_groups_signature(),
         tuple(headers),
         len(cohort.get("fields") or []),
         str(participation.get("synced_at") or ""),

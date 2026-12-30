@@ -394,13 +394,27 @@ def _file_sig(raw_path: str) -> tuple[str, int, int] | None:
         return None
 
 
+def _active_groups_sig() -> tuple[str, int, int] | None:
+    explicit = os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip()
+    if explicit:
+        return _file_sig(explicit)
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return None
+    try:
+        from mhero_auth import store_groups as _sg
+
+        return _sg.snapshot_signature()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _load_live_contacts_bundle() -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]] | None:
     """当 MHERO_CONTACTS_EXPORT_PATH 存在时，按文件 mtime 实时热读猛士联络人共享快照（并融合分群快照）。"""
     export_file = os.getenv("MHERO_CONTACTS_EXPORT_PATH", "").strip()
     c_sig = _file_sig(export_file)
     if c_sig is None:
         return None
-    g_sig = _file_sig(os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip())
+    g_sig = _active_groups_sig()
     sig = (c_sig, g_sig)
     if _LIVE_CONTACTS_CACHE.get("sig") == sig and _LIVE_CONTACTS_CACHE.get("stores"):
         return (
@@ -453,13 +467,15 @@ def _load_live_contacts_bundle() -> tuple[list[dict[str, Any]], list[dict[str, A
             if sup["name"] or sup["open_id"] or sup["phone"]:
                 supervisors_list.append(sup)
             g_meta = groups_by_code.get(code) or {}
+            eff_name = field_text(g_meta.get("name")) or name
+            eff_region = field_text(g_meta.get("region")) or field_text(raw.get("region"))
             stores.append(
                 {
-                    "name": name,
+                    "name": eff_name,
                     "aliases": list(g_meta.get("aliases") or []),
                     "segments": list(g_meta.get("segments") or []),
                     "code": code,
-                    "region": normalize_region(field_text(raw.get("region"))),
+                    "region": normalize_region(eff_region),
                     "managers": managers,
                     "primary_manager": dict(managers[0]) if managers else {},
                     "supervisors": supervisors_list,
@@ -629,6 +645,15 @@ def _fetch_contacts_payload() -> dict[str, Any]:
 
 def _load_groups_snapshot() -> dict[str, Any]:
     """可选读取「门店与用户分群（m-hero-groups）」快照，为门店补充统一分群与旧店别名。"""
+    if not os.getenv("PYTEST_CURRENT_TEST") or os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip():
+        try:
+            from mhero_auth import store_groups as _sg
+
+            snap = _sg.load_snapshot()
+            if isinstance(snap, dict) and isinstance(snap.get("stores"), list) and snap.get("stores"):
+                return snap
+        except Exception:  # noqa: BLE001
+            pass
     export_file = os.getenv("MHERO_GROUPS_EXPORT_PATH", "").strip()
     if export_file:
         path = Path(export_file).expanduser()
@@ -698,13 +723,15 @@ def fetch_stores_from_contacts() -> list[dict[str, Any]]:
         if sup["name"] or sup["open_id"] or sup["phone"]:
             supervisors.append(sup)
         g_meta = groups_by_code.get(code) or {}
+        eff_name = field_text(g_meta.get("name")) or name
+        eff_region = field_text(g_meta.get("region")) or field_text(raw.get("region"))
         stores.append(
             {
-                "name": name,
+                "name": eff_name,
                 "aliases": list(g_meta.get("aliases") or []),
                 "segments": list(g_meta.get("segments") or []),
                 "code": code,
-                "region": normalize_region(field_text(raw.get("region"))),
+                "region": normalize_region(eff_region),
                 "managers": managers,
                 "primary_manager": dict(managers[0]) if managers else {},
                 "supervisors": supervisors,

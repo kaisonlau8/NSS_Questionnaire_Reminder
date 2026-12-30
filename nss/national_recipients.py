@@ -219,9 +219,15 @@ def _build_directory_index_uncached() -> dict[str, Any]:
             for st in c_doc.get("stores") or []:
                 if not isinstance(st, dict):
                     continue
+                if str(st.get("status") or "active").strip().lower() == "retired":
+                    continue
                 st_name = str(st.get("name") or st.get("store_name") or "").strip()
                 st_reg = str(st.get("region") or "").strip()
-                for mgr in st.get("managers") or st.get("contacts") or []:
+                raw_mgrs = st.get("service_managers")
+                if not isinstance(raw_mgrs, list):
+                    single_mgr = st.get("service_manager")
+                    raw_mgrs = [single_mgr] if isinstance(single_mgr, dict) else (st.get("managers") or st.get("contacts") or [])
+                for mgr in raw_mgrs:
                     if isinstance(mgr, dict):
                         _register(
                             name=str(mgr.get("name") or ""),
@@ -231,7 +237,11 @@ def _build_directory_index_uncached() -> dict[str, Any]:
                             region=st_reg,
                             store_name=st_name,
                         )
-                for sup in st.get("supervisors") or []:
+                raw_sups = st.get("supervisors")
+                if not isinstance(raw_sups, list):
+                    single_sup = st.get("supervisor")
+                    raw_sups = [single_sup] if isinstance(single_sup, dict) else []
+                for sup in raw_sups:
                     if isinstance(sup, dict):
                         _register(
                             name=str(sup.get("name") or ""),
