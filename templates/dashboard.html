@@ -59,11 +59,24 @@
       transition: border-color var(--ds-motion-fast), transform var(--ds-motion-fast);
       text-decoration: none; color: inherit;
     }
+    .nss-kpi-grid a.stat,
+    .nss-kpi-grid a.stat:hover,
+    .nss-kpi-grid a.stat:focus-visible { text-decoration: none; }
     .nss-kpi-grid .stat .num { min-height: 36px; display: flex; align-items: center; justify-content: center; line-height: 1.15; }
-    .nss-kpi-grid .stat .label { margin-top: 4px; line-height: 1.3; }
+    .nss-kpi-grid .stat .label {
+      margin-top: 4px; line-height: 1.3;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      white-space: nowrap;
+    }
+    .nss-kpi-grid .stat .stat-arrow {
+      width: 12px; height: 12px; flex: 0 0 auto;
+      color: var(--color-foreground-icon-secondary);
+      transition: transform var(--ds-motion-fast), color var(--ds-motion-fast);
+    }
     .nss-kpi-grid .stat.is-clickable { cursor: pointer; }
     @media (hover: hover) {
       .nss-kpi-grid .stat.is-clickable:hover { border-color: var(--color-accent-400); }
+      .nss-kpi-grid .stat.is-clickable:hover .stat-arrow { color: var(--ant-primary); transform: translateX(2px); }
     }
     .nss-kpi-grid .stat-accent .num { color: var(--ant-primary); }
     @media (max-width: 960px) { .nss-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -364,9 +377,9 @@
             <div class="stat"><div class="num" id="s-due">{{ status.due_matched_today }}</div><div class="label">今日命中</div></div>
             <div class="stat stat-accent"><div class="num" id="s-eligible">{{ status.due_eligible_today }}</div><div class="label">今日可发</div></div>
             <div class="stat"><div class="num" id="s-sent">{{ status.sent_today }}</div><div class="label">今日已发</div></div>
-            <a class="stat is-clickable" href="/notifications">
+            <a class="stat is-clickable" href="/notifications" data-ds-link="off">
               <div class="num" id="s-rules">{{ status.rules_summary.enabled }}/{{ status.rules_summary.total }}</div>
-              <div class="label">启用回访规则</div>
+              <div class="label">启用回访规则<svg class="ai stat-arrow" aria-hidden="true"><use href="#i-right"/></svg></div>
             </a>
             <div class="stat"><div class="num" id="s-next" style="font-size:18px">{{ status.next_due_date or '—' }}</div><div class="label">下一提醒日</div></div>
           </div>

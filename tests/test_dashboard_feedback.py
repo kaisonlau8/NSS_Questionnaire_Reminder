@@ -310,3 +310,11 @@ def test_nss_heroclaw_notifications_and_routing(tmp_path, monkeypatch):
     assert any(b.get("channel") == "notify" and b.get("sub_type") == "interactive" and b.get("open_id") == "ou_mgr_9" and b.get("store_name") == "武汉光谷店" for b in send_bodies)
     assert any(b.get("channel") == "todo" and b.get("open_id") == "ou_mgr_9" and b["todo"]["summary"] == "跟进NSS回访：武汉光谷店" for b in send_bodies)
     assert not any(b.get("open_id") == "ou_sup_9" for b in send_bodies)
+
+
+def test_kpi_rules_card_prevents_ds_link_icon_wrapping_and_hover_underline():
+    assert '<a class="stat is-clickable" href="/notifications" data-ds-link="off">' in HTML
+    assert '<div class="label">启用回访规则<svg class="ai stat-arrow" aria-hidden="true"><use href="#i-right"/></svg></div>' in HTML
+    assert ".nss-kpi-grid a.stat:hover" in HTML
+    assert "white-space: nowrap;" in HTML
+
