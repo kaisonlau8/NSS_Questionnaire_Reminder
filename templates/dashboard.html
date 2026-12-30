@@ -381,7 +381,7 @@
               <div class="num" id="s-rules">{{ status.rules_summary.enabled }}/{{ status.rules_summary.total }}</div>
               <div class="label">启用回访规则<svg class="ai stat-arrow" aria-hidden="true"><use href="#i-right"/></svg></div>
             </a>
-            <div class="stat"><div class="num" id="s-next" style="font-size:18px">{{ status.next_due_date or '—' }}</div><div class="label">下一提醒日</div></div>
+            <div class="stat"><div class="num" id="s-next" style="font-size:18px;line-height:1.4">{{ status.next_due_date or '—' }}</div><div class="label">下一提醒日</div></div>
           </div>
 
           <div class="ant-card">
