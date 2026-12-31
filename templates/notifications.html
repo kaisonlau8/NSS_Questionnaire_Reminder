@@ -860,8 +860,8 @@
           <div class="ed-field">
             <label for="test-mode">测试模式</label>
             <select id="test-mode" class="ant-select">
-              <option value="real">真实测试发送（仅发给下方所选单人，绝不群发）</option>
-              <option value="dry">演练验证（仅校验渲染模板，不发真实飞书）</option>
+              <option value="real">单人实发验证（仅投递至下方所选接收人，不触发群发）</option>
+              <option value="dry">模板演练验证（仅校验模板渲染结果，不发送飞书消息）</option>
             </select>
           </div>
           <div id="test-recipient-wrap" style="display:flex;flex-direction:column;gap:8px">
@@ -2513,7 +2513,7 @@
         renderRules();
         renderAuditTable();
         closeDrawer();
-        toast("success", "通知规则已保存并同步至通知控制台");
+        toast("success", "通知规则配置已保存");
       } catch (err) {
         toast("error", err.message);
       }

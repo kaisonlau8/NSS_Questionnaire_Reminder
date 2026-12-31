@@ -49,7 +49,7 @@
       border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1;
       background: var(--color-pill-tab-blue-selected-background); color: var(--ant-primary);
     }
-    .nav-pill-warn { background: var(--ant-color-warning-bg, #fff7e6); color: var(--ant-color-warning, #d46b08); }
+    .nav-pill-warn { background: #fef3c7; color: #92400e; }
     .nav-pill[hidden] { display: none !important; }
 
     /* Spin 结构兜底：嵌套加载容器内的 .ant-spin 仅在 spinning 时显示 */
@@ -112,10 +112,13 @@
     }
 
     /* 到期表筛选区 */
-    .due-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .due-toolbar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
     .due-toolbar .ant-select { min-width: 175px; max-width: 265px; }
     .due-toolbar #due-entity-filter { min-width: 132px; max-width: 160px; }
     .due-toolbar .ant-input, .due-toolbar .ant-select, .due-toolbar .ant-btn { height: 36px; box-sizing: border-box; }
+    .ant-filter-bar .ant-filter-item > #due-search { flex: 1 1 240px; width: 100%; min-width: min(240px, 100%); box-sizing: border-box; }
+    .ant-filter-bar .ant-filter-item > #cohort-vehicle-search { flex: 1 1 280px; width: 100%; min-width: min(280px, 100%); box-sizing: border-box; }
+    .ant-card-body .tw.ant-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
     .entity-link {
       color: var(--ant-primary, #2563eb);
       text-decoration: none;
@@ -454,12 +457,12 @@
                   </div>
                 </div>
                 <div class="ant-filter-item">
-                  <label for="due-region-filter">大区</label>
-                  <select class="ant-select" id="due-region-filter" onchange="renderDueFiltered()" style="min-width:110px">
-                    <option value="">全部大区</option>
+                  <label for="due-region-filter">售后区域</label>
+                  <select class="ant-select" id="due-region-filter" onchange="renderDueFiltered()" style="min-width:128px">
+                    <option value="">全部售后区域</option>
                   </select>
                 </div>
-                <div class="ant-filter-item" style="flex:1 1 200px">
+                <div class="ant-filter-item" style="flex:1 1 260px">
                   <label for="due-search">搜索</label>
                   <input class="ant-input" type="search" id="due-search" placeholder="车架号 / 门店 / 车系 / 服务经理" oninput="renderDueFiltered()">
                 </div>
@@ -601,7 +604,7 @@
               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
                 <input type="file" id="file-survey-list" accept=".xlsx,.csv" hidden onchange="onSurveyFilePicked()">
                 <button type="button" class="ant-btn" onclick="document.getElementById('file-survey-list').click()">
-                  <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg><span id="survey-file-label">选择问卷已参与名单（.xlsx / .csv）</span>
+                  <svg class="ai" aria-hidden="true"><use href="#i-file-excel"/></svg><span id="survey-file-label">选择问卷已参与名单表格</span>
                 </button>
                 <select id="survey-import-mode" class="ant-select" style="width:auto;min-width:220px" aria-label="导入合并方式">
                   <option value="merge">合并追加至现有已参与名单（推荐）</option>
@@ -664,7 +667,7 @@
                     <option value="participated">已参与问卷</option>
                   </select>
                 </div>
-                <div class="ant-filter-item" style="flex:1 1 220px">
+                <div class="ant-filter-item" style="flex:1 1 300px">
                   <label for="cohort-vehicle-search">搜索</label>
                   <input class="ant-input" type="search" id="cohort-vehicle-search" placeholder="搜索门店 / 店代码 / 区域 / 车系 / 服务经理" oninput="scheduleCohortSearch()">
                 </div>
@@ -717,7 +720,7 @@
                 <input class="ant-input" type="search" id="store-search" placeholder="筛选店代码 / 店名称 / 区域 / 督导 / 服务经理" oninput="renderStoresFiltered()" style="width:100%;max-width:440px">
               </div>
               <div class="tw ant-table-wrap ds-collapse" data-ds-title="在网门店与联系人"><table><thead><tr><th>店代码</th><th data-card-title>店名称</th><th>区域</th><th>督导</th><th>售后负责人</th></tr></thead>
-                <tbody id="store-body"><tr><td colspan="5" class="muted">尚未同步</td></tr></tbody>
+                <tbody id="store-body"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
               </table></div>
             </div>
           </div>
@@ -728,7 +731,7 @@
             <div class="ant-card-head"><h2 class="ant-card-head-title">最近提醒执行记录</h2></div>
             <div class="ant-card-body">
               <div class="tw ant-table-wrap ds-collapse" data-ds-title="最近提醒执行记录"><table><thead><tr><th data-card-title>时间</th><th>规则</th><th>日期</th><th>命中</th><th>已发</th><th>跳过</th><th>失败</th><th>未匹配</th></tr></thead>
-                <tbody id="log-body"><tr><td colspan="8" class="muted">暂无</td></tr></tbody>
+                <tbody id="log-body"><tr><td colspan="8" class="muted">暂无执行记录</td></tr></tbody>
               </table></div>
             </div>
           </div>
@@ -761,7 +764,7 @@
         </div>
         <div class="modal-body" id="msg-modal-body"></div>
         <div class="modal-foot">
-          <button type="button" class="ant-btn ant-btn-primary" onclick="closeModal('msg-preview-modal')">知道了</button>
+          <button type="button" class="ant-btn ant-btn-primary" onclick="closeModal('msg-preview-modal')">关闭</button>
         </div>
       </div>
     </div>
@@ -1167,21 +1170,21 @@
       const dot = document.getElementById("sched-dot");
       if (dot) dot.classList.toggle("is-on", !!sch.running);
       document.getElementById("status-line").textContent =
-        `现在 ${s.now} · 底表更新 ${s.vehicles?.imported_at || "未导入"} · 定时 ${sch.running ? "运行中" : "已停"}${sch.last_error ? " · 最近异常 " + sch.last_error : ""}`;
+        `当前时间 ${s.now} · 档案更新于 ${s.vehicles?.imported_at || "待导入"} · 定时调度${sch.running ? "运行中" : "已停止"}${sch.last_error ? " · 最近异常：" + sch.last_error : ""}`;
 
       const sync = s.sync || {};
       const sp = s.survey_participation || {};
       renderSurveyParticipationSummary(sp);
       const spText = sp.synced_at
         ? (sp.last_error
-          ? `问卷参与状态同步异常：${sp.last_error} · 沿用 ${sp.synced_at} 数据`
-          : `问卷参与名单 ${sp.synced_at} · 已参与 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 有售后 NPS 打分 ${sp.aftersales_nps_scored_count ?? 0}`)
-        : "问卷参与名单尚未同步或导入";
+          ? `问卷参与记录更新异常：${sp.last_error} · 当前沿用 ${sp.synced_at} 数据`
+          : `问卷参与名单 ${sp.synced_at} · 已参与 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 已评售后 NPS ${sp.aftersales_nps_scored_count ?? 0}`)
+        : "问卷参与名单暂未导入";
       const syncHintEl = document.getElementById("sync-hint");
       const syncWarn = !sync.synced_at || !!sp.last_error;
-      const unsyncedPrompt = "门店联系人待定时自动同步";
+      const unsyncedPrompt = "门店联系人名录待更新";
       const syncText = sync.synced_at
-        ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
+        ? `名录更新于 ${sync.synced_at} · 在网门店 ${sync.store_count || 0} 家 · 服务督导 ${sync.supervisor_count || 0} 人 · ${spText}`
         : `${unsyncedPrompt} · ${spText}`;
       syncHintEl.className = "sync-hint-row" + (syncWarn ? " is-warn" : "");
       syncHintEl.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#${syncWarn ? "i-exclamation-circle" : "i-info-circle"}"/></svg><span>${DS.escapeHtml(syncText)}</span>`;
@@ -1398,7 +1401,7 @@
       const regSel = document.getElementById("due-region-filter");
       if (regSel) {
         const prev = regSel.value;
-        regSel.innerHTML = '<option value="">全部大区</option>' + Array.from(regions).sort().map(r => `<option value="${DS.escapeHtml(r)}">${DS.escapeHtml(r)}</option>`).join("");
+        regSel.innerHTML = '<option value="">全部售后区域</option>' + Array.from(regions).sort().map(r => `<option value="${DS.escapeHtml(r)}">${DS.escapeHtml(r)}</option>`).join("");
         if (prev && regions.has(prev)) regSel.value = prev;
       }
       renderDueFiltered();
@@ -1603,7 +1606,7 @@
       const body = document.getElementById("log-body");
       if (!body) return;
       if (!items.length) {
-        body.innerHTML = '<tr><td colspan="8" class="muted">暂无</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="muted">暂无执行记录</td></tr>';
         return;
       }
       const ruleNameById = new Map();
@@ -1725,7 +1728,7 @@
         if (lbl) lbl.textContent = inp.files[0].name;
         if (btn) btn.disabled = false;
       } else {
-        if (lbl) lbl.textContent = "选择问卷已参与名单（.xlsx / .csv）";
+        if (lbl) lbl.textContent = "选择问卷已参与名单表格";
         if (btn) btn.disabled = true;
       }
     }

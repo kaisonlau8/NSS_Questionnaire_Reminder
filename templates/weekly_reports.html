@@ -24,7 +24,8 @@
     }
     .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; line-height: 1.4; }
     .ant-btn .ai { display: block; flex: 0 0 auto; }
-    .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; line-height: 1.45; }
+    .ant-table-wrap table td, .ant-table-wrap table th { vertical-align: middle; line-height: 1.45; font-variant-numeric: tabular-nums; }
+    .ant-table-wrap th.num, .ant-table-wrap td.num { text-align: right; font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -39,10 +40,10 @@
     </ul>
   </div></header>
 
-  <main class="container" data-ds-back="{{ url_for('index') }}" data-ds-back-label="控制台">
+  <main class="container" data-ds-back="{{ url_for('index') }}" data-ds-back-label="概览与发送">
     <header class="ant-page-header">
       <div class="ant-page-header-heading">
-        <h1>NSS 周报</h1>
+        <h1>NSS 问卷周报</h1>
       </div>
     </header>
 
@@ -68,8 +69,8 @@
             <thead>
               <tr>
                 <th data-card-title>周期起始（周一）</th>
-                <th>文件名</th>
-                <th>大小</th>
+                <th>报表名称</th>
+                <th class="num">文件大小</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -78,7 +79,7 @@
               <tr>
                 <td>{{ file.week_start }}</td>
                 <td>{{ file.name | ds_wbr_filename | safe }}</td>
-                <td>{{ file.size_kb }} KB</td>
+                <td class="num">{{ file.size_kb }} KB</td>
                 <td>
                   <a class="ant-btn ant-btn-sm ant-btn-primary" href="{{ url_for('download_weekly_report', filename=file.name) }}" download>
                     <svg class="ai" aria-hidden="true"><use href="#i-download"/></svg>下载 Excel
@@ -90,8 +91,8 @@
           </table>
         </div>
         {% else %}
-        <div class="ant-empty">
-          <div class="ant-empty-title">暂无周报文件</div>
+        <div class="ant-empty" style="padding:24px 0">
+          <div class="ant-empty-title">当前暂无已归档的周报文件</div>
         </div>
         {% endif %}
       </div>

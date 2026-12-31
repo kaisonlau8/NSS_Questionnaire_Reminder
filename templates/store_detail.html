@@ -320,7 +320,7 @@
                     {% if it.vin %}
                     <a class="entity-link is-vin" href="{{ it.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.vin }}</a>
                     {% else %}
-                    <span>{{ it.record_key or "-" }}</span>
+                    <span>{{ it.record_key or "—" }}</span>
                     {% endif %}
                     {% if it.owner_id %}
                     <span class="sub-muted">车主：<a class="entity-link" href="{{ it.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ it.customer_name or it.owner_id }}</a></span>
@@ -332,9 +332,9 @@
                     <span class="ant-tag">{{ it.rule_name }}</span>
                     <span class="sub-muted">+{{ it.rule_offset_days }}天 · {{ it.rule_time }}</span>
                   </td>
-                  <td>{{ it.delivery_date or "-" }}</td>
+                  <td>{{ it.delivery_date or "未登记" }}</td>
                   <td>
-                    {{ it.series_name or "-" }}
+                    {{ it.series_name or "未登记" }}
                     {% if it.data_type %}<span class="sub-muted">{{ it.data_type }}</span>{% endif %}
                   </td>
                   <td>
@@ -374,7 +374,7 @@
         <div class="ant-card-head">
           <h2 class="ant-card-head-title">本店回访底表车辆与车主明细</h2>
           <div class="ant-card-extra" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <input type="search" id="store-veh-search" class="ant-input" placeholder="筛选车架号 / 车主 / 车系 / 车牌" aria-label="筛选本店车辆" style="width:230px;height:34px">
+            <input type="search" id="store-veh-search" class="ant-input" placeholder="筛选车架号 / 车主 / 车系 / 车牌" aria-label="筛选本店车辆" style="width:240px;height:36px;padding:7px 12px;line-height:20px;box-sizing:border-box">
             <span class="ant-card-head-sub">显示 {{ kpis.vehicle_shown }} / {{ kpis.vehicle_total }} 台</span>
           </div>
         </div>
@@ -409,13 +409,13 @@
                     {% elif v.customer_name %}
                     {{ v.customer_name }}
                     {% else %}
-                    <span class="muted">-</span>
+                    <span class="muted">未登记</span>
                     {% endif %}
                   </td>
-                  <td>{{ v.plate or "-" }}</td>
-                  <td>{{ v.delivery_date or "-" }}</td>
+                  <td>{{ v.plate or "未上牌" }}</td>
+                  <td>{{ v.delivery_date or "未登记" }}</td>
                   <td>
-                    {{ v.series_name or "-" }}
+                    {{ v.series_name or "未登记" }}
                     {% if v.model %}<span class="sub-muted">{{ v.model }}</span>{% endif %}
                   </td>
                   <td>
@@ -459,12 +459,12 @@
               <tbody>
                 {% for lg in data.recent_logs %}
                 <tr>
-                  <td>{{ lg.sent_at or "-" }}</td>
+                  <td>{{ lg.sent_at or "—" }}</td>
                   <td>
                     {% if lg.vin %}
                     <a class="entity-link is-vin" href="{{ lg.vehicle_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.vin }}</a>
                     {% else %}
-                    <span>-</span>
+                    <span>—</span>
                     {% endif %}
                     {% if lg.owner_id %}
                     <span class="sub-muted">车主：<a class="entity-link" href="{{ lg.owner_url }}" target="_blank" rel="noopener" data-ds-link="off">{{ lg.customer_name or lg.owner_id }}</a></span>
@@ -473,8 +473,8 @@
                     {% endif %}
                   </td>
                   <td>{{ lg.rule_name or "回访提醒" }}</td>
-                  <td>{{ lg.due_date or "-" }}</td>
-                  <td>{{ lg.recipient_names|join("、") if lg.recipient_names else "-" }}</td>
+                  <td>{{ lg.due_date or "未记录" }}</td>
+                  <td>{{ lg.recipient_names|join("、") if lg.recipient_names else "未记录" }}</td>
                   <td>
                     <span class="ant-tag ant-tag-processing">飞书通知{% if lg.has_todo %} + 待办{% endif %}</span>
                   </td>
