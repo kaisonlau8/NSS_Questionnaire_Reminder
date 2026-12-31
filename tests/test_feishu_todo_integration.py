@@ -129,9 +129,9 @@ def test_nss_creates_feishu_todos_and_persists_task_guids_and_force_upserts(
     assert len(post_bodies) == 2
     assert "猛士示例北京交付中心" in post_bodies[0]["summary"]
     assert "012345" in post_bodies[0]["summary"]
-    assert post_bodies[0]["origin"]["href"]["url"] == "https://sso-after-sales.m-hero.com/nss/?date=2026-01-01"
-    assert post_bodies[0]["origin"]["href"]["title"] == "进入 NSS 问卷提醒"
-    assert "进入 NSS 问卷提醒：https://sso-after-sales.m-hero.com/nss/?date=2026-01-01" in post_bodies[0]["description"]
+    assert post_bodies[0]["origin"]["href"]["url"] == "https://sso-after-sales.m-hero.com/nss/stores/DEMO001"
+    assert post_bodies[0]["origin"]["href"]["title"] == "查看待回访名单"
+    assert "查看待回访名单：https://sso-after-sales.m-hero.com/nss/stores/DEMO001" in post_bodies[0]["description"]
     assert post_bodies[0]["members"] == [{"id": "ou_mgr_1", "type": "user", "role": "assignee"}]
 
     # 第二次普通运行：已去重跳过，不新增 IM 也不新增 Todo

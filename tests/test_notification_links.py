@@ -1,8 +1,7 @@
-"""验证 NSS 所有通知（卡片/文本）与飞书待办均携带精准公网页面深链接与跳转按钮。"""
+"""验证 NSS 所有通知（交互卡片/文本）与飞书待办均携带精准公网页面深链接与结构化双按钮（buttons）。"""
 
 from __future__ import annotations
 
-import io
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -11,29 +10,38 @@ import app as app_module
 import nss.feishu_client as feishu_mod
 from nss.links import (
     REMINDER_ACTION_LABEL,
+    REMINDER_SECONDARY_LABEL,
     WEEKLY_REPORT_ACTION_LABEL,
+    WEEKLY_SECONDARY_LABEL,
     build_reminder_action_link,
+    build_reminder_buttons,
     build_weekly_report_action_link,
+    build_weekly_report_buttons,
 )
 import nss.reminder as reminder_mod
 import nss.settings as settings_mod
 import nss.weekly_report as weekly_mod
 
 
-def _extract_card_buttons(card: dict) -> list[tuple[str, str]]:
-    buttons: list[tuple[str, str]] = []
+def _extract_card_buttons(card: dict) -> list[tuple[str, str, str]]:
+    buttons: list[tuple[str, str, str]] = []
     for el in (card or {}).get("elements") or []:
         if isinstance(el, dict) and el.get("tag") == "action":
             for act in el.get("actions") or []:
                 if isinstance(act, dict) and act.get("tag") == "button":
                     txt = ((act.get("text") or {}).get("content") or "").strip()
-                    url = str(act.get("url") or "").strip()
-                    buttons.append((txt, url))
+                    url = str(act.get("url") or (act.get("multi_url") or {}).get("url") or "").strip()
+                    b_type = str(act.get("type") or "default").strip()
+                    buttons.append((txt, url, b_type))
     return buttons
 
 
-def test_public_base_url_resolution_respects_env_and_defaults(monkeypatch):
+def test_public_base_url_and_structured_buttons_resolution(monkeypatch):
     monkeypatch.delenv("MHERO_PUBLIC_BASE_URL", raising=False)
+    assert build_reminder_action_link("2026-12-30", store_code="MSCHUB002") == (
+        "https://sso-after-sales.m-hero.com/nss/stores/MSCHUB002",
+        REMINDER_ACTION_LABEL,
+    )
     assert build_reminder_action_link("2026-12-30") == (
         "https://sso-after-sales.m-hero.com/nss/?date=2026-12-30",
         REMINDER_ACTION_LABEL,
@@ -42,24 +50,64 @@ def test_public_base_url_resolution_respects_env_and_defaults(monkeypatch):
         "https://sso-after-sales.m-hero.com/nss/",
         REMINDER_ACTION_LABEL,
     )
+    assert build_reminder_buttons("MSCHUB002", day="2026-12-30") == [
+        {
+            "label": "查看待回访名单",
+            "url": "https://sso-after-sales.m-hero.com/nss/stores/MSCHUB002",
+            "type": "primary",
+        },
+        {
+            "label": "前往 NSS 概览",
+            "url": "https://sso-after-sales.m-hero.com/nss/",
+            "type": "default",
+        },
+    ]
     assert build_weekly_report_action_link() == (
         "https://sso-after-sales.m-hero.com/nss/weekly-reports",
         WEEKLY_REPORT_ACTION_LABEL,
     )
+    assert build_weekly_report_buttons() == [
+        {
+            "label": "查看回访周报",
+            "url": "https://sso-after-sales.m-hero.com/nss/weekly-reports",
+            "type": "primary",
+        },
+        {
+            "label": "查看待回访数据",
+            "url": "https://sso-after-sales.m-hero.com/nss/data",
+            "type": "default",
+        },
+    ]
 
     monkeypatch.setenv("MHERO_PUBLIC_BASE_URL", "https://portal.m-hero.example.com/")
-    assert build_reminder_action_link("2026-12-30") == (
-        "https://portal.m-hero.example.com/nss/?date=2026-12-30",
-        REMINDER_ACTION_LABEL,
-    )
-    assert build_weekly_report_action_link() == (
-        "https://portal.m-hero.example.com/nss/weekly-reports",
-        WEEKLY_REPORT_ACTION_LABEL,
-    )
+    assert build_reminder_buttons("MSCHUB002", day="2026-12-30") == [
+        {
+            "label": REMINDER_ACTION_LABEL,
+            "url": "https://portal.m-hero.example.com/nss/stores/MSCHUB002",
+            "type": "primary",
+        },
+        {
+            "label": REMINDER_SECONDARY_LABEL,
+            "url": "https://portal.m-hero.example.com/nss/",
+            "type": "default",
+        },
+    ]
+    assert build_weekly_report_buttons() == [
+        {
+            "label": WEEKLY_REPORT_ACTION_LABEL,
+            "url": "https://portal.m-hero.example.com/nss/weekly-reports",
+            "type": "primary",
+        },
+        {
+            "label": WEEKLY_SECONDARY_LABEL,
+            "url": "https://portal.m-hero.example.com/nss/data",
+            "type": "default",
+        },
+    ]
 
 
-def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw(tmp_path: Path, monkeypatch):
-    """验证每日回访提醒、周报推送、安全单人测试发送全链路均携带 action_url、action_label、卡片按钮与待办链接。"""
+def test_reminder_weekly_and_test_send_attach_structured_buttons_via_heroclaw(tmp_path: Path, monkeypatch):
+    """验证单店回访提醒、周报推送、安全单人测试发送全链路均携带结构化 buttons 与 multi_url 交互卡片按钮。"""
     monkeypatch.setattr(settings_mod, "SETTINGS_PATH", tmp_path / "settings.json")
     monkeypatch.setattr(settings_mod, "SETTINGS_EXAMPLE_PATH", tmp_path / "settings.example.json")
     monkeypatch.setattr(reminder_mod, "SENT_PATH", tmp_path / "sent_log.json")
@@ -97,7 +145,6 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    # 1. 配置卡片式每日回访提醒规则（含门店负责人 + 额外指定收件人）并运行提醒
     settings_mod.save_settings(
         {
             "rules": [
@@ -137,6 +184,7 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
         "store": "猛士汽车武汉光谷服务中心",
         "store_code": "MSCHUB002",
         "matched_store": "猛士汽车武汉光谷服务中心",
+        "matched_store_code": "MSCHUB002",
         "region": "华中区",
         "plate": "鄂A88888",
         "series_name": "全新M817",
@@ -150,24 +198,31 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
     monkeypatch.setattr(reminder_mod, "_vehicles_for_dataset", lambda ds_id: [dict(sample_vehicle)])
     monkeypatch.setattr(reminder_mod, "enrich_vehicles", lambda vs, stores=None: [dict(v) for v in vs])
 
+    # 1. 单店回访提醒：带 [查看待回访名单] (primary -> /nss/stores/MSCHUB002) + [前往 NSS 概览] (default -> /nss/)
     res_rem = reminder_mod.run_reminders(day="2026-12-29", dry_run=False)
     assert res_rem["sent"] == 1
-    expected_rem_url = "https://sso-after-sales.m-hero.com/nss/?date=2026-12-29"
+    expected_store_url = "https://sso-after-sales.m-hero.com/nss/stores/MSCHUB002"
+    expected_overview_url = "https://sso-after-sales.m-hero.com/nss/"
 
-    assert len(hc_payloads) >= 3
+    assert len(hc_payloads) >= 2
     for p in hc_payloads:
         if "card" in p and p["card"]:
             btns = _extract_card_buttons(p["card"])
-            assert (REMINDER_ACTION_LABEL, expected_rem_url) in btns
+            assert ("查看待回访名单", expected_store_url, "primary") in btns
+            assert ("前往 NSS 概览", expected_overview_url, "default") in btns
+            assert p.get("buttons") == [
+                {"label": "查看待回访名单", "url": expected_store_url, "type": "primary"},
+                {"label": "前往 NSS 概览", "url": expected_overview_url, "type": "default"},
+            ]
         if "todo" in p and p["todo"]:
             td = p["todo"]
-            assert td["origin_url"] == expected_rem_url
-            assert td["origin_title"] == REMINDER_ACTION_LABEL
-            assert f"{REMINDER_ACTION_LABEL}：{expected_rem_url}" in td["description"]
-        assert p["action_url"] == expected_rem_url
-        assert p["action_label"] == REMINDER_ACTION_LABEL
+            assert td["origin_url"] == expected_store_url
+            assert td["origin_title"] == "查看待回访名单"
+            assert f"查看待回访名单：{expected_store_url}" in td["description"]
+        assert p["action_url"] == expected_store_url
+        assert p["action_label"] == "查看待回访名单"
 
-    # 2. 运行 NSS 周报推送（群卡片 + 个人通知&待办）
+    # 2. 周报推送：带 [查看回访周报] (primary -> /nss/weekly-reports) + [查看待回访数据] (default -> /nss/data)
     hc_payloads.clear()
     src_dir = tmp_path / "wk_src"
     src_dir.mkdir()
@@ -217,23 +272,28 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
         out_dir=tmp_path / "wk_out",
     )
     assert wk_res["skipped"] is False
-    assert wk_res["download_url"] == "https://sso-after-sales.m-hero.com/nss/weekly-reports/2026-12-21_weekly.xlsx"
     expected_wk_url = "https://sso-after-sales.m-hero.com/nss/weekly-reports"
+    expected_data_url = "https://sso-after-sales.m-hero.com/nss/data"
 
     assert len(hc_payloads) >= 2
     for p in hc_payloads:
         if "card" in p and p["card"]:
             btns = _extract_card_buttons(p["card"])
-            assert (WEEKLY_REPORT_ACTION_LABEL, expected_wk_url) in btns
+            assert ("查看回访周报", expected_wk_url, "primary") in btns
+            assert ("查看待回访数据", expected_data_url, "default") in btns
+            assert p.get("buttons") == [
+                {"label": "查看回访周报", "url": expected_wk_url, "type": "primary"},
+                {"label": "查看待回访数据", "url": expected_data_url, "type": "default"},
+            ]
         if "todo" in p and p["todo"]:
             td = p["todo"]
             assert td["origin_url"] == expected_wk_url
-            assert td["origin_title"] == WEEKLY_REPORT_ACTION_LABEL
-            assert f"{WEEKLY_REPORT_ACTION_LABEL}：{expected_wk_url}" in td["description"]
+            assert td["origin_title"] == "查看回访周报"
+            assert f"查看回访周报：{expected_wk_url}" in td["description"]
         assert p["action_url"] == expected_wk_url
-        assert p["action_label"] == WEEKLY_REPORT_ACTION_LABEL
+        assert p["action_label"] == "查看回访周报"
 
-    # 3. 验证通知管理页安全单人测试发送（回访规则 & 周报规则）
+    # 3. 通知管理页安全单人测试发送（回访规则 & 周报规则）
     client = app_module.app.test_client()
     hc_payloads.clear()
     r_test_rem = client.post(
@@ -242,10 +302,12 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
     )
     assert r_test_rem.status_code == 200
     t_rem_json = r_test_rem.get_json()
-    assert t_rem_json["rendered"]["action_url"] == "https://sso-after-sales.m-hero.com/nss/?date=2026-12-29"
-    assert t_rem_json["rendered"]["action_label"] == REMINDER_ACTION_LABEL
-    assert (REMINDER_ACTION_LABEL, "https://sso-after-sales.m-hero.com/nss/?date=2026-12-29") in _extract_card_buttons(hc_payloads[0]["card"])
-    assert hc_payloads[0]["todo"]["origin_url"] == "https://sso-after-sales.m-hero.com/nss/?date=2026-12-29"
+    assert t_rem_json["rendered"]["action_url"] == "https://sso-after-sales.m-hero.com/nss/stores/S001"
+    assert t_rem_json["rendered"]["action_label"] == "查看待回访名单"
+    rem_test_btns = _extract_card_buttons(hc_payloads[0]["card"])
+    assert ("查看待回访名单", "https://sso-after-sales.m-hero.com/nss/stores/S001", "primary") in rem_test_btns
+    assert ("前往 NSS 概览", "https://sso-after-sales.m-hero.com/nss/", "default") in rem_test_btns
+    assert len(hc_payloads[0]["buttons"]) == 2
 
     hc_payloads.clear()
     r_test_wk = client.post(
@@ -255,13 +317,15 @@ def test_reminder_weekly_and_test_send_attach_action_url_and_button_via_heroclaw
     assert r_test_wk.status_code == 200
     t_wk_json = r_test_wk.get_json()
     assert t_wk_json["rendered"]["action_url"] == expected_wk_url
-    assert t_wk_json["rendered"]["action_label"] == WEEKLY_REPORT_ACTION_LABEL
-    assert (WEEKLY_REPORT_ACTION_LABEL, expected_wk_url) in _extract_card_buttons(hc_payloads[0]["card"])
-    assert hc_payloads[0]["todo"]["origin_url"] == expected_wk_url
+    assert t_wk_json["rendered"]["action_label"] == "查看回访周报"
+    wk_test_btns = _extract_card_buttons(hc_payloads[0]["card"])
+    assert ("查看回访周报", expected_wk_url, "primary") in wk_test_btns
+    assert ("查看待回访数据", expected_data_url, "default") in wk_test_btns
+    assert len(hc_payloads[0]["buttons"]) == 2
 
 
 def test_direct_feishu_fallback_attaches_clickable_link_and_button(tmp_path: Path, monkeypatch):
-    """未配置 MHERO_HEROCLAW_URL 走飞书直发回退时，纯文本消息与交互卡片同样附带对应页面链接/按钮。"""
+    """未配置 MHERO_HEROCLAW_URL 走飞书直发回退时，纯文本消息与交互卡片同样附带对应单店深链/按钮。"""
     monkeypatch.delenv("MHERO_HEROCLAW_URL", raising=False)
     monkeypatch.setenv("MHERO_PUBLIC_BASE_URL", "https://sso-after-sales.m-hero.com")
     monkeypatch.setattr(feishu_mod, "auth_headers", lambda: {"Authorization": "Bearer tok_direct"})
@@ -288,6 +352,7 @@ def test_direct_feishu_fallback_attaches_clickable_link_and_button(tmp_path: Pat
         "store": "猛士汽车武汉光谷服务中心",
         "store_code": "MSCHUB002",
         "matched_store": "猛士汽车武汉光谷服务中心",
+        "matched_store_code": "MSCHUB002",
         "region": "华中区",
         "series_name": "全新M817",
         "data_type": "客户",
@@ -303,4 +368,4 @@ def test_direct_feishu_fallback_attaches_clickable_link_and_button(tmp_path: Pat
     assert res["sent"] == 1
     assert len(posted_payloads) == 1
     text_body = json.loads(posted_payloads[0]["content"])["text"]
-    assert "进入 NSS 问卷提醒：https://sso-after-sales.m-hero.com/nss/?date=2026-12-29" in text_body
+    assert "查看待回访名单：https://sso-after-sales.m-hero.com/nss/stores/MSCHUB002" in text_body

@@ -324,38 +324,9 @@
     .recip-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
     .recip-role { font-size: 11.5px; color: var(--color-text-secondary); margin-left: 4px; }
 
-    /* Toast & Notification */
-    .ant-message { top: 16px; }
-    .ant-message-notice { padding: 5px 8px; }
-    .ant-message-notice-content {
-      padding: 9px 15px; border-radius: 12px;
-      background: rgba(255, 255, 255, .96);
-      border: 1px solid var(--color-separator-border);
-      box-shadow: 0 10px 28px rgba(15, 23, 42, .12), 0 2px 6px rgba(15, 23, 42, .05);
-    }
-    .ant-message-custom-content { display: flex; align-items: center; gap: 9px; font-size: 13.5px; font-weight: 500; line-height: 1.45; color: var(--color-text-primary); }
-    .ant-message-custom-content .ai { margin-top: 0; width: 14px; height: 14px; display: block; }
-    .nss-toast-badge { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
-    .ant-message-success .nss-toast-badge { background: rgba(22, 163, 74, .12); color: #16a34a; }
-    .ant-message-error .nss-toast-badge { background: rgba(220, 38, 38, .12); color: #dc2626; }
-    .ant-message-warning .nss-toast-badge { background: rgba(217, 119, 6, .14); color: #d97706; }
-    .ant-message-info .nss-toast-badge { background: rgba(37, 99, 235, .12); color: var(--ant-primary); }
-
-    .ant-notification { top: 20px; right: 20px; width: 390px; }
-    .ant-notification-notice {
-      padding: 14px 16px; gap: 12px; border-radius: 14px;
-      background: rgba(255, 255, 255, .98);
-      border: 1px solid var(--color-separator-border);
-      box-shadow: 0 16px 40px rgba(15, 23, 42, .14);
-    }
-    .ant-notification-notice-icon { width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
-    .ant-notification-notice-icon .ai { width: 17px; height: 17px; display: block; }
-    .ant-notification-notice--success .ant-notification-notice-icon { background: rgba(22, 163, 74, .12); color: #16a34a; }
-    .ant-notification-notice--error .ant-notification-notice-icon { background: rgba(220, 38, 38, .12); color: #dc2626; }
-    .ant-notification-notice--warning .ant-notification-notice-icon { background: rgba(217, 119, 6, .14); color: #d97706; }
-    .ant-notification-notice--info .ant-notification-notice-icon { background: rgba(37, 99, 235, .12); color: var(--ant-primary); }
-    .ant-notification-notice-message { font-size: 14px; font-weight: 650; line-height: 1.4; color: var(--color-text-primary); margin-bottom: 3px; }
-    .ant-notification-notice-description { font-size: 12.5px; line-height: 1.55; color: var(--color-text-secondary); }
+    /* 固定浮层反馈层级（统一继承 ds/antd-lite.css + ds/feedback.js MheroFeedback，零文档流占位） */
+    .ant-message, .ant-notification { z-index: 1450; }
+    .ds-fb-modal-backdrop { z-index: 1420; }
   </style>
 </head>
 <body>
@@ -394,9 +365,13 @@
           </header>
 
           {% if nss_store_unbound %}
-          <div class="nss-banner is-warning ant-mb-2" id="store-unbound-banner">
-            <span class="nss-banner-icon"><svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg></span>
-            <div class="nss-banner-body">当前门店账号尚未绑定所属门店，暂无法展示门店回访数据，请联系管理员在权限管理中心完成门店绑定。</div>
+          <div class="ant-card" style="margin-bottom:16px">
+            <div class="ant-card-body">
+              <div class="ant-empty" style="padding:20px 16px">
+                <div class="ant-empty-title" style="line-height:1.45">当前门店账号尚未绑定所属门店</div>
+                <p style="margin:6px 0 0;color:var(--color-text-secondary,#64748b);font-size:13px;line-height:1.5">暂无法展示门店回访数据，请联系管理员在权限管理中心完成门店绑定。</p>
+              </div>
+            </div>
           </div>
           {% endif %}
 
@@ -421,7 +396,7 @@
 
           <div class="ant-card">
             <div class="ant-card-head">
-              <h2 class="ant-card-head-title">运行状态与同步</h2>
+              <h2 class="ant-card-head-title">运行状态</h2>
               <div class="ant-card-extra"><span class="ant-card-head-sub">门店 <span id="s-stores">{{ status.store_count }}</span> · 督导 <span id="s-supers">{{ status.supervisor_count }}</span></span></div>
             </div>
             <div class="ant-card-body">
@@ -435,7 +410,6 @@
                 </div>
                 {% if can_edit %}
                 <div class="ant-flex" style="flex-wrap:wrap">
-                  <button class="ant-btn ant-btn-primary" id="btn-sync" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
                   <button class="ant-btn" id="btn-sched-start" type="button" onclick="schedStart()"><svg class="ai" aria-hidden="true"><use href="#i-play-circle"/></svg>启动定时</button>
                   <button class="ant-btn" id="btn-sched-stop" type="button" onclick="schedStop()"><svg class="ai" aria-hidden="true"><use href="#i-stop"/></svg>停止定时</button>
                 </div>
@@ -464,15 +438,13 @@
                 <select class="ant-select" id="due-rule-filter" aria-label="按规则筛选" onchange="loadDue()">
                   <option value="">全部启用规则</option>
                 </select>
-                <button class="ant-btn" id="btn-due" type="button" onclick="loadDue()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>刷新列表</button>
                 {% if can_edit %}
                 <button class="ant-btn" id="btn-dry" type="button" onclick="runJob(true)"><svg class="ai" aria-hidden="true"><use href="#i-eye"/></svg>试算预览</button>
                 <button class="ant-btn ant-btn-primary" id="btn-send" type="button" onclick="askSendConfirm()"><svg class="ai" aria-hidden="true"><use href="#i-message"/></svg>立即发送</button>
                 {% endif %}
               </div>
-              <div id="run-hint" class="nss-banner ant-mt-2" hidden></div>
 
-              <form class="ant-filter-bar ant-mt-2" data-ds-filter-live onsubmit="return false">
+              <form class="ant-filter-bar ant-mt-2" data-ds-filter-live data-feedback-off onsubmit="return false">
                 <div class="ant-filter-item">
                   <div class="due-status-chips" id="due-status-chips">
                     <button type="button" class="status-chip is-active" data-status="all" onclick="setDueStatusFilter('all')">全部 <span class="cnt" id="cnt-all">0</span></button>
@@ -614,9 +586,6 @@
                 <svg class="ai" aria-hidden="true"><use href="#i-team"/></svg>前往门店与用户分群管理
               </a>
               {% endif %}
-              {% if can_edit %}
-              <button class="ant-btn ant-btn-primary" type="button" onclick="syncBitable()"><svg class="ai" aria-hidden="true"><use href="#i-reload"/></svg>同步门店 / 调研</button>
-              {% endif %}
             </div>
           </header>
 
@@ -656,7 +625,6 @@
                   </div>
                 </div>
               </div>
-              <div id="survey-import-hint" class="nss-banner ant-mt-2" hidden></div>
               {% else %}
               <span class="ant-tag">当前为只读查看视图</span>
               {% endif %}
@@ -685,7 +653,7 @@
                 <div class="cohort-kpi"><div class="v" id="ck-part">0</div><div class="l">已参与 NSS 问卷</div></div>
               </div>
 
-              <form class="ant-filter-bar ant-mb-2" onsubmit="return false">
+              <form class="ant-filter-bar ant-mb-2" data-feedback-off onsubmit="return false">
                 <div class="ant-filter-item">
                   <label for="cohort-filter-mode">筛选</label>
                   <select class="ant-select" id="cohort-filter-mode" onchange="loadCohortVehiclesPreview()">
@@ -768,7 +736,7 @@
         </section>
         {% endif %}
 
-        <footer class="ant-page-footer" style="text-align:center">猛士科技 · 交付服务部 · 服务运营 · 刘明轩开发</footer>
+        <footer class="ant-page-footer" style="text-align:center">猛士售后智能管理 · 交付服务部 · 刘明轩开发</footer>
       </div>
     </div>
   </div>
@@ -827,6 +795,7 @@
   <div id="ant-notification" class="ant-notification" aria-live="polite" aria-relevant="additions"></div>
   <script id="nss-initial-status" type="application/json">{{ (status_json or '{}')|safe }}</script>
   <script>{{ ds_cards()|safe }}</script>
+  <script>{{ ds_feedback()|safe }}</script>
   <script>
     const INITIAL_TAB = {{ (initial_tab or 'overview')|tojson }};
     const DEFAULT_COHORT_ID = "default-delivery";
@@ -1030,59 +999,24 @@
       el.textContent = "";
     }
     function showMessage(type, text) {
-      const root = document.getElementById("ant-message");
-      if (!root) return;
-      const t = MESSAGE_ICON[type] ? type : "info";
-      const notice = document.createElement("div");
-      notice.className = "ant-message-notice";
-      const content = document.createElement("div");
-      content.className = "ant-message-notice-content";
-      const custom = document.createElement("div");
-      custom.className = "ant-message-custom-content ant-message-" + t;
-      const badge = document.createElement("span");
-      badge.className = "nss-toast-badge";
-      badge.appendChild(svgIcon(MESSAGE_ICON[t]));
-      const label = document.createElement("span");
-      label.className = "ant-message-text";
-      label.textContent = String(text || "");
-      custom.append(badge, label);
-      content.appendChild(custom);
-      notice.appendChild(content);
-      root.appendChild(notice);
-      while (root.children.length > 3) root.removeChild(root.firstChild);
-      window.setTimeout(function () {
-        notice.classList.add("ant-message-notice-leave");
-        window.setTimeout(function () { notice.remove(); }, 200);
-      }, 3200);
+      const msg = String(text || "").trim();
+      if (!msg) return;
+      if (window.MheroFeedback && typeof window.MheroFeedback.toast === "function") {
+        window.MheroFeedback.toast(msg, type || "info");
+      }
     }
     function showNotification(type, title, description) {
-      const root = document.getElementById("ant-notification");
-      if (!root) return;
-      const t = MESSAGE_ICON[type] ? type : "info";
-      const notice = document.createElement("div");
-      notice.className = "ant-notification-notice ant-notification-notice--" + t;
-      const icon = document.createElement("span");
-      icon.className = "ant-notification-notice-icon";
-      icon.appendChild(svgIcon(MESSAGE_ICON[t]));
-      const body = document.createElement("div");
-      body.className = "ant-notification-notice-content";
-      const heading = document.createElement("div");
-      heading.className = "ant-notification-notice-message";
-      heading.textContent = String(title || "");
-      const desc = document.createElement("div");
-      desc.className = "ant-notification-notice-description";
-      desc.textContent = String(description || "");
-      body.append(heading, desc);
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "ant-notification-notice-close";
-      close.setAttribute("aria-label", "关闭");
-      close.appendChild(svgIcon("i-close"));
-      close.addEventListener("click", function () { notice.remove(); });
-      notice.append(icon, body, close);
-      root.appendChild(notice);
-      while (root.children.length > 3) root.removeChild(root.firstChild);
-      window.setTimeout(function () { notice.remove(); }, 4500);
+      const desc = String(description || "").trim();
+      const ttl = String(title || "").trim();
+      if (window.MheroFeedback && typeof window.MheroFeedback.modal === "function") {
+        window.MheroFeedback.modal({
+          title: ttl || undefined,
+          content: desc || ttl,
+          type: type || "info",
+        });
+      } else {
+        showMessage(type, (ttl ? ttl + "：" : "") + desc);
+      }
     }
     async function withLoading(btn, task) {
       if (!btn || btn.classList.contains("ant-btn-loading")) return;
@@ -1245,7 +1179,7 @@
         : "问卷参与名单尚未同步或导入";
       const syncHintEl = document.getElementById("sync-hint");
       const syncWarn = !sync.synced_at || !!sp.last_error;
-      const unsyncedPrompt = CAN_EDIT ? "门店联系人尚未同步，可点击右侧按钮更新" : "门店联系人尚未同步";
+      const unsyncedPrompt = "门店联系人待定时自动同步";
       const syncText = sync.synced_at
         ? `上次同步 ${sync.synced_at} · 门店 ${sync.store_count || 0} · 督导 ${sync.supervisor_count || 0} · ${spText}`
         : `${unsyncedPrompt} · ${spText}`;
@@ -1628,7 +1562,7 @@
         setBanner(
           summaryEl,
           "warning",
-          `尚未从「猛士联络人」同步门店名单（共 ${entries.length} 个店代码待核对）；同步门店后将自动核对。`,
+          `当前共有 ${entries.length} 个店代码待核对，门店名录更新后自动核对。`,
           { extraClass: "ant-mb-2" }
         );
       } else {
@@ -1810,7 +1744,6 @@
     async function uploadSurveyParticipation() {
       const inp = document.getElementById("file-survey-list");
       const btn = document.getElementById("btn-import-survey");
-      const hint = document.getElementById("survey-import-hint");
       if (!inp || !inp.files || !inp.files[0]) {
         showMessage("warning", "请先选择要导入的问卷已参与名单文件");
         return;
@@ -1831,14 +1764,12 @@
           function finish(err, res) {
             if (err) {
               renderUpload(file.name, 100, "exception");
-              setBanner(hint, "error", err, { extraClass: "ant-mt-2" });
               showMessage("error", err);
               resolve();
               return;
             }
             renderUpload(file.name, 100, "success");
             const msg = `本次识别已参与车辆 ${res.imported_vin_count} 台（新增 ${res.new_vin_count} 台），当前累计已参与名单共 ${res.total_participating_count} 台。`;
-            setBanner(hint, "success", msg, { extraClass: "ant-mt-2" });
             showNotification("success", "问卷已参与名单导入完成", msg);
             if (res.survey_participation) renderSurveyParticipationSummary(res.survey_participation);
             inp.value = "";
@@ -1860,7 +1791,7 @@
       });
     }
 
-    /* ==================== 全量刷新、同步、定时与发送 ==================== */
+    /* ==================== 数据加载、定时与发送 ==================== */
     async function refreshAll(opts) {
       const dueSpin = !!(opts && opts.dueSpin);
       if (dueSpin) setSpin(document.getElementById("due-spin"), true);
@@ -1899,39 +1830,14 @@
       }
     }
 
-    async function syncBitable() {
-      const hint = document.getElementById("sync-hint");
-      await withLoading(document.getElementById("btn-sync"), async () => {
-        hint.className = "sync-hint-row";
-        hint.innerHTML = '<svg class="ai anticon-spin" aria-hidden="true"><use href="#i-loading"/></svg><span>正在同步门店与飞书问卷记录…</span>';
-        try {
-          const data = await api("/api/sync", { method: "POST" });
-          const sp = data.survey_participation || {};
-          const spText = sp.synced_at
-            ? ` · 问卷已参与 ${sp.participated_count ?? 0}/${sp.vehicle_count ?? 0} · 有售后 NPS 打分 ${sp.aftersales_nps_scored_count ?? 0}`
-            : "";
-          const text = `同步完成 ${data.synced_at} · 门店 ${data.store_count} · 督导 ${data.supervisor_count}${spText}`;
-          hint.className = "sync-hint-row";
-          hint.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#i-check-circle"/></svg><span>${DS.escapeHtml(text)}</span>`;
-          showNotification("success", "同步完成", text);
-          await refreshAll();
-        } catch (e) {
-          hint.className = "sync-hint-row is-warn";
-          hint.innerHTML = `<svg class="ai" aria-hidden="true"><use href="#i-exclamation-circle"/></svg><span>${DS.escapeHtml(e.message)}</span>`;
-          showMessage("error", e.message);
-        }
-      });
-    }
-
     async function loadDue() {
-      await withLoading(document.getElementById("btn-due"), async () => {
-        try {
-          await refreshAll({ dueSpin: true });
-        } catch (e) {
-          document.getElementById("status-line").textContent = e.message;
-          showMessage("error", e.message);
-        }
-      });
+      try {
+        await refreshAll({ dueSpin: true });
+      } catch (e) {
+        const line = document.getElementById("status-line");
+        if (line) line.textContent = e.message;
+        showMessage("error", e.message);
+      }
     }
 
     function askSendConfirm() {
@@ -1970,9 +1876,10 @@
     async function runJob(dry) {
       const clicked = document.getElementById(dry ? "btn-dry" : "btn-send");
       const other = document.getElementById(dry ? "btn-send" : "btn-dry");
-      const hint = document.getElementById("run-hint");
       await withPair(clicked, other, async () => {
-        setBanner(hint, "info", dry ? "正在执行试算（不实际发送消息）…" : "正在发送飞书提醒…", { icon: "i-clock-circle", extraClass: "ant-mt-2" });
+        const pendingHandle = (window.MheroFeedback && typeof window.MheroFeedback.toast === "function")
+          ? window.MheroFeedback.toast(dry ? "正在执行试算（不实际发送消息）…" : "正在发送飞书提醒…", "loading")
+          : null;
         try {
           const date = document.getElementById("due-date").value;
           const entVal = document.getElementById("due-entity-filter")?.value || activeDueEntity || "vehicle";
@@ -1986,13 +1893,13 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
+          if (pendingHandle && typeof pendingHandle.close === "function") pendingHandle.close();
           const matchedCount = data.matched_count ?? Math.max(0, (data.due_count ?? 0) - (data.excluded ?? 0));
           const text = `${data.date} 命中 ${matchedCount} · 发送 ${data.sent} · 跳过 ${data.skipped} · 失败 ${data.failed} · 未匹配 ${data.unmatched}`;
-          setBanner(hint, data.failed ? "warning" : "success", (dry ? "试算结果：" : "发送结果：") + text, { extraClass: "ant-mt-2" });
           showNotification(data.failed ? "warning" : "success", dry ? "试算完成" : "发送完成", text);
           await refreshAll();
         } catch (e) {
-          setBanner(hint, "error", e.message, { extraClass: "ant-mt-2" });
+          if (pendingHandle && typeof pendingHandle.close === "function") pendingHandle.close();
           showMessage("error", e.message);
         }
       });

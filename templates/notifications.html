@@ -459,12 +459,9 @@
     }
     .confirm-target.is-warn { background: #fffbeb; border: 1px solid #fde68a; color: #78350f; }
 
-    /* Toast */
-    .ant-message { top: 16px; }
-    .ant-message-notice-content {
-      padding: 9px 15px; border-radius: 12px; background: rgba(255,255,255,.97);
-      border: 1px solid #ebebeb; box-shadow: 0 10px 28px rgba(15,23,42,.12);
-    }
+    /* 固定浮层反馈层级（统一继承 ds/antd-lite.css + ds/feedback.js MheroFeedback，零文档流占位） */
+    .ant-message, .ant-notification { z-index: 1450; }
+    .ds-fb-modal-backdrop { z-index: 1420; }
   </style>
 </head>
 <body>
@@ -554,7 +551,7 @@
       </div>
     </div>
 
-    <footer class="ant-page-footer" style="text-align:center">猛士科技 · 交付服务部 · 服务运营 · 刘明轩开发</footer>
+    <footer class="ant-page-footer" style="text-align:center">猛士售后智能管理 · 交付服务部 · 刘明轩开发</footer>
   </main>
 
   <!-- ==================== 统一规则编辑 / 查看侧滑抽屉（24px 留白 + Flex 滚动链） ==================== -->
@@ -565,7 +562,7 @@
         <h2 id="nm-drawer-title">配置通知规则</h2>
         <button type="button" class="ds-close" id="nm-drawer-close" aria-label="关闭"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <form id="nm-rule-form" novalidate>
+      <form id="nm-rule-form" data-feedback-off novalidate>
         <div class="drawer-body" id="nm-drawer-body">
           <input type="hidden" id="ed-id" value="">
           <input type="hidden" id="ed-kind" value="reminder">
@@ -807,7 +804,6 @@
           </section>
         </div>
         <div class="drawer-foot">
-          <div class="nss-banner is-error" id="ed-form-err" hidden style="flex:1 1 240px;padding:6px 10px"></div>
           <button type="button" class="ant-btn" id="nm-drawer-cancel">关闭</button>
           <button type="submit" class="ant-btn ant-btn-primary" id="nm-drawer-save">
             <svg class="ai" aria-hidden="true"><use href="#i-save"/></svg>保存通知规则
@@ -842,7 +838,6 @@
             </div>
           </details>
         </div>
-        <div class="nss-banner is-error" id="nat-err" hidden></div>
         <div id="nat-list-box" class="nat-list"></div>
       </div>
       <div class="modal-foot">
@@ -859,7 +854,7 @@
         <h3 id="nm-test-title">测试发送</h3>
         <button type="button" class="ds-close" data-close-modal="nm-test-modal" aria-label="关闭"><svg class="ai" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <form id="nm-test-form" novalidate>
+      <form id="nm-test-form" data-feedback-off novalidate>
         <div class="modal-body">
           <input type="hidden" id="test-rule-id" value="">
           <div class="ed-field">
@@ -882,7 +877,6 @@
               </div>
             </details>
           </div>
-          <div class="nss-banner is-error" id="test-err" hidden></div>
           <div class="live-card" id="test-result-box" hidden></div>
         </div>
         <div class="modal-foot">
@@ -916,6 +910,7 @@
 
   <script id="nss-notify-boot" type="application/json">{{ boot_json|safe }}</script>
   <script>{{ ds_cards()|safe }}</script>
+  <script>{{ ds_feedback()|safe }}</script>
   <script>
   (function(){
     "use strict";
@@ -996,23 +991,21 @@
     }
 
     function toast(type, text) {
-      var root = document.getElementById("ant-message");
-      if (!root) return;
-      var item = document.createElement("div");
-      item.className = "ant-message-notice";
-      var box = document.createElement("div");
-      box.className = "ant-message-notice-content";
-      box.style.color = type === "error" ? "#dc2626" : (type === "warning" ? "#d97706" : "#0f172a");
-      box.textContent = String(text || "");
-      item.appendChild(box);
-      root.appendChild(item);
-      while (root.children.length > 3) root.removeChild(root.firstChild);
-      setTimeout(function(){ item.remove(); }, 3400);
+      var msg = String(text || "").trim();
+      if (!msg) return;
+      if (window.MheroFeedback && typeof window.MheroFeedback.toast === "function") {
+        window.MheroFeedback.toast(msg, type || "info");
+      }
     }
 
     function setBannerText(id, text, tone) {
       var el = document.getElementById(id);
-      if (!el) return;
+      if (!el) {
+        if (text && (tone === "error" || tone === "warning")) {
+          toast(tone, text);
+        }
+        return;
+      }
       if (!text) {
         el.hidden = true;
         el.textContent = "";
@@ -2497,17 +2490,16 @@
       setBannerText("ed-form-err", "");
       var tplErr = syncPreviewAndValidate();
       if (tplErr) {
-        setBannerText("ed-form-err", tplErr, "error");
         toast("error", tplErr);
         return;
       }
       var payload = buildPayloadFromForm();
       if (!payload.name) {
-        setBannerText("ed-form-err", "请填写规则名称", "error");
+        toast("error", "请填写规则名称");
         return;
       }
       if (payload.rule_kind === "reminder" && !payload.cohort_id) {
-        setBannerText("ed-form-err", "请先选择目标实体及该实体下的目标数据集", "error");
+        toast("error", "请先选择目标实体及该实体下的目标数据集");
         return;
       }
       try {
@@ -2523,7 +2515,6 @@
         closeDrawer();
         toast("success", "通知规则已保存并同步至通知控制台");
       } catch (err) {
-        setBannerText("ed-form-err", err.message, "error");
         toast("error", err.message);
       }
     });

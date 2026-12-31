@@ -50,17 +50,18 @@ def test_dashboard_is_rule_driven_without_legacy_90_day_copy():
 
 
 def test_dashboard_wires_loading_spin_upload_and_toasts():
+    store_html = (ROOT / "templates" / "store_detail.html").read_text(encoding="utf-8")
     for marker in (
         'id="page-spin"',
         'id="due-spin"',
-        'id="btn-sync"',
         'id="btn-import-survey"',
-        'id="btn-due"',
         'id="btn-dry"',
         'id="btn-send"',
         'id="upload-progress"',
         'id="ant-message"',
         'id="ant-notification"',
+        "ds_feedback()",
+        "window.MheroFeedback",
         "function setButtonLoading",
         "function setSpin",
         "function showMessage",
@@ -68,6 +69,18 @@ def test_dashboard_wires_loading_spin_upload_and_toasts():
         "xhr.upload.onprogress",
     ):
         assert marker in HTML
+
+    # 全站模板接入 ds_feedback() 并统一更名为「猛士售后智能管理」，移除手动同步/手动刷新按钮及流内结果横幅
+    for tpl in (HTML, NOTIFY_HTML, WEEKLY_HTML, store_html):
+        assert "ds_feedback()" in tpl
+        assert "猛士售后智能管理" in tpl
+        assert "猛士服务运营" not in tpl
+        assert "服务运营 ·" not in tpl
+        for removed_manual in ('id="btn-sync"', 'id="btn-due"', "syncBitable(", "刷新列表", "同步门店 / 调研"):
+            assert removed_manual not in tpl
+    for removed_flow_banner in ('id="run-hint"', 'id="survey-import-hint"', 'id="store-unbound-banner"', 'id="ed-form-err"', 'id="nat-err"', 'id="test-err"'):
+        assert removed_flow_banner not in HTML
+        assert removed_flow_banner not in NOTIFY_HTML
 
 
 def test_dashboard_has_unmatched_vehicles_section():
@@ -84,7 +97,6 @@ def test_dashboard_has_unmatched_vehicles_section():
 
 
 def test_primary_actions_keep_existing_api_payloads_and_rule_apis():
-    assert 'api("/api/sync", { method: "POST" })' in HTML
     assert 'api("/api/scheduler/start", { method: "POST" })' in HTML
     assert 'api("/api/scheduler/stop", { method: "POST" })' in HTML
     assert 'api("/api/run"' in HTML
@@ -142,8 +154,9 @@ def test_dashboard_api_urls_compatible_with_nginx_prefix_sub_filter():
 
 
 def test_dashboard_toasts_banners_and_modals_use_semantic_styles():
-    assert "ant-message-custom-content ant-message-" in HTML
-    assert "ant-notification-notice--" in HTML
+    assert "MheroFeedback.toast" in HTML
+    assert "MheroFeedback.modal" in HTML
+    assert "MheroFeedback.toast" in NOTIFY_HTML
     assert "function setBanner(" in HTML
     assert "function syncBodyScrollLock(" in HTML
     assert "function syncScrollLock(" in NOTIFY_HTML

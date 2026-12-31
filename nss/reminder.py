@@ -17,6 +17,7 @@ from nss.jsonutil import load_json, save_json
 from nss.links import (
     build_nss_feishu_card,
     build_reminder_action_link,
+    build_reminder_buttons,
     ensure_text_with_action_link,
     nss_dispatch_context,
     send_via_heroclaw,
@@ -771,7 +772,20 @@ def run_reminders(
             do_notify = delivery_mode in ("notify", "both")
             do_todo = delivery_mode in ("todo", "both")
 
-            rem_action_url, rem_action_label = build_reminder_action_link(v_due, configured_base=public_base_url)
+            eff_store_code = str(
+                vehicle.get("matched_store_code")
+                or ("" if vehicle.get("unmatched") else (vehicle.get("store_code") or ""))
+            ).strip().upper()
+            rem_buttons = build_reminder_buttons(
+                eff_store_code,
+                day=v_due,
+                configured_base=public_base_url,
+            )
+            rem_action_url, rem_action_label = build_reminder_action_link(
+                v_due,
+                store_code=eff_store_code,
+                configured_base=public_base_url,
+            )
             effective_text = text
             effective_todo_desc = ensure_text_with_action_link(effective_text, rem_action_url, rem_action_label)
             effective_title = render_rule_title(rule, vehicle, due_date=v_due)
@@ -779,9 +793,10 @@ def run_reminders(
                 build_nss_feishu_card(
                     effective_title,
                     effective_text,
-                    footer="NSS 问卷提醒 · HeroClaw",
+                    footer="猛士售后智能管理 · NSS 问卷提醒",
                     action_url=rem_action_url,
                     action_label=rem_action_label,
+                    buttons=rem_buttons,
                 )
                 if rule.get("msg_format") == "card"
                 else None
@@ -813,13 +828,14 @@ def run_reminders(
                         action_url=rem_action_url,
                         action_label=rem_action_label,
                         event_type="reminder_due",
+                        buttons=rem_buttons,
                         system_id="nss",
                         rule_id=str(rid or DEFAULT_RULE_ID),
                         scene=str(rname or "NSS 问卷提醒"),
                         recipient_name=str(rec.get("name") or ""),
                         recipient_role=str(rec.get("role") or ""),
                         region=str(vehicle.get("region") or ""),
-                        store_code=str(vehicle.get("store_code") or ""),
+                        store_code=eff_store_code or str(vehicle.get("store_code") or ""),
                         store_name=str(vehicle.get("store") or ""),
                         biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
                     ):
@@ -924,6 +940,7 @@ def run_reminders(
                             action_url=rem_action_url,
                             action_label=rem_action_label,
                             event_type="reminder_due",
+                            buttons=rem_buttons,
                             channel=delivery_mode,
                             sub_type="interactive" if effective_card is not None else "text",
                             scene=str(rname or "NSS 问卷提醒"),
@@ -933,7 +950,7 @@ def run_reminders(
                             recipient_name=c_name,
                             recipient_role="national",
                             region=str(vehicle.get("region") or ""),
-                            store_code=str(vehicle.get("store_code") or ""),
+                            store_code=eff_store_code or str(vehicle.get("store_code") or ""),
                             store_name=str(vehicle.get("store") or ""),
                             biz_key=f"{rid or DEFAULT_RULE_ID}:{rec_key}:{v_due}",
                             title=effective_title,
@@ -964,6 +981,7 @@ def run_reminders(
                             action_url=rem_action_url,
                             action_label=rem_action_label,
                             event_type="reminder_due",
+                            buttons=rem_buttons,
                             system_id="nss",
                         ):
                             if do_notify:

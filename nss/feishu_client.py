@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 from nss.jsonutil import load_json, save_json
 from nss.links import (
+    current_dispatch_buttons,
     current_dispatch_link,
     ensure_card_with_action_button,
     ensure_text_with_action_link,
@@ -67,10 +68,18 @@ def _heroclaw():
     return None
 
 
-def send_text_message(open_id: str, text: str, *, action_url: str = "", action_label: str = "") -> dict:
+def send_text_message(
+    open_id: str,
+    text: str,
+    *,
+    action_url: str = "",
+    action_label: str = "",
+    buttons: list[dict] | None = None,
+) -> dict:
     ctx_url, ctx_label, ctx_ev = current_dispatch_link()
-    eff_url = str(action_url or ctx_url or "").strip()
-    eff_label = str(action_label or ctx_label or "").strip()
+    eff_buttons = buttons if buttons is not None else current_dispatch_buttons()
+    eff_url = str(action_url or ctx_url or (eff_buttons[0]["url"] if eff_buttons else "")).strip()
+    eff_label = str(action_label or ctx_label or (eff_buttons[0]["label"] if eff_buttons else "")).strip()
     hc = _heroclaw()
     if hc is not None:
         res = send_via_heroclaw(
@@ -82,6 +91,7 @@ def send_text_message(open_id: str, text: str, *, action_url: str = "", action_l
             action_url=eff_url,
             action_label=eff_label,
             event_type=ctx_ev,
+            buttons=eff_buttons or None,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "飞书消息发送失败")
@@ -100,11 +110,23 @@ def send_text_message(open_id: str, text: str, *, action_url: str = "", action_l
     return data.get("data") or {}
 
 
-def send_card_message(open_id: str, card: dict, *, action_url: str = "", action_label: str = "") -> dict:
+def send_card_message(
+    open_id: str,
+    card: dict,
+    *,
+    action_url: str = "",
+    action_label: str = "",
+    buttons: list[dict] | None = None,
+) -> dict:
     ctx_url, ctx_label, ctx_ev = current_dispatch_link()
-    eff_url = str(action_url or ctx_url or "").strip()
-    eff_label = str(action_label or ctx_label or "").strip()
-    final_card = ensure_card_with_action_button(card, eff_url, eff_label) if eff_url else card
+    eff_buttons = buttons if buttons is not None else current_dispatch_buttons()
+    eff_url = str(action_url or ctx_url or (eff_buttons[0]["url"] if eff_buttons else "")).strip()
+    eff_label = str(action_label or ctx_label or (eff_buttons[0]["label"] if eff_buttons else "")).strip()
+    final_card = (
+        ensure_card_with_action_button(card, eff_url, eff_label, buttons=eff_buttons or None)
+        if (eff_url or eff_buttons)
+        else card
+    )
     hc = _heroclaw()
     if hc is not None:
         res = send_via_heroclaw(
@@ -116,6 +138,7 @@ def send_card_message(open_id: str, card: dict, *, action_url: str = "", action_
             action_url=eff_url,
             action_label=eff_label,
             event_type=ctx_ev,
+            buttons=eff_buttons or None,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "飞书卡片发送失败")
@@ -133,12 +156,20 @@ def send_card_message(open_id: str, card: dict, *, action_url: str = "", action_
     return data.get("data") or {}
 
 
-def send_chat_text(chat_id: str, text: str, *, action_url: str = "", action_label: str = "") -> dict:
+def send_chat_text(
+    chat_id: str,
+    text: str,
+    *,
+    action_url: str = "",
+    action_label: str = "",
+    buttons: list[dict] | None = None,
+) -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
     ctx_url, ctx_label, ctx_ev = current_dispatch_link()
-    eff_url = str(action_url or ctx_url or "").strip()
-    eff_label = str(action_label or ctx_label or "").strip()
+    eff_buttons = buttons if buttons is not None else current_dispatch_buttons()
+    eff_url = str(action_url or ctx_url or (eff_buttons[0]["url"] if eff_buttons else "")).strip()
+    eff_label = str(action_label or ctx_label or (eff_buttons[0]["label"] if eff_buttons else "")).strip()
     hc = _heroclaw()
     if hc is not None:
         res = send_via_heroclaw(
@@ -152,6 +183,7 @@ def send_chat_text(chat_id: str, text: str, *, action_url: str = "", action_labe
             action_url=eff_url,
             action_label=eff_label,
             event_type=ctx_ev,
+            buttons=eff_buttons or None,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "群消息发送失败")
@@ -170,13 +202,25 @@ def send_chat_text(chat_id: str, text: str, *, action_url: str = "", action_labe
     return data.get("data") or {}
 
 
-def send_chat_card(chat_id: str, card: dict, *, action_url: str = "", action_label: str = "") -> dict:
+def send_chat_card(
+    chat_id: str,
+    card: dict,
+    *,
+    action_url: str = "",
+    action_label: str = "",
+    buttons: list[dict] | None = None,
+) -> dict:
     if not chat_id or not chat_id.strip():
         raise ValueError("缺少飞书群 chat_id")
     ctx_url, ctx_label, ctx_ev = current_dispatch_link()
-    eff_url = str(action_url or ctx_url or "").strip()
-    eff_label = str(action_label or ctx_label or "").strip()
-    final_card = ensure_card_with_action_button(card, eff_url, eff_label) if eff_url else card
+    eff_buttons = buttons if buttons is not None else current_dispatch_buttons()
+    eff_url = str(action_url or ctx_url or (eff_buttons[0]["url"] if eff_buttons else "")).strip()
+    eff_label = str(action_label or ctx_label or (eff_buttons[0]["label"] if eff_buttons else "")).strip()
+    final_card = (
+        ensure_card_with_action_button(card, eff_url, eff_label, buttons=eff_buttons or None)
+        if (eff_url or eff_buttons)
+        else card
+    )
     hc = _heroclaw()
     if hc is not None:
         res = send_via_heroclaw(
@@ -190,6 +234,7 @@ def send_chat_card(chat_id: str, card: dict, *, action_url: str = "", action_lab
             action_url=eff_url,
             action_label=eff_label,
             event_type=ctx_ev,
+            buttons=eff_buttons or None,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "群卡片发送失败")

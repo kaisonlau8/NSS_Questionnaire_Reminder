@@ -339,7 +339,8 @@ def test_admin_full_read_write_access(isolated_nss_env):
     html = r_home.get_data(as_text=True)
     assert 'href="/notifications"' in html
     assert 'id="btn-send"' in html
-    assert 'id="btn-sync"' in html
+    assert 'id="btn-sync"' not in html
+    assert 'id="btn-due"' not in html
 
     assert client.get("/data").status_code == 200
     assert client.get("/notifications").status_code == 200

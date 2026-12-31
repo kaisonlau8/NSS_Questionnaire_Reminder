@@ -153,6 +153,7 @@ def _ds(name: str) -> str:
 app.jinja_env.globals["ds_css"] = lambda: _ds("antd-lite.css")
 app.jinja_env.globals["ds_sprite"] = lambda: _ds("sprite.svg")
 app.jinja_env.globals["ds_cards"] = lambda: _ds("cards.js")
+app.jinja_env.globals["ds_feedback"] = lambda: _ds("feedback.js")
 
 
 # --- 品牌静态资源（logo / favicon，design-system/sync.sh 同步到 ds/brand/）---

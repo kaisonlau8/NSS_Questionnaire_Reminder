@@ -26,7 +26,9 @@ from nss.jsonutil import load_json, save_json
 from nss.links import (
     build_nss_feishu_card,
     build_reminder_action_link,
+    build_reminder_buttons,
     build_weekly_report_action_link,
+    build_weekly_report_buttons,
     ensure_text_with_action_link,
     nss_dispatch_context,
     resolve_nss_public_base,
@@ -1184,6 +1186,7 @@ def test_send_unified_rule(
         title = render_weekly_template_string(target_rule.get("title_template") or DEFAULT_WEEKLY_TITLE_TEMPLATE, w_ctx)
         body = render_weekly_template_string(target_rule.get("body_template") or DEFAULT_WEEKLY_BODY_TEMPLATE, w_ctx)
         todo_summary = render_weekly_template_string(target_rule.get("todo_summary_template") or DEFAULT_WEEKLY_TODO_TEMPLATE, w_ctx)
+        act_buttons = build_weekly_report_buttons()
         act_url, act_label = build_weekly_report_action_link()
         ev_type = "weekly_report"
     else:
@@ -1191,7 +1194,9 @@ def test_send_unified_rule(
         title = render_rule_title(target_rule, sample_v)
         body = render_rule_message(target_rule, sample_v)
         todo_summary = render_rule_todo_summary(target_rule, sample_v)
-        act_url, act_label = build_reminder_action_link(str(sample_v.get("due_date") or ""))
+        sample_sc = str(sample_v.get("store_code") or "").strip().upper()
+        act_buttons = build_reminder_buttons(sample_sc, day=str(sample_v.get("due_date") or ""))
+        act_url, act_label = build_reminder_action_link(str(sample_v.get("due_date") or ""), store_code=sample_sc)
         ev_type = "reminder_due"
 
     todo_desc = ensure_text_with_action_link(body, act_url, act_label)
@@ -1203,15 +1208,17 @@ def test_send_unified_rule(
         "msg_format": msg_format,
         "action_url": act_url,
         "action_label": act_label,
+        "buttons": act_buttons,
     }
 
     card_obj = (
         build_nss_feishu_card(
             title,
             body,
-            footer="NSS 问卷提醒 · 测试通知",
+            footer="猛士售后智能管理 · NSS 测试通知",
             action_url=act_url,
             action_label=act_label,
+            buttons=act_buttons,
         )
         if msg_format == "card"
         else None
@@ -1243,6 +1250,7 @@ def test_send_unified_rule(
                 action_url=act_url,
                 action_label=act_label,
                 event_type=ev_type,
+                buttons=act_buttons,
                 channel=mode,
                 sub_type="interactive" if card_obj else "text",
                 scene=f"{target_rule['name']}（安全单人测试）",
@@ -1289,6 +1297,7 @@ def test_send_unified_rule(
                 action_url=act_url,
                 action_label=act_label,
                 event_type=ev_type,
+                buttons=act_buttons,
                 system_id="nss",
             ):
                 if mode in ("notify", "both"):

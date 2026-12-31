@@ -23,6 +23,7 @@ from nss.jsonutil import load_json
 from nss.links import (
     build_nss_feishu_card,
     build_weekly_report_action_link,
+    build_weekly_report_buttons,
     ensure_text_with_action_link,
     nss_dispatch_context,
     resolve_nss_public_base,
@@ -588,15 +589,18 @@ def run_weekly_report(
             w_rule.get("todo_summary_template") or DEFAULT_WEEKLY_TODO_TEMPLATE,
             w_ctx,
         )
-        wk_action_url, wk_action_label = build_weekly_report_action_link()
+        wk_cfg_base = str(cfg.get("link_base") or settings.get("public_base_url") or "").strip()
+        wk_buttons = build_weekly_report_buttons(configured_base=wk_cfg_base)
+        wk_action_url, wk_action_label = build_weekly_report_action_link(configured_base=wk_cfg_base)
         w_todo_desc = ensure_text_with_action_link(send_text, wk_action_url, wk_action_label)
         send_card = (
             build_nss_feishu_card(
                 w_title,
                 send_text,
-                footer="NSS 问卷提醒 · HeroClaw",
+                footer="猛士售后智能管理 · NSS 问卷提醒",
                 action_url=wk_action_url,
                 action_label=wk_action_label,
+                buttons=wk_buttons,
             )
             if w_rule.get("msg_format") == "card"
             else None
@@ -613,6 +617,7 @@ def run_weekly_report(
                     action_url=wk_action_url,
                     action_label=wk_action_label,
                     event_type="weekly_report",
+                    buttons=wk_buttons,
                     system_id="nss",
                     rule_id=str(w_rule.get("id") or "nss_weekly_report"),
                     scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
@@ -675,6 +680,7 @@ def run_weekly_report(
                                 action_url=wk_action_url,
                                 action_label=wk_action_label,
                                 event_type="weekly_report",
+                                buttons=wk_buttons,
                                 channel=delivery_mode,
                                 sub_type="interactive" if send_card is not None else "text",
                                 scene=str(w_rule.get("name") or "NSS 问卷填写率周报推送"),
@@ -701,6 +707,7 @@ def run_weekly_report(
                                 action_url=wk_action_url,
                                 action_label=wk_action_label,
                                 event_type="weekly_report",
+                                buttons=wk_buttons,
                                 system_id="nss",
                             ):
                                 if delivery_mode in ("notify", "both"):
